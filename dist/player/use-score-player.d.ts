@@ -1,6 +1,7 @@
 import { type RefObject } from "react";
 import { Settings } from "@coderline/alphatab";
 import { type ScorePlayerActions, type ScorePlayerOptions, type ScorePlayerState, type ScoreSource } from "./score-player.ts";
+import { type PlayerPosition } from "./position.ts";
 export interface UseScorePlayerOptions extends ScorePlayerOptions {
     readonly source: ScoreSource;
     /**
@@ -23,9 +24,17 @@ export interface UseScorePlayer {
      * them. Read once, when the API is built. Unattached, the keys come from the host's parent.
      */
     readonly keyRoot: RefObject<HTMLDivElement | null>;
-    readonly state: ScorePlayerState;
+    /**
+     * The player's state without the position. It is the same object until a field other than the position changes,
+     * so the component that calls the hook does not render again on each position event (about 100 a second while
+     * the score plays).
+     */
+    readonly state: PlayerStateWithoutPosition;
+    /** The playback position. Read it with `usePositionMs` in the component that shows it, such as `SeekBar`. */
+    readonly position: PlayerPosition;
     readonly actions: ScorePlayerActions;
 }
+export type PlayerStateWithoutPosition = Omit<ScorePlayerState, "positionMs">;
 /**
  * Builds an `AlphaTabApi` on `host`, loads `source` and returns the controller's state and actions.
  * The API is destroyed on unmount and rebuilt when the source changes (compared by the bytes or score object,

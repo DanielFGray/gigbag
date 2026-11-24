@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react"
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react"
 import { AlphaTabApi, PlayerMode, Settings } from "@coderline/alphatab"
 import { alphaTabAssetUrls } from "../index.ts"
 import { createMixer } from "../charts/score-mixer.ts"
@@ -13,6 +13,7 @@ import {
   STANDARD_ONLY,
 } from "./score-player.ts"
 import { listenForKeys } from "./keyboard.ts"
+import { fixedPosition, type PlayerPosition } from "./position.ts"
 import { inkFrom, observeTheme } from "./ink.ts"
 
 export interface UseScorePlayerOptions extends ScorePlayerOptions {
@@ -38,9 +39,18 @@ export interface UseScorePlayer {
    * them. Read once, when the API is built. Unattached, the keys come from the host's parent.
    */
   readonly keyRoot: RefObject<HTMLDivElement | null>
-  readonly state: ScorePlayerState
+  /**
+   * The player's state without the position. It is the same object until a field other than the position changes,
+   * so the component that calls the hook does not render again on each position event (about 100 a second while
+   * the score plays).
+   */
+  readonly state: PlayerStateWithoutPosition
+  /** The playback position. Read it with `usePositionMs` in the component that shows it, such as `SeekBar`. */
+  readonly position: PlayerPosition
   readonly actions: ScorePlayerActions
 }
+
+export type PlayerStateWithoutPosition = Omit<ScorePlayerState, "positionMs">
 
 /**
  * Builds an `AlphaTabApi` on `host`, loads `source` and returns the controller's state and actions.
@@ -132,12 +142,40 @@ export function useScorePlayer(options: UseScorePlayerOptions): UseScorePlayer {
     player?.setBars(first === null || last === null ? null : { first, last })
   }, [player, first, last])
 
-  const state = useSyncExternalStore(
-    player?.subscribe ?? subscribeNothing,
-    player?.getState ?? (() => INITIAL_STATE),
-    () => INITIAL_STATE,
-  )
-  return { host, keyRoot, state, actions: player ?? INERT_ACTIONS }
+  const { getState, position } = useMemo(() => readers(player), [player])
+  const state = useSyncExternalStore(position.subscribe, getState, () => INITIAL_STATE)
+  return { host, keyRoot, state, position, actions: player ?? INERT_ACTIONS }
+}
+
+/**
+ * Splits one player's store into the state without the position and the position. The core store makes a new state
+ * object for every change; `getState` keeps its last object while only the position changed, and
+ * `useSyncExternalStore` skips a render when the snapshot is the same object.
+ */
+function readers(player: ScorePlayer | null): {
+  readonly getState: () => PlayerStateWithoutPosition
+  readonly position: PlayerPosition
+} {
+  if (player === null) return { getState: () => INITIAL_STATE, position: NO_POSITION }
+  let read: ScorePlayerState | null = null
+  let last: PlayerStateWithoutPosition = INITIAL_STATE
+  return {
+    getState: () => {
+      const current = player.getState()
+      if (current === read) return last
+      read = current
+      const { positionMs: _, ...next } = current
+      if (!sameFields(last, next)) last = next
+      return last
+    },
+    position: { subscribe: player.subscribe, getPositionMs: () => player.getState().positionMs },
+  }
+}
+
+/** True when both objects hold the same keys with identical values: the core store replaces only the fields that change. */
+function sameFields<T extends object>(a: T, b: T): boolean {
+  const keys = Object.keys(a) as Array<keyof T>
+  return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key])
 }
 
 function sourceIdentity(source: ScoreSource): readonly [string, unknown] {
@@ -147,14 +185,13 @@ function sourceIdentity(source: ScoreSource): readonly [string, unknown] {
   return ["tex", source.tex]
 }
 
-const INITIAL_STATE: ScorePlayerState = {
+const INITIAL_STATE: PlayerStateWithoutPosition = {
   status: "loading",
   error: null,
   rendered: false,
   drawn: false,
   sound: "off",
   playing: false,
-  positionMs: 0,
   endMs: 0,
   metronome: false,
   countIn: false,
@@ -169,7 +206,7 @@ const INITIAL_STATE: ScorePlayerState = {
   selection: null,
 }
 
-const subscribeNothing = () => () => {}
+const NO_POSITION = fixedPosition(0)
 
 const noop = () => {}
 

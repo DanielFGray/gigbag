@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 import { act } from "react"
 import { render } from "../../test/render.tsx"
+import { fixedPosition } from "./position.ts"
 import { SeekBar } from "./seek-bar.tsx"
 
 let mounted: ReturnType<typeof render> | undefined
@@ -26,14 +27,14 @@ function drag(input: HTMLInputElement, value: number) {
 }
 
 test("shows the elapsed time and the total length", () => {
-  mounted = render(<SeekBar positionMs={187_400} endMs={300_000} onSeek={() => {}} />)
+  mounted = render(<SeekBar position={fixedPosition(187_400)} endMs={300_000} onSeek={() => {}} />)
   expect(mounted.host.querySelector("[data-part='time']")?.textContent).toBe("3:07 / 5:00")
 })
 
 test("each part gets the app's classes and test ids, and its part name", () => {
   mounted = render(
     <SeekBar
-      positionMs={0}
+      position={fixedPosition(0)}
       endMs={60_000}
       onSeek={() => {}}
       parts={{
@@ -55,7 +56,7 @@ test("each part gets the app's classes and test ids, and its part name", () => {
 })
 
 test("the range spans 0 to the length and sits at the position", () => {
-  mounted = render(<SeekBar positionMs={12_000} endMs={60_000} onSeek={() => {}} />)
+  mounted = render(<SeekBar position={fixedPosition(12_000)} endMs={60_000} onSeek={() => {}} />)
   const input = range(mounted.host)
   expect(input.getAttribute("min")).toBe("0")
   expect(input.getAttribute("max")).toBe("60000")
@@ -65,17 +66,17 @@ test("the range spans 0 to the length and sits at the position", () => {
 
 test("dragging the range calls onSeek with the new position in milliseconds", () => {
   const seeks: Array<number> = []
-  mounted = render(<SeekBar positionMs={0} endMs={60_000} onSeek={(ms) => seeks.push(ms)} />)
+  mounted = render(<SeekBar position={fixedPosition(0)} endMs={60_000} onSeek={(ms) => seeks.push(ms)} />)
   drag(range(mounted.host), 30_000)
   expect(seeks).toEqual([30_000])
 })
 
 test("with no length the range is disabled, so nothing can seek it", () => {
-  mounted = render(<SeekBar positionMs={0} endMs={0} onSeek={() => {}} />)
+  mounted = render(<SeekBar position={fixedPosition(0)} endMs={0} onSeek={() => {}} />)
   expect(range(mounted.host).disabled).toBe(true)
 })
 
 test("disabled disables the range even when the score has a length", () => {
-  mounted = render(<SeekBar positionMs={0} endMs={60_000} disabled onSeek={() => {}} />)
+  mounted = render(<SeekBar position={fixedPosition(0)} endMs={60_000} disabled onSeek={() => {}} />)
   expect(range(mounted.host).disabled).toBe(true)
 })

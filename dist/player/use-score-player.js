@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AlphaTabApi, PlayerMode, Settings } from "@coderline/alphatab";
 import { alphaTabAssetUrls } from "../index.js";
 import { createMixer } from "../charts/score-mixer.js";
 import { createScorePlayer, DEFAULT_TRAINER, STANDARD_ONLY, } from "./score-player.js";
 import { listenForKeys } from "./keyboard.js";
+import { fixedPosition } from "./position.js";
 import { inkFrom, observeTheme } from "./ink.js";
 /**
  * Builds an `AlphaTabApi` on `host`, loads `source` and returns the controller's state and actions.
@@ -93,8 +94,38 @@ export function useScorePlayer(options) {
     useEffect(() => {
         player?.setBars(first === null || last === null ? null : { first, last });
     }, [player, first, last]);
-    const state = useSyncExternalStore(player?.subscribe ?? subscribeNothing, player?.getState ?? (() => INITIAL_STATE), () => INITIAL_STATE);
-    return { host, keyRoot, state, actions: player ?? INERT_ACTIONS };
+    const { getState, position } = useMemo(() => readers(player), [player]);
+    const state = useSyncExternalStore(position.subscribe, getState, () => INITIAL_STATE);
+    return { host, keyRoot, state, position, actions: player ?? INERT_ACTIONS };
+}
+/**
+ * Splits one player's store into the state without the position and the position. The core store makes a new state
+ * object for every change; `getState` keeps its last object while only the position changed, and
+ * `useSyncExternalStore` skips a render when the snapshot is the same object.
+ */
+function readers(player) {
+    if (player === null)
+        return { getState: () => INITIAL_STATE, position: NO_POSITION };
+    let read = null;
+    let last = INITIAL_STATE;
+    return {
+        getState: () => {
+            const current = player.getState();
+            if (current === read)
+                return last;
+            read = current;
+            const { positionMs: _, ...next } = current;
+            if (!sameFields(last, next))
+                last = next;
+            return last;
+        },
+        position: { subscribe: player.subscribe, getPositionMs: () => player.getState().positionMs },
+    };
+}
+/** True when both objects hold the same keys with identical values: the core store replaces only the fields that change. */
+function sameFields(a, b) {
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
 }
 function sourceIdentity(source) {
     if ("bytes" in source)
@@ -112,7 +143,6 @@ const INITIAL_STATE = {
     drawn: false,
     sound: "off",
     playing: false,
-    positionMs: 0,
     endMs: 0,
     metronome: false,
     countIn: false,
@@ -126,7 +156,7 @@ const INITIAL_STATE = {
     notation: STANDARD_ONLY,
     selection: null,
 };
-const subscribeNothing = () => () => { };
+const NO_POSITION = fixedPosition(0);
 const noop = () => { };
 /** Stands in until the API exists, so a control can call an action on the first render. */
 const INERT_ACTIONS = {

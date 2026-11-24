@@ -18,3 +18,7 @@ Browser music tools shared by dfg.codes, dfg.rocks and setlist.
 Apps install the kit as a git dependency on a tag (`"gigbag.js": "git+…#vX.Y.Z"`), so container builds see it like any other package. For local work across both repos, `bun link gigbag.js` (without `--save`) in the app replaces the installed copy with a symlink until the next install.
 
 `gigbag.js/click/engine` loads its audio worklet from `/gigbag/capture-worklet.js`, a file the `gigbag.js/vite` plugin serves in development and emits in a build. A page that sets a Content-Security-Policy needs nothing beyond `script-src 'self'`: a worklet falls under `script-src`, not `worker-src`, and a same-origin file is covered by `'self'`.
+
+## Score player
+
+`useScorePlayer` returns `state` without the playback position, and the position apart from it as `position`. alphaTab reports the position about every 10 ms while a score plays, so read it only in the component that shows it: pass `position` to `SeekBar`, or call `usePositionMs(position)` (`gigbag.js/player/position`). The component that calls the hook then renders only when the rest of the state changes. `bun run e2e:player` checks this in Chromium with real playback.
