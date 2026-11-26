@@ -5,6 +5,21 @@
  */
 /** Notes per beat that the player aims at: 1 for quarter notes at a 4/4 beat, 2 for eighths, and so on. */
 export type Subdivision = 1 | 2 | 3 | 4;
+/** A time signature, as a master bar of the score gives it (`timeSignatureNumerator` over `timeSignatureDenominator`). */
+export interface TimeSignature {
+    readonly numerator: number;
+    readonly denominator: number;
+}
+/**
+ * The click options a time signature implies. A simple meter clicks each written beat: the numerator, with
+ * `subdivision` 1. A compound meter (an eighth or shorter denominator, and a numerator of 6, 9, 12 and so on)
+ * clicks its dotted beats, a third of the numerator, with `subdivision` 3 to score the eighths inside each. 3/8 has
+ * one dotted beat per bar, which is too few to click, so it counts as simple.
+ */
+export declare const clickOptionsOfTimeSignature: ({ numerator, denominator, }: TimeSignature) => {
+    readonly beatsPerBar: number;
+    readonly subdivision: Subdivision;
+};
 export interface Hit {
     /** Signed error in milliseconds: negative is early, positive is late. */
     readonly offsetMs: number;
