@@ -55,6 +55,10 @@ export const takeStep = (take: Take, event: ClickEvent): Take => {
       return { ...take, dropouts: take.dropouts + 1 }
     case "Failed":
       return { ...take, failure: event.reason }
+    // The take keeps no audio and needs no clock plan: the same take comes back, so a hook renders nothing for them.
+    case "Started":
+    case "Captured":
+      return take
   }
 }
 

@@ -1,5 +1,5 @@
 import { Stream } from "effect";
-import { type SessionEvent } from "./session.ts";
+import { type SessionEvent, type SessionPlan } from "./session.ts";
 /**
  * `bpm` counts clicks, and `beatsPerBar` is the clicks in a bar, a whole
  * number from 1: the first of each bar is accented, and the count-in is
@@ -16,6 +16,26 @@ export interface ClickOptions {
     readonly micId?: string;
 }
 export type ClickEvent = SessionEvent
+/**
+ * The click is scheduled: `plan` places every click on the AudioContext's
+ * frame clock (`Session.clickFrame`). Sent once, before the first Beat.
+ */
+ | {
+    readonly _tag: "Started";
+    readonly plan: SessionPlan;
+}
+/**
+ * With `listen`, each block of mic samples as the audio thread captured it,
+ * `start` being the context frame of its first sample. Blocks are
+ * contiguous; a gap is a Dropout. The samples are shared with the session:
+ * read them, or copy them to keep them. A recorder writes the take's audio
+ * from these on the click's own clock.
+ */
+ | {
+    readonly _tag: "Captured";
+    readonly start: number;
+    readonly samples: Float32Array;
+}
 /** A click is sounding now. Beat 0 is the first click of the count-in. */
  | {
     readonly _tag: "Beat";

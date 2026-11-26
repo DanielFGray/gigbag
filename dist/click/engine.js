@@ -18,6 +18,7 @@ export const clickTrack = ({ bpm, beatsPerBar, listen, micId }) => Stream.callba
         framesPerBeat: (60 / bpm) * sampleRate,
         countInBeats: countInBeats(beatsPerBar),
     };
+    Queue.offerUnsafe(queue, { _tag: "Started", plan });
     if (listen)
         yield* hearMic(context, plan, micId, (event) => Queue.offerUnsafe(queue, event));
     const click = context.createBuffer(1, clickWaveform(sampleRate).length, sampleRate);
@@ -46,7 +47,7 @@ export const clickTrack = ({ bpm, beatsPerBar, listen, micId }) => Stream.callba
 /**
  * Opens the mic and feeds it to a session for `plan`, on the audio thread's
  * clock. Emits the device name, the mic level about ten times a second, and
- * every session event. The mic closes when the scope does.
+ * every captured block and every session event. The mic closes when the scope does.
  */
 const hearMic = (context, plan, micId, emit) => Effect.gen(function* () {
     const mic = yield* Effect.acquireRelease(attempt("The page could not open the microphone.", async () => {
@@ -84,6 +85,7 @@ const hearMic = (context, plan, micId, emit) => Effect.gen(function* () {
     capture.port.onmessage = (event) => {
         if (!Schema.is(CaptureBlock)(event.data))
             return;
+        emit({ _tag: "Captured", start: event.data.start, samples: event.data.samples });
         for (const sample of event.data.samples)
             peak = Math.max(peak, Math.abs(sample));
         if (++blocks === LEVEL_BLOCKS) {

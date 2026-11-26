@@ -21,6 +21,19 @@ export interface ClickOptions {
 
 export type ClickEvent =
   | SessionEvent
+  /**
+   * The click is scheduled: `plan` places every click on the AudioContext's
+   * frame clock (`Session.clickFrame`). Sent once, before the first Beat.
+   */
+  | { readonly _tag: "Started"; readonly plan: SessionPlan }
+  /**
+   * With `listen`, each block of mic samples as the audio thread captured it,
+   * `start` being the context frame of its first sample. Blocks are
+   * contiguous; a gap is a Dropout. The samples are shared with the session:
+   * read them, or copy them to keep them. A recorder writes the take's audio
+   * from these on the click's own clock.
+   */
+  | { readonly _tag: "Captured"; readonly start: number; readonly samples: Float32Array }
   /** A click is sounding now. Beat 0 is the first click of the count-in. */
   | { readonly _tag: "Beat"; readonly beat: number }
   | { readonly _tag: "Failed"; readonly reason: string }
@@ -55,6 +68,7 @@ export const clickTrack = ({ bpm, beatsPerBar, listen, micId }: ClickOptions): S
         framesPerBeat: (60 / bpm) * sampleRate,
         countInBeats: countInBeats(beatsPerBar),
       }
+      Queue.offerUnsafe(queue, { _tag: "Started", plan })
       if (listen) yield* hearMic(context, plan, micId, (event) => Queue.offerUnsafe(queue, event))
 
       const click = context.createBuffer(1, clickWaveform(sampleRate).length, sampleRate)
@@ -85,7 +99,7 @@ export const clickTrack = ({ bpm, beatsPerBar, listen, micId }: ClickOptions): S
 /**
  * Opens the mic and feeds it to a session for `plan`, on the audio thread's
  * clock. Emits the device name, the mic level about ten times a second, and
- * every session event. The mic closes when the scope does.
+ * every captured block and every session event. The mic closes when the scope does.
  */
 const hearMic = (
   context: AudioContext,
@@ -133,6 +147,7 @@ const hearMic = (
     let blocks = 0
     capture.port.onmessage = (event: MessageEvent<unknown>) => {
       if (!Schema.is(CaptureBlock)(event.data)) return
+      emit({ _tag: "Captured", start: event.data.start, samples: event.data.samples })
       for (const sample of event.data.samples) peak = Math.max(peak, Math.abs(sample))
       if (++blocks === LEVEL_BLOCKS) {
         emit({ _tag: "Level", peak })
