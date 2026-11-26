@@ -8,6 +8,7 @@ A student plays a passage of an alphaTab score to the click. The kit grades each
 - The click follows the score: a list of click times built from the score's tempo map and per-bar meter. Compound meters (6/8, 9/8, 12/8) click dotted beats, as `clickOptionsOfTimeSignature` maps them. The count-in uses the first bar's meter.
 - The click engine's AudioContext is the one clock. The engine measures latency on it. alphaTab stays silent during a take.
 - Audio never leaves the browser and is never saved. The engine keeps the take's loudness envelope, about 100 values a second, which cannot be played back as audio.
+- The engine's `Captured` events carry the raw mic blocks, for the grader in the browser. Only the developer take recorder (`bun run record`) writes them to a file, on the developer's own machine, to build the real-take test set. An app saves the report and the envelope, never the blocks.
 
 ## Timing
 
@@ -42,4 +43,4 @@ The kit returns plain, JSON-serializable data with a version number, and stores 
 ## Sources
 
 - The prototype is on dfg.rocks branch `prototype/score-take` (`app/routes/prototype.score-take.tsx`).
-- The real-take test set is recordings by the user, each with a written verdict. It tunes the tolerance anchors, the drift segment cost and the pitch thresholds.
+- The real-take test set is recordings by the user, made with `bun run record`, each with a written verdict. It tunes the tolerance anchors, the drift segment cost and the pitch thresholds.

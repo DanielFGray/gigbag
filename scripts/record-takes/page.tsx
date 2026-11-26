@@ -64,6 +64,9 @@ type Gathered = {
   dropouts: number
   notesMs: Array<number>
   failure: string | null
+  /** The click sounding now, the count-in's first being 0. */
+  beat: number | null
+  missedClick: boolean
 }
 
 function Recorder() {
@@ -114,9 +117,11 @@ function Take({ loaded }: { loaded: Loaded }) {
     first === undefined
       ? null
       : { numerator: first.timeSignatureNumerator, denominator: first.timeSignatureDenominator }
-  const tempoChanges = loaded.score.masterBars
-    .slice(bars.first + 1, bars.last + 1)
-    .some((bar) => bar.tempoAutomations.length > 0)
+  const later = loaded.score.masterBars.slice(bars.first + 1, bars.last + 1)
+  const tempoChanges = later.some((bar) => bar.tempoAutomations.length > 0)
+  const meterChanges = later.some(
+    (bar) => bar.timeSignatureNumerator !== meter?.numerator || bar.timeSignatureDenominator !== meter.denominator,
+  )
 
   const start = () => {
     if (state.tempo === null || meter === null || state.track === null) return
@@ -133,10 +138,15 @@ function Take({ loaded }: { loaded: Loaded }) {
       dropouts: 0,
       notesMs: [],
       failure: null,
+      beat: null,
+      missedClick: false,
     }
     const fiber = Effect.runFork(
       Stream.runForEach(clickTrack({ bpm, beatsPerBar, listen: true, ...(micId === null ? {} : { micId }) }), (event) =>
-        Effect.sync(() => gather(gathered, event)),
+        Effect.sync(() => {
+          gather(gathered, event)
+          if (SHOWN.has(event._tag)) setStatus(liveLine(gathered))
+        }),
       ),
     )
     setRecording({
@@ -152,7 +162,7 @@ function Take({ loaded }: { loaded: Loaded }) {
         userAgent: navigator.userAgent,
       },
     })
-    setStatus(`Recording ${barsLabel(bars)} at ${bpm.toFixed(1)} clicks a minute, ${beatsPerBar} a bar…`)
+    setStatus(`Starting ${barsLabel(bars)} at ${bpm.toFixed(1)} clicks a minute, ${beatsPerBar} a bar…`)
   }
 
   const stop = async () => {
@@ -204,9 +214,10 @@ function Take({ loaded }: { loaded: Loaded }) {
           {state.tempo === null ? "?" : `♩ = ${state.tempo}`}
         </span>
       </div>
-      {tempoChanges && (
+      {(tempoChanges || meterChanges) && (
         <p style={{ color: "#b45309" }}>
-          The tempo changes inside these bars; the click stays at the first tempo. Select bars without a tempo change.
+          The {tempoChanges ? "tempo" : "meter"} changes inside these bars, and the click keeps the first bar's tempo
+          and meter. Select bars without a change.
         </p>
       )}
       <textarea
@@ -260,10 +271,31 @@ function gather(gathered: Gathered, event: ClickEvent) {
       gathered.failure = event.reason
       return
     case "Beat":
-    case "Level":
+      gathered.beat = event.beat
+      return
     case "MissedClick":
+      gathered.missedClick = true
+      return
+    case "Level":
       return
   }
+}
+
+/** The events that change the live status line. */
+const SHOWN: ReadonlySet<ClickEvent["_tag"]> = new Set(["Beat", "MeasuredLatency", "MissedClick", "Failed"])
+
+/** The status while recording: where the count-in is, and whether the latency was measured. */
+function liveLine({ plan, beat, measuredMs, missedClick, failure }: Gathered): string {
+  if (failure !== null) return `Failed: ${failure}. Press Stop.`
+  if (plan === null || beat === null) return "Starting…"
+  if (beat < plan.countInBeats) return `Count-in ${beat + 1} of ${plan.countInBeats}`
+  const latency =
+    measuredMs !== null
+      ? `latency ${measuredMs.toFixed(1)} ms`
+      : missedClick
+        ? "LATENCY NOT MEASURED: the mic did not hear the click. Use speakers, not headphones, and turn the click up."
+        : "measuring latency…"
+  return `Play! · ${latency}`
 }
 
 /** The blocks as one 16-bit mono WAV from the first block's frame; a gap (a dropout) is silence. */
