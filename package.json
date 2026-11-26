@@ -49,7 +49,8 @@
     "lint": "oxlint --type-aware",
     "bench:voicing": "bun scripts/benchVoicing.ts",
     "e2e": "bun scripts/click-e2e/run.ts",
-    "e2e:player": "bun scripts/player-e2e/run.ts"
+    "e2e:player": "bun scripts/player-e2e/run.ts",
+    "record": "bun scripts/record-takes/run.ts"
   },
   "peerDependencies": {
     "@coderline/alphatab": "*",
