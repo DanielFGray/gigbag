@@ -11,16 +11,16 @@ import { createRoot } from "react-dom/client"
 import { type BarSpan, barsLabel, barsOfBeatSpan } from "../../src/charts/score-bars.ts"
 import { MicPicker } from "../../src/click/controls.tsx"
 import { type ClickEvent, clickTrack } from "../../src/click/engine.ts"
-import type { SessionPlan } from "../../src/click/session.ts"
+import { Session, type SessionPlan } from "../../src/click/session.ts"
 import { clickOptionsOfTimeSignature, type Subdivision } from "../../src/click/timing.ts"
 import { type Mic, micsFrom } from "../../src/click/use-click-track.ts"
 import { SpeedInput } from "../../src/player/speed-input.tsx"
 import { TrackSelect } from "../../src/player/track-select.tsx"
 import { useScorePlayer } from "../../src/player/use-score-player.ts"
 
-/** What a take's JSON file holds. Every click's frame is derivable: `plan.firstClick + beat * plan.framesPerBeat`. */
+/** What a take's JSON file holds. */
 type Sidecar = {
-  readonly format: "gigbag-take/1"
+  readonly format: "gigbag-take/2"
   readonly recordedAt: string
   /** The player's own account of the take: what was played well or badly, and where. */
   readonly verdict: string
@@ -35,9 +35,12 @@ type Sidecar = {
     readonly bpm: number
     readonly beatsPerBar: number
     readonly subdivision: Subdivision
-    readonly plan: SessionPlan
+    /** Clicks in the count-in; click `countInBeats` is the run's first beat. */
+    readonly countInBeats: number
+    /** The AudioContext frame of every click that sounded, the count-in's first being 0. */
+    readonly clickFrames: ReadonlyArray<number>
   }
-  /** `startFrame` is the AudioContext frame of the WAV's first sample, on the plan's clock. */
+  /** `startFrame` is the AudioContext frame of the WAV's first sample, on the clicks' clock. */
   readonly audio: { readonly file: string; readonly sampleRate: number; readonly startFrame: number }
   readonly latency: { readonly measuredMs: number | null; readonly reportedMs: number | null }
   readonly device: string | null
@@ -51,7 +54,7 @@ type Loaded = { readonly file: string; readonly sha256: string; readonly score: 
 
 /** What the page knows when Record is pressed; the rest of the sidecar comes from the run. */
 type Setup = Pick<Sidecar, "score" | "track" | "bars" | "speed" | "tempo" | "userAgent"> & {
-  readonly click: Omit<Sidecar["click"], "plan">
+  readonly click: Omit<Sidecar["click"], "countInBeats" | "clickFrames">
 }
 
 /** What a running take has gathered from the engine's events. */
@@ -176,11 +179,15 @@ function Take({ loaded }: { loaded: Loaded }) {
     const stem = `${slug(loaded.file)}-bars${setup.bars.first + 1}-${setup.bars.last + 1}-${stamp()}`
     const sidecar: Sidecar = {
       ...setup,
-      format: "gigbag-take/1",
+      format: "gigbag-take/2",
       // Read at Stop, so the verdict can be written after playing.
       verdict,
       recordedAt: new Date().toISOString(),
-      click: { ...setup.click, plan: gathered.plan },
+      click: {
+        ...setup.click,
+        countInBeats: gathered.plan.countInBeats,
+        clickFrames: clickFramesOf(gathered.plan, gathered.beat ?? -1),
+      },
       audio: { file: `${stem}.wav`, sampleRate: gathered.plan.sampleRate, startFrame },
       latency: { measuredMs: gathered.measuredMs, reportedMs: gathered.reportedMs },
       device: gathered.device,
@@ -280,6 +287,10 @@ function gather(gathered: Gathered, event: ClickEvent) {
       return
   }
 }
+
+/** The frames of clicks 0 to `last`, on the plan's clock. */
+const clickFramesOf = (plan: SessionPlan, last: number): ReadonlyArray<number> =>
+  Array.from({ length: last + 1 }, (_, beat) => Session.clickFrame(plan, beat))
 
 /** The events that change the live status line. */
 const SHOWN: ReadonlySet<ClickEvent["_tag"]> = new Set(["Beat", "MeasuredLatency", "MissedClick", "Failed"])
