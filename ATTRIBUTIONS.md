@@ -23,6 +23,7 @@ dfg.rocks and setlist both accept this condition.
 
 - **ChordSheetJS chord table**: the scoring weights in `src/charts/voicing.ts` were fitted to its guitar shapes, and `src/charts/spelling.test.ts` checks that every one of its 902 chord names spells. GPL-2.0-only. <https://github.com/martijnversluis/ChordSheetJS>
 - **Rock corpus (rs200)** by Trevor de Clercq and David Temperley, _A corpus analysis of rock harmony_. CC BY 4.0. `src/charts/rock-prior.json` holds the class unigram and bigram counts that `scripts/buildRockPrior.ts` builds from both analysts' readings of every song. `src/charts/suggest.ts` uses those counts as the fallback prior. `scripts/rockCorpus.ts`, `scripts/checkNumerals.ts` and `scripts/checkSuggestions.ts` read the corpus to check the code against it. The attribution is in the `source` field of `rock-prior.json`. <https://rockcorpus.midside.com>
+- **GeneralUser GS** by S. Christian Collins: the SoundFont that `scripts/checkOnsets.ts` was run with to choose the click listener's detection constants. The script takes the SoundFont path and renders the MIDI clips in `test/fixtures/onsets/` with fluidsynth; the SoundFont is not in this repository. Its license allows use for music, personal or commercial. <https://schristiancollins.com/generaluser.php>
 
 ## Fonts
 
@@ -38,6 +39,13 @@ dfg.rocks and setlist both accept this condition.
 
 - **Krumhansl, C. L.** (1990). _Cognitive Foundations of Musical Pitch_. Oxford University Press. The key profiles and the correlation method in `guessKey` (`src/charts/lyrics.ts`). <https://global.oup.com/academic/product/cognitive-foundations-of-musical-pitch-9780195054663>
 - **Fisher, N. I.** (1993). _Statistical Analysis of Circular Data_. Cambridge University Press. The circular mean that `readTake` in `src/charts/take.ts` uses to find a take's offset from the grid, where a note just before a slot and one just after it pull the same way. <https://doi.org/10.1017/CBO9780511564345>
+
+The click's listener (`src/click/listener.ts`) follows four onset papers:
+
+- **Böck, S. and Widmer, G.** (2013). "Maximum Filter Vibrato Suppression for Onset Detection." Proc. 16th DAFx, Maynooth, 55–61. SuperFlux: the detection stage's flux against a maximum-filtered earlier frame. <https://www.dafx.de/paper-archive/2013/papers/09.dafx2013_submission_12.pdf>. Reference implementation: <https://github.com/CPJKU/SuperFlux>
+- **Glover, J., Lazzarini, V. and Timoney, J.** (2011). "Real-time detection of musical onsets with linear prediction and sinusoidal modeling." *EURASIP Journal on Advances in Signal Processing* 2011:68. Linear-prediction error as the onset signal, used here to place each note. <https://doi.org/10.1186/1687-6180-2011-68>
+- **Böck, S., Krebs, F. and Schedl, M.** (2012). "Evaluating the Online Capabilities of Onset Detection Methods." Proc. 13th ISMIR, Porto, 49–54. The peak picking of the detection stage: the largest flux in a short window, over a moving average. <https://archives.ismir.net/ismir2012/paper/000049.pdf>
+- **Bello, J. P., Daudet, L., Abdallah, S., Duxbury, C., Davies, M. and Sandler, M. B.** (2005). "A Tutorial on Onset Detection in Music Signals." *IEEE Transactions on Speech and Audio Processing* 13(5), 1035–1047. The detection threshold follows the median of the recent flux. <https://doi.org/10.1109/TSA.2005.851998>
 
 Read while planning key detection from chord symbols; no code follows these yet:
 
