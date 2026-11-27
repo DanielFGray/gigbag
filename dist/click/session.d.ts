@@ -1,9 +1,17 @@
+/** When the count-in clicks sound and when the run starts, in AudioContext frames. */
 export interface SessionPlan {
     readonly sampleRate: number;
     /** Context frame at which the first count-in click is scheduled. */
     readonly firstClick: number;
+    /** The count-in's beat, which is steady. */
     readonly framesPerBeat: number;
     readonly countInBeats: number;
+    /**
+     * Context frame of the run's first beat, from which notes are timed. On a
+     * steady click it is the click after the count-in; before a pick-up that
+     * starts off the beat it falls between clicks.
+     */
+    readonly startFrame: number;
 }
 export type SessionEvent = 
 /** `clickLeak` is the instrument-band flux of a click alone (Listener.clickLeak), reported to compare rooms and speakers. */
@@ -42,9 +50,9 @@ export type SessionEvent =
  * instrument bands, which sets how far a note must rise to count
  * (Listener.clickLeak).
  *
- * Notes count from half a beat before the first beat after the count-in, as
- * the mic hears it: so a note on the count-in's last click never counts, and a
- * pickup note does. Notes heard before the count-in ends wait until it does.
+ * Notes count from halfway between the count-in's last click and the run's
+ * start (`startFrame`), as the mic hears them: so a note on the count-in's
+ * last click never counts, and a slightly early first note does. Notes heard before the count-in ends wait until it does.
  */
 export declare class Session {
     private readonly plan;
@@ -59,7 +67,7 @@ export declare class Session {
     private readonly unmeasuredLeaks;
     private readonly clickLeaks;
     constructor(plan: SessionPlan);
-    /** The context frame at which click `beat` is scheduled, the count-in's first click being 0. */
+    /** The context frame at which count-in click `beat` is scheduled, the first being 0. */
     static clickFrame(plan: SessionPlan, beat: number): number;
     hear(samples: Float32Array, start: number): Array<SessionEvent>;
     private endCountIn;

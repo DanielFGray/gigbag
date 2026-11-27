@@ -1,18 +1,19 @@
 /**
  * The page `bun run record` serves for recording the real-take test set. Load a score file, choose a track, drag on
- * the score to select bars (none selected: the whole score) and set the speed. Record plays the click at the score's
- * meter and tempo and records the mic on the click's own clock; Stop downloads `<stem>.wav` and `<stem>.json` (the
+ * the score to select bars (none selected: the whole score) and set the speed. Record plays the score's click
+ * (`scoreClicks`: its meters and tempo map) and records the mic on the click's own clock; Stop downloads `<stem>.wav` and `<stem>.json` (the
  * Sidecar below). Audio stays on this machine.
  */
 import { importer, Settings, type model } from "@coderline/alphatab"
-import { Effect, Fiber, Stream } from "effect"
+import { Array as Arr, Effect, Fiber, Iterable as Iter, Stream } from "effect"
 import { useEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { type BarSpan, barsLabel, barsOfBeatSpan } from "../../src/charts/score-bars.ts"
+import { scoreClicks } from "../../src/charts/score-onsets.ts"
+import { type Clicks, type CountIn, playOrder } from "../../src/click/clicks.ts"
 import { MicPicker } from "../../src/click/controls.tsx"
 import { type ClickEvent, clickTrack } from "../../src/click/engine.ts"
-import { Session, type SessionPlan } from "../../src/click/session.ts"
-import { clickOptionsOfTimeSignature, type Subdivision } from "../../src/click/timing.ts"
+import type { SessionPlan } from "../../src/click/session.ts"
 import { type Mic, micsFrom } from "../../src/click/use-click-track.ts"
 import { SpeedInput } from "../../src/player/speed-input.tsx"
 import { TrackSelect } from "../../src/player/track-select.tsx"
@@ -32,11 +33,10 @@ type Sidecar = {
   /** Quarter notes a minute where the run starts, at `speed`. */
   readonly tempo: number
   readonly click: {
-    readonly bpm: number
-    readonly beatsPerBar: number
-    readonly subdivision: Subdivision
-    /** Clicks in the count-in; click `countInBeats` is the run's first beat. */
-    readonly countInBeats: number
+    /** The count-in: its clicks are the first `countIn.beats` of `clickFrames`. */
+    readonly countIn: CountIn
+    /** The AudioContext frame of the run's first beat, which `scoreOnsets` counts from. */
+    readonly startFrame: number
     /** The AudioContext frame of every click that sounded, the count-in's first being 0. */
     readonly clickFrames: ReadonlyArray<number>
   }
@@ -54,7 +54,7 @@ type Loaded = { readonly file: string; readonly sha256: string; readonly score: 
 
 /** What the page knows when Record is pressed; the rest of the sidecar comes from the run. */
 type Setup = Pick<Sidecar, "score" | "track" | "bars" | "speed" | "tempo" | "userAgent"> & {
-  readonly click: Omit<Sidecar["click"], "countInBeats" | "clickFrames">
+  readonly clicks: Clicks
 }
 
 /** What a running take has gathered from the engine's events. */
@@ -116,22 +116,12 @@ function Take({ loaded }: { loaded: Loaded }) {
     ? barsOfBeatSpan(state.selection)
     : { first: 0, last: loaded.score.masterBars.length - 1 }
   const first = loaded.score.masterBars[bars.first]
-  const meter =
-    first === undefined
-      ? null
-      : { numerator: first.timeSignatureNumerator, denominator: first.timeSignatureDenominator }
-  const later = loaded.score.masterBars.slice(bars.first + 1, bars.last + 1)
-  const tempoChanges = later.some((bar) => bar.tempoAutomations.length > 0)
-  const meterChanges = later.some(
-    (bar) => bar.timeSignatureNumerator !== meter?.numerator || bar.timeSignatureDenominator !== meter.denominator,
-  )
+  const meter = first === undefined ? "?" : `${first.timeSignatureNumerator}/${first.timeSignatureDenominator}`
 
   const start = () => {
-    if (state.tempo === null || meter === null || state.track === null) return
-    const { beatsPerBar, subdivision } = clickOptionsOfTimeSignature(meter)
-    // A click lasts this many quarter notes: a written beat, or a dotted beat in a compound meter.
-    const clickQuarters = (4 / meter.denominator) * (subdivision === 3 ? 3 : 1)
-    const bpm = state.tempo / clickQuarters
+    if (state.tempo === null || state.track === null) return
+    const clicks = scoreClicks(loaded.score, { track: state.track, bars, speed: state.speed })
+    if (clicks === undefined) return setStatus(`${barsLabel(bars)} never plays.`)
     const gathered: Gathered = {
       plan: null,
       blocks: [],
@@ -145,7 +135,7 @@ function Take({ loaded }: { loaded: Loaded }) {
       missedClick: false,
     }
     const fiber = Effect.runFork(
-      Stream.runForEach(clickTrack({ bpm, beatsPerBar, listen: true, ...(micId === null ? {} : { micId }) }), (event) =>
+      Stream.runForEach(clickTrack({ clicks, listen: true, ...(micId === null ? {} : { micId }) }), (event) =>
         Effect.sync(() => {
           gather(gathered, event)
           if (SHOWN.has(event._tag)) setStatus(liveLine(gathered))
@@ -161,11 +151,14 @@ function Take({ loaded }: { loaded: Loaded }) {
         bars,
         speed: state.speed,
         tempo: state.tempo,
-        click: { bpm, beatsPerBar, subdivision },
+        clicks,
         userAgent: navigator.userAgent,
       },
     })
-    setStatus(`Starting ${barsLabel(bars)} at ${bpm.toFixed(1)} clicks a minute, ${beatsPerBar} a bar…`)
+    const { beats, beatsPerBar, secondsPerBeat } = clicks.countIn
+    setStatus(
+      `Starting ${barsLabel(bars)}: ${beats} count-in clicks at ${(60 / secondsPerBeat).toFixed(1)} a minute, ${beatsPerBar} a bar…`,
+    )
   }
 
   const stop = async () => {
@@ -177,16 +170,17 @@ function Take({ loaded }: { loaded: Loaded }) {
     if (gathered.plan === null || gathered.blocks.length === 0) return setStatus("Nothing was recorded.")
     const { wav, startFrame } = wavOf(gathered.blocks, gathered.plan.sampleRate)
     const stem = `${slug(loaded.file)}-bars${setup.bars.first + 1}-${setup.bars.last + 1}-${stamp()}`
+    const { clicks, ...known } = setup
     const sidecar: Sidecar = {
-      ...setup,
+      ...known,
       format: "gigbag-take/2",
       // Read at Stop, so the verdict can be written after playing.
       verdict,
       recordedAt: new Date().toISOString(),
       click: {
-        ...setup.click,
-        countInBeats: gathered.plan.countInBeats,
-        clickFrames: clickFramesOf(gathered.plan, gathered.beat ?? -1),
+        countIn: clicks.countIn,
+        startFrame: gathered.plan.startFrame,
+        clickFrames: clickFramesOf(gathered.plan, clicks, gathered.beat ?? -1),
       },
       audio: { file: `${stem}.wav`, sampleRate: gathered.plan.sampleRate, startFrame },
       latency: { measuredMs: gathered.measuredMs, reportedMs: gathered.reportedMs },
@@ -217,16 +211,9 @@ function Take({ loaded }: { loaded: Loaded }) {
         </label>
         <MicPicker mics={mics} micId={micId} onMic={setMicId} />
         <span>
-          {barsLabel(bars)} · {meter ? `${meter.numerator}/${meter.denominator}` : "?"} ·{" "}
-          {state.tempo === null ? "?" : `♩ = ${state.tempo}`}
+          {barsLabel(bars)} · {meter} · {state.tempo === null ? "?" : `♩ = ${state.tempo}`}
         </span>
       </div>
-      {(tempoChanges || meterChanges) && (
-        <p style={{ color: "#b45309" }}>
-          The {tempoChanges ? "tempo" : "meter"} changes inside these bars, and the click keeps the first bar's tempo
-          and meter. Select bars without a change.
-        </p>
-      )}
       <textarea
         placeholder="Verdict: e.g. 'clean, bars 1-4' or 'rushed the 16ths in bar 3, wrong note bar 5 beat 2'"
         value={verdict}
@@ -288,9 +275,11 @@ function gather(gathered: Gathered, event: ClickEvent) {
   }
 }
 
-/** The frames of clicks 0 to `last`, on the plan's clock. */
-const clickFramesOf = (plan: SessionPlan, last: number): ReadonlyArray<number> =>
-  Array.from({ length: last + 1 }, (_, beat) => Session.clickFrame(plan, beat))
+/** The frames of clicks 0 to `last` as the engine places them. */
+const clickFramesOf = (plan: SessionPlan, clicks: Clicks, last: number): ReadonlyArray<number> =>
+  Arr.fromIterable(Iter.take(playOrder(clicks), last + 1)).map(
+    (click) => plan.firstClick + Math.round(click.seconds * plan.sampleRate),
+  )
 
 /** The events that change the live status line. */
 const SHOWN: ReadonlySet<ClickEvent["_tag"]> = new Set(["Beat", "MeasuredLatency", "MissedClick", "Failed"])

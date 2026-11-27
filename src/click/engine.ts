@@ -1,20 +1,19 @@
-import { Effect, Queue, Schedule, Schema, Scope, Stream } from "effect"
-import { ACCENT_GAIN, BEAT_GAIN, CLICK_ONSET_SECONDS, clickWaveform, countInBeats } from "./click.ts"
+import { Duration, Effect, Queue, Schema, Scope, Stream } from "effect"
+import { ACCENT_GAIN, BEAT_GAIN, CLICK_ONSET_SECONDS, clickWaveform } from "./click.ts"
+import { type Click, type Clicks, playOrder } from "./clicks.ts"
 import { Session, type SessionEvent, type SessionPlan } from "./session.ts"
 import { CAPTURE_PROCESSOR_NAME, CAPTURE_WORKLET_PATH } from "./capture-worklet.ts"
 
 /**
- * `bpm` counts clicks, and `beatsPerBar` is the clicks in a bar, a whole
- * number from 1: the first of each bar is accented, and the count-in is
- * `countInBeats(beatsPerBar)` long. A compound meter clicks its dotted beats
- * (6/8 as 2 beats, with `Subdivision` 3 to score eighths) or every eighth
- * (6/8 as 6 beats). `listen` opens the mic and scores each note against the
- * click: the input whose `deviceId` is `micId`, or the browser's default
- * without one.
+ * `clicks` is what the click plays: `steadyClicks` for one tempo until
+ * stopped, or `scoreClicks` for a run of a score. A compound meter clicks its
+ * dotted beats (6/8 as 2 beats, with `Subdivision` 3 to score eighths) or
+ * every eighth (6/8 as 6 beats). `listen` opens the mic and times each note
+ * against the click: the input whose `deviceId` is `micId`, or the browser's
+ * default without one.
  */
 export interface ClickOptions {
-  readonly bpm: number
-  readonly beatsPerBar: number
+  readonly clicks: Clicks
   readonly listen: boolean
   readonly micId?: string
 }
@@ -22,8 +21,10 @@ export interface ClickOptions {
 export type ClickEvent =
   | SessionEvent
   /**
-   * The click is scheduled: `plan` places every click on the AudioContext's
-   * frame clock (`Session.clickFrame`). Sent once, before the first Beat.
+   * The click is scheduled: `plan` places the count-in and the run's start on
+   * the AudioContext's frame clock. A click at `seconds` sounds at frame
+   * `plan.firstClick + Math.round(seconds * plan.sampleRate)`. Sent once,
+   * before the first Beat.
    */
   | { readonly _tag: "Started"; readonly plan: SessionPlan }
   /**
@@ -48,12 +49,12 @@ export type ClickEvent =
   | { readonly _tag: "Level"; readonly peak: number }
 
 /**
- * Plays the click from the first beat of the count-in until the stream is
- * interrupted, and emits each beat as it sounds. With `listen`, it also opens
+ * Plays the clicks from the first beat of the count-in until they end or the
+ * stream is interrupted, and emits each beat as it sounds. With `listen`, it also opens
  * the mic and emits what the session hears. Interrupting the stream stops the
  * audio and closes the mic.
  */
-export const clickTrack = ({ bpm, beatsPerBar, listen, micId }: ClickOptions): Stream.Stream<ClickEvent> =>
+export const clickTrack = ({ clicks, listen, micId }: ClickOptions): Stream.Stream<ClickEvent> =>
   Stream.callback<ClickEvent, AudioError>((queue) =>
     Effect.gen(function* () {
       const context = yield* Effect.acquireRelease(
@@ -62,37 +63,43 @@ export const clickTrack = ({ bpm, beatsPerBar, listen, micId }: ClickOptions): S
       )
       yield* attempt("The browser would not start audio.", () => context.resume())
       const sampleRate = context.sampleRate
+      const firstClick = Math.round((context.currentTime + START_DELAY_SECONDS) * sampleRate)
+      const { countIn } = clicks
       const plan: SessionPlan = {
         sampleRate,
-        firstClick: Math.round((context.currentTime + START_DELAY_SECONDS) * sampleRate),
-        framesPerBeat: (60 / bpm) * sampleRate,
-        countInBeats: countInBeats(beatsPerBar),
+        firstClick,
+        framesPerBeat: countIn.secondsPerBeat * sampleRate,
+        countInBeats: countIn.beats,
+        startFrame: firstClick + Math.round(clicks.startSeconds * sampleRate),
       }
       Queue.offerUnsafe(queue, { _tag: "Started", plan })
       if (listen) yield* hearMic(context, plan, micId, (event) => Queue.offerUnsafe(queue, event))
 
       const click = context.createBuffer(1, clickWaveform(sampleRate).length, sampleRate)
       click.copyToChannel(clickWaveform(sampleRate) as Float32Array<ArrayBuffer>, 0)
-      let next = 0
-      const scheduleAhead = Effect.sync(() => {
-        const horizon = context.currentTime + LOOKAHEAD_SECONDS
-        for (; Session.clickFrame(plan, next) / sampleRate < horizon; next++) {
-          const at = Session.clickFrame(plan, next) / sampleRate
+      // Each click is handed to the audio thread once it is within the lookahead, which absorbs timer jitter.
+      const schedule = (coming: Click, beat: number) =>
+        Effect.gen(function* () {
+          const at = (firstClick + Math.round(coming.seconds * sampleRate)) / sampleRate
+          const wait = at - LOOKAHEAD_SECONDS - context.currentTime
+          if (wait > 0) yield* Effect.sleep(Duration.seconds(wait))
           const gain = context.createGain()
-          gain.gain.value = CLICK_VOLUME * (next % beatsPerBar === 0 ? ACCENT_GAIN : BEAT_GAIN)
+          gain.gain.value = CLICK_VOLUME * (coming.accent ? ACCENT_GAIN : BEAT_GAIN)
           const source = context.createBufferSource()
           source.buffer = click
           source.connect(gain).connect(context.destination)
           // The waveform starts early, so that the click sounds at its scheduled time.
           source.start(at - CLICK_ONSET_SECONDS)
-          const beat = next
           // The beat shows when the click leaves the speakers, not when it is scheduled.
           // Older Safari has no outputLatency; the beat then shows early by that delay.
           const delay = Math.max(0, (at - context.currentTime + (context.outputLatency || 0)) * 1000)
           setTimeout(() => Queue.offerUnsafe(queue, { _tag: "Beat", beat }), delay)
-        }
-      })
-      yield* Effect.repeat(scheduleAhead, Schedule.spaced(SCHEDULE_EVERY)).pipe(Effect.forkScoped)
+        })
+      yield* Stream.fromIterable(playOrder(clicks)).pipe(
+        Stream.zipWithIndex,
+        Stream.runForEach(([coming, beat]) => schedule(coming, beat)),
+        Effect.forkScoped,
+      )
     }),
   ).pipe(Stream.catch((error): Stream.Stream<ClickEvent> => Stream.succeed({ _tag: "Failed", reason: error.message })))
 
@@ -205,7 +212,6 @@ const CaptureBlock = Schema.Struct({ start: Schema.Finite, samples: Schema.insta
 const START_DELAY_SECONDS = 0.3
 /** Clicks are scheduled this far ahead, so a slow page never makes one late. */
 const LOOKAHEAD_SECONDS = 0.15
-const SCHEDULE_EVERY = "25 millis"
 const CLICK_VOLUME = 0.8
 /** Mic blocks per Level event: 5 blocks of 1024 frames is about 10 a second. */
 const LEVEL_BLOCKS = 5

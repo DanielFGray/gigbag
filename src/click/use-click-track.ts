@@ -1,5 +1,6 @@
 import { Effect, Fiber, Stream } from "effect"
 import { useEffect, useMemo, useState } from "react"
+import { steadyClicks } from "./clicks.ts"
 import { clickTrack } from "./engine.ts"
 import { NEW_TAKE, type Take, takeHits, takeStep } from "./take.ts"
 import type { Hit, Subdivision } from "./timing.ts"
@@ -47,7 +48,11 @@ export function useClickTrack({ mode, bpm, beatsPerBar, subdivision, micId }: Us
   useEffect(() => {
     if (mode === "off") return
     setTake(NEW_TAKE)
-    const options = { bpm, beatsPerBar, listen: mode === "listen", ...(micId === null ? {} : { micId }) }
+    const options = {
+      clicks: steadyClicks(bpm, beatsPerBar),
+      listen: mode === "listen",
+      ...(micId === null ? {} : { micId }),
+    }
     const fiber = Effect.runFork(
       Stream.runForEach(clickTrack(options), (event) => Effect.sync(() => setTake((take) => takeStep(take, event)))),
     )

@@ -1,12 +1,20 @@
 import { Listener } from "./listener.ts"
 import { clickBias, median } from "./timing.ts"
 
+/** When the count-in clicks sound and when the run starts, in AudioContext frames. */
 export interface SessionPlan {
   readonly sampleRate: number
   /** Context frame at which the first count-in click is scheduled. */
   readonly firstClick: number
+  /** The count-in's beat, which is steady. */
   readonly framesPerBeat: number
   readonly countInBeats: number
+  /**
+   * Context frame of the run's first beat, from which notes are timed. On a
+   * steady click it is the click after the count-in; before a pick-up that
+   * starts off the beat it falls between clicks.
+   */
+  readonly startFrame: number
 }
 
 export type SessionEvent =
@@ -35,9 +43,9 @@ export type SessionEvent =
  * instrument bands, which sets how far a note must rise to count
  * (Listener.clickLeak).
  *
- * Notes count from half a beat before the first beat after the count-in, as
- * the mic hears it: so a note on the count-in's last click never counts, and a
- * pickup note does. Notes heard before the count-in ends wait until it does.
+ * Notes count from halfway between the count-in's last click and the run's
+ * start (`startFrame`), as the mic hears them: so a note on the count-in's
+ * last click never counts, and a slightly early first note does. Notes heard before the count-in ends wait until it does.
  */
 export class Session {
   private readonly plan: SessionPlan
@@ -58,7 +66,7 @@ export class Session {
     this.bias = clickBias(plan.sampleRate)
   }
 
-  /** The context frame at which click `beat` is scheduled, the count-in's first click being 0. */
+  /** The context frame at which count-in click `beat` is scheduled, the first being 0. */
   static clickFrame(plan: SessionPlan, beat: number): number {
     return plan.firstClick + Math.round(beat * plan.framesPerBeat)
   }
@@ -85,17 +93,18 @@ export class Session {
       if (this.nextClick === this.plan.countInBeats) events.push(this.endCountIn())
     }
     if (this.earliest === undefined) return events
-    const { sampleRate, countInBeats } = this.plan
-    const firstBeat = Session.clickFrame(this.plan, countInBeats)
+    const { sampleRate, startFrame } = this.plan
     for (const onset of this.waiting.splice(0))
-      if (onset >= this.earliest) events.push({ _tag: "Note", atMs: ((onset - firstBeat) / sampleRate) * 1000 })
+      if (onset >= this.earliest) events.push({ _tag: "Note", atMs: ((onset - startFrame) / sampleRate) * 1000 })
     return events
   }
 
   private endCountIn(): SessionEvent {
-    const { sampleRate, countInBeats, framesPerBeat } = this.plan
-    const heardFirstBeat = (latency: number) =>
-      Session.clickFrame(this.plan, countInBeats) + latency - framesPerBeat / 2
+    const { sampleRate, countInBeats, startFrame } = this.plan
+    // Halfway from the count-in's last click to the run's start: half a beat on
+    // a steady click, less before a pick-up that starts off the beat.
+    const lastClick = Session.clickFrame(this.plan, countInBeats - 1)
+    const heardFirstBeat = (latency: number) => (lastClick + startFrame) / 2 + latency
     if (this.latencies.length < countInBeats / 2) {
       // What the count-in took for clicks were other sounds, such as notes
       // played over headphones; their levels would hide every later note.

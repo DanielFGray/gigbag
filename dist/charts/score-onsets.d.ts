@@ -8,6 +8,7 @@
  * note, grace notes before their beat, strums, and tempo changes.
  */
 import { type model } from "@coderline/alphatab";
+import type { Clicks } from "../click/clicks.ts";
 import { type BarSpan } from "./score-bars.ts";
 export type ScoreOnset = {
     /**
@@ -36,4 +37,21 @@ export type ScoreOnsetOptions = {
     readonly speed: number;
 };
 /** The onsets of `track` over `bars`, in play order. Empty when the run never plays. */
-export declare function scoreOnsets(score: model.Score, { track, bars, speed }: ScoreOnsetOptions): ReadonlyArray<ScoreOnset>;
+export declare function scoreOnsets(score: model.Score, options: ScoreOnsetOptions): ReadonlyArray<ScoreOnset>;
+/**
+ * The click for a run of `bars` at `speed`, as the score counts it: each bar's
+ * meter gives its clicks (`clickOptionsOfTimeSignature`: a compound meter
+ * clicks dotted beats), the first of each bar accented, and the tempo map
+ * gives their times, through repeats and tempo changes as alphaTab plays
+ * them. The count-in is `countInBeats` of the first bar's clicks at the run's
+ * opening tempo, and the run starts one count-in beat after its last click,
+ * where `scoreOnsets` counts from. The clicks end with the run. Undefined
+ * when the run never plays.
+ *
+ * A pick-up bar's clicks are counted back from its end, so they fall on the
+ * beats of the full bar it stands for, and none is accented. A run that opens
+ * with one counts in as a drummer would: the count-in is short by the
+ * pick-up's whole beats, so the bar after the pick-up starts on the beat after
+ * a whole number of count-in bars. An off-beat pick-up starts between clicks.
+ */
+export declare function scoreClicks(score: model.Score, options: ScoreOnsetOptions): Clicks | undefined;

@@ -1,48 +1,51 @@
-import { Effect, Queue, Schedule, Schema, Stream } from "effect";
-import { ACCENT_GAIN, BEAT_GAIN, CLICK_ONSET_SECONDS, clickWaveform, countInBeats } from "./click.js";
+import { Duration, Effect, Queue, Schema, Stream } from "effect";
+import { ACCENT_GAIN, BEAT_GAIN, CLICK_ONSET_SECONDS, clickWaveform } from "./click.js";
+import { playOrder } from "./clicks.js";
 import { Session } from "./session.js";
 import { CAPTURE_PROCESSOR_NAME, CAPTURE_WORKLET_PATH } from "./capture-worklet.js";
 /**
- * Plays the click from the first beat of the count-in until the stream is
- * interrupted, and emits each beat as it sounds. With `listen`, it also opens
+ * Plays the clicks from the first beat of the count-in until they end or the
+ * stream is interrupted, and emits each beat as it sounds. With `listen`, it also opens
  * the mic and emits what the session hears. Interrupting the stream stops the
  * audio and closes the mic.
  */
-export const clickTrack = ({ bpm, beatsPerBar, listen, micId }) => Stream.callback((queue) => Effect.gen(function* () {
+export const clickTrack = ({ clicks, listen, micId }) => Stream.callback((queue) => Effect.gen(function* () {
     const context = yield* Effect.acquireRelease(Effect.sync(() => new AudioContext({ latencyHint: "interactive" })), (context) => Effect.promise(() => context.close()));
     yield* attempt("The browser would not start audio.", () => context.resume());
     const sampleRate = context.sampleRate;
+    const firstClick = Math.round((context.currentTime + START_DELAY_SECONDS) * sampleRate);
+    const { countIn } = clicks;
     const plan = {
         sampleRate,
-        firstClick: Math.round((context.currentTime + START_DELAY_SECONDS) * sampleRate),
-        framesPerBeat: (60 / bpm) * sampleRate,
-        countInBeats: countInBeats(beatsPerBar),
+        firstClick,
+        framesPerBeat: countIn.secondsPerBeat * sampleRate,
+        countInBeats: countIn.beats,
+        startFrame: firstClick + Math.round(clicks.startSeconds * sampleRate),
     };
     Queue.offerUnsafe(queue, { _tag: "Started", plan });
     if (listen)
         yield* hearMic(context, plan, micId, (event) => Queue.offerUnsafe(queue, event));
     const click = context.createBuffer(1, clickWaveform(sampleRate).length, sampleRate);
     click.copyToChannel(clickWaveform(sampleRate), 0);
-    let next = 0;
-    const scheduleAhead = Effect.sync(() => {
-        const horizon = context.currentTime + LOOKAHEAD_SECONDS;
-        for (; Session.clickFrame(plan, next) / sampleRate < horizon; next++) {
-            const at = Session.clickFrame(plan, next) / sampleRate;
-            const gain = context.createGain();
-            gain.gain.value = CLICK_VOLUME * (next % beatsPerBar === 0 ? ACCENT_GAIN : BEAT_GAIN);
-            const source = context.createBufferSource();
-            source.buffer = click;
-            source.connect(gain).connect(context.destination);
-            // The waveform starts early, so that the click sounds at its scheduled time.
-            source.start(at - CLICK_ONSET_SECONDS);
-            const beat = next;
-            // The beat shows when the click leaves the speakers, not when it is scheduled.
-            // Older Safari has no outputLatency; the beat then shows early by that delay.
-            const delay = Math.max(0, (at - context.currentTime + (context.outputLatency || 0)) * 1000);
-            setTimeout(() => Queue.offerUnsafe(queue, { _tag: "Beat", beat }), delay);
-        }
+    // Each click is handed to the audio thread once it is within the lookahead, which absorbs timer jitter.
+    const schedule = (coming, beat) => Effect.gen(function* () {
+        const at = (firstClick + Math.round(coming.seconds * sampleRate)) / sampleRate;
+        const wait = at - LOOKAHEAD_SECONDS - context.currentTime;
+        if (wait > 0)
+            yield* Effect.sleep(Duration.seconds(wait));
+        const gain = context.createGain();
+        gain.gain.value = CLICK_VOLUME * (coming.accent ? ACCENT_GAIN : BEAT_GAIN);
+        const source = context.createBufferSource();
+        source.buffer = click;
+        source.connect(gain).connect(context.destination);
+        // The waveform starts early, so that the click sounds at its scheduled time.
+        source.start(at - CLICK_ONSET_SECONDS);
+        // The beat shows when the click leaves the speakers, not when it is scheduled.
+        // Older Safari has no outputLatency; the beat then shows early by that delay.
+        const delay = Math.max(0, (at - context.currentTime + (context.outputLatency || 0)) * 1000);
+        setTimeout(() => Queue.offerUnsafe(queue, { _tag: "Beat", beat }), delay);
     });
-    yield* Effect.repeat(scheduleAhead, Schedule.spaced(SCHEDULE_EVERY)).pipe(Effect.forkScoped);
+    yield* Stream.fromIterable(playOrder(clicks)).pipe(Stream.zipWithIndex, Stream.runForEach(([coming, beat]) => schedule(coming, beat)), Effect.forkScoped);
 })).pipe(Stream.catch((error) => Stream.succeed({ _tag: "Failed", reason: error.message })));
 /**
  * Opens the mic and feeds it to a session for `plan`, on the audio thread's
@@ -139,7 +142,6 @@ const CaptureBlock = Schema.Struct({ start: Schema.Finite, samples: Schema.insta
 const START_DELAY_SECONDS = 0.3;
 /** Clicks are scheduled this far ahead, so a slow page never makes one late. */
 const LOOKAHEAD_SECONDS = 0.15;
-const SCHEDULE_EVERY = "25 millis";
 const CLICK_VOLUME = 0.8;
 /** Mic blocks per Level event: 5 blocks of 1024 frames is about 10 a second. */
 const LEVEL_BLOCKS = 5;

@@ -8,6 +8,9 @@
  * note, grace notes before their beat, strums, and tempo changes.
  */
 import { midi, type model } from "@coderline/alphatab"
+import { countInBeats } from "../click/click.ts"
+import type { Click, Clicks } from "../click/clicks.ts"
+import { clickOptionsOfTimeSignature } from "../click/timing.ts"
 import { type BarSpan, TICKS_PER_QUARTER } from "./score-bars.ts"
 
 export type ScoreOnset = {
@@ -39,17 +42,11 @@ export type ScoreOnsetOptions = {
 }
 
 /** The onsets of `track` over `bars`, in play order. Empty when the run never plays. */
-export function scoreOnsets(score: model.Score, { track, bars, speed }: ScoreOnsetOptions): ReadonlyArray<ScoreOnset> {
-  const played = playScore(score, track)
-  const slices = played.masterBars
-  const from = slices.findIndex((slice) => slice.masterBar.index === bars.first)
-  if (from === -1) return []
-  const to = slices.findIndex((slice, i) => i >= from && slice.masterBar.index === bars.last)
-  if (to === -1) return []
-
-  const msAt = tickToMs(played.tempos)
-  const zero = msAt(slices[from]!.start)
-  const time = (tick: number) => (msAt(tick) - zero) / speed
+export function scoreOnsets(score: model.Score, options: ScoreOnsetOptions): ReadonlyArray<ScoreOnset> {
+  const run = playRun(score, options)
+  if (run === undefined) return []
+  const { played, slices, from, to, time } = run
+  const { track } = options
   const onsets: Array<ScoreOnset> = []
   // A grace note before a bar's first beat sounds in the previous bar's slice:
   // look one slice either side, and keep the onsets whose beats belong to the run.
@@ -74,6 +71,77 @@ export function scoreOnsets(score: model.Score, { track, bars, speed }: ScoreOns
     }
   }
   return onsets
+}
+
+/**
+ * The click for a run of `bars` at `speed`, as the score counts it: each bar's
+ * meter gives its clicks (`clickOptionsOfTimeSignature`: a compound meter
+ * clicks dotted beats), the first of each bar accented, and the tempo map
+ * gives their times, through repeats and tempo changes as alphaTab plays
+ * them. The count-in is `countInBeats` of the first bar's clicks at the run's
+ * opening tempo, and the run starts one count-in beat after its last click,
+ * where `scoreOnsets` counts from. The clicks end with the run. Undefined
+ * when the run never plays.
+ *
+ * A pick-up bar's clicks are counted back from its end, so they fall on the
+ * beats of the full bar it stands for, and none is accented. A run that opens
+ * with one counts in as a drummer would: the count-in is short by the
+ * pick-up's whole beats, so the bar after the pick-up starts on the beat after
+ * a whole number of count-in bars. An off-beat pick-up starts between clicks.
+ */
+export function scoreClicks(score: model.Score, options: ScoreOnsetOptions): Clicks | undefined {
+  const run = playRun(score, options)
+  if (run === undefined) return undefined
+  const { slices, first, from, to, time } = run
+  const opening = clickOfBar(first)
+  const secondsPerBeat = time(first.start + opening.ticksPerClick) / 1000
+  const fullCountIn = countInBeats(opening.beatsPerBar)
+  const pickUpTicks = first.masterBar.isAnacrusis ? first.end - first.start : 0
+  const beats = fullCountIn - Math.floor(pickUpTicks / opening.ticksPerClick)
+  const startSeconds = fullCountIn * secondsPerBeat - time(first.start + pickUpTicks) / 1000
+  const clicks: ReadonlyArray<Click> = slices.slice(from, to + 1).flatMap((slice) => {
+    const { beatsPerBar, ticksPerClick } = clickOfBar(slice)
+    const pickUp = slice.masterBar.isAnacrusis
+    const length = slice.end - slice.start
+    const first = pickUp ? length % ticksPerClick : 0
+    const count = Math.min(beatsPerBar, Math.ceil((length - first) / ticksPerClick))
+    return Array.from({ length: count }, (_, n) => ({
+      seconds: startSeconds + time(slice.start + first + n * ticksPerClick) / 1000,
+      accent: n === 0 && !pickUp,
+    }))
+  })
+  return {
+    countIn: { beats, beatsPerBar: opening.beatsPerBar, secondsPerBeat },
+    startSeconds,
+    clicks,
+  }
+}
+
+/** A bar's clicks: how many, and how far apart in ticks. */
+function clickOfBar({ masterBar: bar }: midi.MasterBarTickLookup) {
+  const { beatsPerBar, subdivision } = clickOptionsOfTimeSignature({
+    numerator: bar.timeSignatureNumerator,
+    denominator: bar.timeSignatureDenominator,
+  })
+  return { beatsPerBar, ticksPerClick: ((TICKS_PER_QUARTER * 4) / bar.timeSignatureDenominator) * subdivision }
+}
+
+/**
+ * alphaTab's playback of `track`, the slices of the run of `bars` in it, and
+ * the time of a tick in ms after the run's first beat at `speed`.
+ */
+function playRun(score: model.Score, { track, bars, speed }: ScoreOnsetOptions) {
+  const played = playScore(score, track)
+  const slices = played.masterBars
+  const from = slices.findIndex((slice) => slice.masterBar.index === bars.first)
+  if (from === -1) return undefined
+  const to = slices.findIndex((slice, i) => i >= from && slice.masterBar.index === bars.last)
+  if (to === -1) return undefined
+  const first = slices[from]
+  if (first === undefined) return undefined
+  const msAt = tickToMs(played.tempos)
+  const zero = msAt(first.start)
+  return { played, slices, first, from, to, time: (tick: number) => (msAt(tick) - zero) / speed }
 }
 
 type PlayedNote = { readonly start: number; readonly length: number; readonly key: number }

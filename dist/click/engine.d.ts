@@ -1,24 +1,25 @@
 import { Stream } from "effect";
+import { type Clicks } from "./clicks.ts";
 import { type SessionEvent, type SessionPlan } from "./session.ts";
 /**
- * `bpm` counts clicks, and `beatsPerBar` is the clicks in a bar, a whole
- * number from 1: the first of each bar is accented, and the count-in is
- * `countInBeats(beatsPerBar)` long. A compound meter clicks its dotted beats
- * (6/8 as 2 beats, with `Subdivision` 3 to score eighths) or every eighth
- * (6/8 as 6 beats). `listen` opens the mic and scores each note against the
- * click: the input whose `deviceId` is `micId`, or the browser's default
- * without one.
+ * `clicks` is what the click plays: `steadyClicks` for one tempo until
+ * stopped, or `scoreClicks` for a run of a score. A compound meter clicks its
+ * dotted beats (6/8 as 2 beats, with `Subdivision` 3 to score eighths) or
+ * every eighth (6/8 as 6 beats). `listen` opens the mic and times each note
+ * against the click: the input whose `deviceId` is `micId`, or the browser's
+ * default without one.
  */
 export interface ClickOptions {
-    readonly bpm: number;
-    readonly beatsPerBar: number;
+    readonly clicks: Clicks;
     readonly listen: boolean;
     readonly micId?: string;
 }
 export type ClickEvent = SessionEvent
 /**
- * The click is scheduled: `plan` places every click on the AudioContext's
- * frame clock (`Session.clickFrame`). Sent once, before the first Beat.
+ * The click is scheduled: `plan` places the count-in and the run's start on
+ * the AudioContext's frame clock. A click at `seconds` sounds at frame
+ * `plan.firstClick + Math.round(seconds * plan.sampleRate)`. Sent once,
+ * before the first Beat.
  */
  | {
     readonly _tag: "Started";
@@ -61,9 +62,9 @@ export type ClickEvent = SessionEvent
     readonly peak: number;
 };
 /**
- * Plays the click from the first beat of the count-in until the stream is
- * interrupted, and emits each beat as it sounds. With `listen`, it also opens
+ * Plays the clicks from the first beat of the count-in until they end or the
+ * stream is interrupted, and emits each beat as it sounds. With `listen`, it also opens
  * the mic and emits what the session hears. Interrupting the stream stops the
  * audio and closes the mic.
  */
-export declare const clickTrack: ({ bpm, beatsPerBar, listen, micId }: ClickOptions) => Stream.Stream<ClickEvent>;
+export declare const clickTrack: ({ clicks, listen, micId }: ClickOptions) => Stream.Stream<ClickEvent>;

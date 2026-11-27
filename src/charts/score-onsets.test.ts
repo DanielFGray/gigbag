@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { readPhrase } from "./phrase.ts"
-import { type ScoreOnsetOptions, scoreOnsets } from "./score-onsets.ts"
+import { type ScoreOnsetOptions, scoreClicks, scoreOnsets } from "./score-onsets.ts"
 
 function scoreOf(tex: string) {
   const read = readPhrase(tex, null)
@@ -82,5 +82,60 @@ describe("scoreOnsets", () => {
 
   test("a run the score never plays has no onsets", () => {
     expect(timeline("0.6.1", { bars: { first: 3, last: 4 } })).toEqual([])
+  })
+})
+
+describe("scoreClicks", () => {
+  /** The run's clicks as `ms` after the run's start, `!` marking an accent; and the count-in. */
+  const clicksOf = (tex: string, o: Partial<ScoreOnsetOptions> = {}) => {
+    const clicks = scoreClicks(scoreOf(tex), options(o))
+    if (clicks === undefined) throw new Error("the run never plays")
+    const at = [...clicks.clicks].map(
+      (click) => `${round((click.seconds - clicks.startSeconds) * 1000)}${click.accent ? "!" : ""}`,
+    )
+    return { at, countIn: clicks.countIn, startMs: round(clicks.startSeconds * 1000) }
+  }
+
+  // 4/4 quarters at 120, a 6/8 bar of eighths, then 4/4 quarters at 60.
+  const tex =
+    "\\tempo 120 . 0.6.4 0.6.4 0.6.4 0.6.4 | \\ts 6 8 0.6.8 0.6.8 0.6.8 0.6.8 0.6.8 0.6.8 | \\ts 4 4 \\tempo 60 0.6.4 0.6.4 0.6.4 0.6.4"
+  const run = { bars: { first: 0, last: 2 }, speed: 0.5 }
+
+  test("each bar clicks its meter through a tempo change, at the practice speed", () => {
+    // At half speed a quarter at 120 is 1000 ms, a dotted quarter 1500 ms, a quarter at 60 2000 ms.
+    expect(clicksOf(tex, run)).toEqual({
+      at: ["0!", "1000", "2000", "3000", "4000!", "5500", "7000!", "9000", "11000", "13000"],
+      countIn: { beats: 8, beatsPerBar: 4, secondsPerBeat: 1 },
+      startMs: 8000,
+    })
+  })
+
+  test("every click falls on a written on-beat note, as scoreOnsets times it", () => {
+    const onsets = new Set(scoreOnsets(scoreOf(tex), options(run)).map((onset) => round(onset.atMs)))
+    for (const click of clicksOf(tex, run).at) expect(onsets).toContain(Number.parseFloat(click))
+  })
+
+  test("the count-in follows the first bar's meter", () => {
+    // Two bars of 6/8 counted in dotted quarters: 4 clicks, 1500 ms apart at half speed.
+    expect(clicksOf(tex, { bars: { first: 1, last: 1 }, speed: 0.5 })).toEqual({
+      at: ["0!", "1500"],
+      countIn: { beats: 4, beatsPerBar: 2, secondsPerBeat: 1.5 },
+      startMs: 6000,
+    })
+  })
+
+  test("a pick-up is counted in so the next bar starts after whole count-in bars", () => {
+    // A quarter pick-up sounds on the count-in's 8th click, unaccented.
+    expect(clicksOf("\\tempo 120 \\ac . 0.6.4 | 0.6.4 0.6.4 0.6.4 0.6.4", { bars: { first: 0, last: 1 } })).toEqual({
+      at: ["0", "500!", "1000", "1500", "2000"],
+      countIn: { beats: 7, beatsPerBar: 4, secondsPerBeat: 0.5 },
+      startMs: 3500,
+    })
+    // An eighth pick-up starts on the "and" after the count-in's last click; no click sounds in it.
+    expect(clicksOf("\\tempo 120 \\ac . 0.6.8 | 0.6.4 0.6.4 0.6.4 0.6.4", { bars: { first: 0, last: 1 } })).toEqual({
+      at: ["250!", "750", "1250", "1750"],
+      countIn: { beats: 8, beatsPerBar: 4, secondsPerBeat: 0.5 },
+      startMs: 3750,
+    })
   })
 })

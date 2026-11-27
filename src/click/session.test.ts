@@ -45,11 +45,15 @@ const listen = ({
   gain = 1,
   extra = [],
 }: Take): Array<SessionEvent> => {
+  const firstClick = FIRST_FRAME + Math.round(0.2 * SAMPLE_RATE)
+  const framesPerBeat = (60 / bpm) * SAMPLE_RATE
+  const countIn = countInBeats(beatsPerBar)
   const plan: SessionPlan = {
     sampleRate: SAMPLE_RATE,
-    firstClick: FIRST_FRAME + Math.round(0.2 * SAMPLE_RATE),
-    framesPerBeat: (60 / bpm) * SAMPLE_RATE,
-    countInBeats: countInBeats(beatsPerBar),
+    firstClick,
+    framesPerBeat,
+    countInBeats: countIn,
+    startFrame: firstClick + Math.round(countIn * framesPerBeat),
   }
   const beats = plan.countInBeats + Math.ceil((notes.at(-1)?.step ?? 0) / subdivision) + 3
   const signal = noise(Math.round(plan.firstClick - FIRST_FRAME + beats * plan.framesPerBeat), noiseLevel, 7)
@@ -201,6 +205,7 @@ describe("Session after a dropout", () => {
       firstClick: 9600,
       framesPerBeat: SAMPLE_RATE * 0.6,
       countInBeats: 4,
+      startFrame: 9600 + 4 * SAMPLE_RATE * 0.6,
     }
     const signal = noise(Math.round(SAMPLE_RATE * 4), 0.001, 7)
     const latency = Math.round(0.05 * SAMPLE_RATE)
@@ -226,6 +231,7 @@ describe("Session after a dropout", () => {
       firstClick: 9600,
       framesPerBeat: SAMPLE_RATE * 0.6,
       countInBeats: 4,
+      startFrame: 9600 + 4 * SAMPLE_RATE * 0.6,
     }
     const signal = noise(Math.round(SAMPLE_RATE * 6), 0.001, 5)
     const latency = Math.round(0.05 * SAMPLE_RATE)
@@ -240,6 +246,33 @@ describe("Session after a dropout", () => {
     expect(events.filter((event) => event._tag === "Dropout")).toHaveLength(1)
     expect(hitsOf(events).map((hit) => hit.beat)).toEqual([0, 1, 2, 3, 4])
     hitsOf(events).forEach((hit) => expect(Math.abs(hit.offsetMs)).toBeLessThan(1))
+  })
+})
+
+describe("Session before an off-beat pick-up", () => {
+  it("times notes from a start between clicks, and counts from halfway after the last click", () => {
+    const framesPerBeat = SAMPLE_RATE * 0.5
+    // The run starts on the "and" after the count-in's last click.
+    const plan: SessionPlan = {
+      sampleRate: SAMPLE_RATE,
+      firstClick: 9600,
+      framesPerBeat,
+      countInBeats: 4,
+      startFrame: 9600 + 3.5 * framesPerBeat,
+    }
+    const signal = noise(Math.round(SAMPLE_RATE * 5), 0.001, 3)
+    const latency = Math.round(0.05 * SAMPLE_RATE)
+    for (let beat = 0; beat < 4; beat++) mixClick(signal, Session.clickFrame(plan, beat) + latency, 0.3)
+    // A note 60 ms after the count-in's last click: nearer it than the start, so it must not count.
+    mix(signal, drum(SAMPLE_RATE, 9), Session.clickFrame(plan, 3) + latency + 0.06 * SAMPLE_RATE)
+    // The pick-up 60 ms early, then the next three beats on time.
+    const notes = [-60, 250, 750, 1250]
+    notes.forEach((ms, i) => mix(signal, drum(SAMPLE_RATE, i), plan.startFrame + latency + (ms / 1000) * SAMPLE_RATE))
+    const session = new Session(plan)
+    const events: Array<SessionEvent> = []
+    for (let i = 0; i < signal.length; i += 128) events.push(...session.hear(signal.subarray(i, i + 128), i))
+    // Note.atMs includes the 50 ms latency.
+    expect(notesOf(events).map((ms) => Math.round(ms - 50))).toEqual(notes)
   })
 })
 
