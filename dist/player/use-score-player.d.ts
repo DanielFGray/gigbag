@@ -25,6 +25,12 @@ export interface UseScorePlayer {
      */
     readonly keyRoot: RefObject<HTMLDivElement | null>;
     /**
+     * Attach to the element that covers the top of the view over the score, such as the app's sticky toolbar. While
+     * the score plays, the view turns a page when the playing line runs low, and puts that line just below this
+     * element. Measured at each scroll, so its height may change. Unattached, the line goes to the top of the view.
+     */
+    readonly cover: RefObject<HTMLDivElement | null>;
+    /**
      * The player's state without the position. It is the same object until a field other than the position changes,
      * so the component that calls the hook does not render again on each position event (about 100 a second while
      * the score plays).

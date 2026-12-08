@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { AlphaTabApi, PlayerMode, Settings } from "@coderline/alphatab";
+import { AlphaTabApi, LayoutMode, PlayerMode, ScrollMode, Settings } from "@coderline/alphatab";
+import { pageTurnScrollHandler } from "./follow-scroll.js";
 import { alphaTabAssetUrls } from "../index.js";
 import { createMixer } from "../charts/score-mixer.js";
 import { createScorePlayer, DEFAULT_TRAINER, STANDARD_ONLY, } from "./score-player.js";
@@ -19,6 +20,7 @@ import { inkFrom, observeTheme } from "./ink.js";
 export function useScorePlayer(options) {
     const host = useRef(null);
     const keyRoot = useRef(null);
+    const cover = useRef(null);
     const [player, setPlayer] = useState(null);
     const latest = useRef(options);
     latest.current = options;
@@ -44,6 +46,10 @@ export function useScorePlayer(options) {
         inkFrom(settings, getComputedStyle(element).color);
         configure?.(settings);
         const api = new AlphaTabApi(element, settings);
+        // alphaTab calls a custom handler whatever the scroll mode, so it replaces only the default vertical scrolling.
+        if (settings.player.scrollMode !== ScrollMode.Off && settings.display.layoutMode !== LayoutMode.Horizontal) {
+            api.customScrollHandler = pageTurnScrollHandler(element, () => scrollerOf(settings), () => cover.current);
+        }
         // Getters, so a callback from a later render is the one called: this controller is built once.
         const live = {
             ...initial,
@@ -96,7 +102,15 @@ export function useScorePlayer(options) {
     }, [player, first, last]);
     const { getState, position } = useMemo(() => readers(player), [player]);
     const state = useSyncExternalStore(position.subscribe, getState, () => INITIAL_STATE);
-    return { host, keyRoot, state, position, actions: player ?? INERT_ACTIONS };
+    return { host, keyRoot, cover, state, position, actions: player ?? INERT_ACTIONS };
+}
+/** The element `settings.player.scrollElement` names, or null when the page itself scrolls. */
+function scrollerOf(settings) {
+    const named = settings.player.scrollElement;
+    const element = typeof named === "string" ? document.querySelector(named) : named;
+    if (!(element instanceof HTMLElement))
+        return null;
+    return element === document.documentElement || element === document.body ? null : element;
 }
 /**
  * Splits one player's store into the state without the position and the position. The core store makes a new state

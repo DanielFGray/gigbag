@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react"
-import { AlphaTabApi, PlayerMode, Settings } from "@coderline/alphatab"
+import { AlphaTabApi, LayoutMode, PlayerMode, ScrollMode, Settings } from "@coderline/alphatab"
+import { pageTurnScrollHandler } from "./follow-scroll.ts"
 import { alphaTabAssetUrls } from "../index.ts"
 import { createMixer } from "../charts/score-mixer.ts"
 import {
@@ -40,6 +41,12 @@ export interface UseScorePlayer {
    */
   readonly keyRoot: RefObject<HTMLDivElement | null>
   /**
+   * Attach to the element that covers the top of the view over the score, such as the app's sticky toolbar. While
+   * the score plays, the view turns a page when the playing line runs low, and puts that line just below this
+   * element. Measured at each scroll, so its height may change. Unattached, the line goes to the top of the view.
+   */
+  readonly cover: RefObject<HTMLDivElement | null>
+  /**
    * The player's state without the position. It is the same object until a field other than the position changes,
    * so the component that calls the hook does not render again on each position event (about 100 a second while
    * the score plays).
@@ -65,6 +72,7 @@ export type PlayerStateWithoutPosition = Omit<ScorePlayerState, "positionMs">
 export function useScorePlayer(options: UseScorePlayerOptions): UseScorePlayer {
   const host = useRef<HTMLDivElement>(null)
   const keyRoot = useRef<HTMLDivElement>(null)
+  const cover = useRef<HTMLDivElement>(null)
   const [player, setPlayer] = useState<ScorePlayer | null>(null)
   const latest = useRef(options)
   latest.current = options
@@ -90,6 +98,10 @@ export function useScorePlayer(options: UseScorePlayerOptions): UseScorePlayer {
     inkFrom(settings, getComputedStyle(element).color)
     configure?.(settings)
     const api = new AlphaTabApi(element, settings)
+    // alphaTab calls a custom handler whatever the scroll mode, so it replaces only the default vertical scrolling.
+    if (settings.player.scrollMode !== ScrollMode.Off && settings.display.layoutMode !== LayoutMode.Horizontal) {
+      api.customScrollHandler = pageTurnScrollHandler(element, () => scrollerOf(settings), () => cover.current)
+    }
     // Getters, so a callback from a later render is the one called: this controller is built once.
     const live: ScorePlayerOptions = {
       ...initial,
@@ -144,7 +156,15 @@ export function useScorePlayer(options: UseScorePlayerOptions): UseScorePlayer {
 
   const { getState, position } = useMemo(() => readers(player), [player])
   const state = useSyncExternalStore(position.subscribe, getState, () => INITIAL_STATE)
-  return { host, keyRoot, state, position, actions: player ?? INERT_ACTIONS }
+  return { host, keyRoot, cover, state, position, actions: player ?? INERT_ACTIONS }
+}
+
+/** The element `settings.player.scrollElement` names, or null when the page itself scrolls. */
+function scrollerOf(settings: Settings): HTMLElement | null {
+  const named = settings.player.scrollElement
+  const element = typeof named === "string" ? document.querySelector(named) : named
+  if (!(element instanceof HTMLElement)) return null
+  return element === document.documentElement || element === document.body ? null : element
 }
 
 /**
