@@ -1,0 +1,11 @@
+#!/bin/bash
+# The full check of the kit. It exits non-zero when the kit is broken.
+# The browser runs (`bun run e2e`, `bun run e2e:player`) need a browser and stay separate.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+bun fmt --check
+bun run typecheck
+bun run lint
+# src/dist.test.ts also checks that the committed dist/ matches the source.
+bun run test
