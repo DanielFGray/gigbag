@@ -57,8 +57,10 @@ const BAR_WIDTH = 8
 
 /**
  * The chart text: section headers, chords over each lyric line, and chord-only
- * lines for the chords no syllable takes. A chord equal to the one before it
- * is not written again, except as a chord-only line's first chord in a bar.
+ * lines for the chords no syllable takes. A chord is written only where it
+ * differs from the one sounding, and again after a section header. A chord-only
+ * line marks every bar with "|", so a bar with no chord written in it still
+ * counts: the chord before it goes on.
  */
 function layout(
   played: ReadonlyArray<Played>,
@@ -79,29 +81,44 @@ function layout(
       lastChord = null
     }
   }
-  // Chords before `t` that no syllable takes, `BARS_PER_LINE` bars to a line. Each bar starts at
-  // a fixed column with its chord, even when the chord goes on, so a player can count the bars.
+  /** Whether `name` is to be written here; it is then the one sounding. */
+  const changes = (name: string): boolean => {
+    if (lastChord !== null && unchanged(lastChord, name)) return false
+    lastChord = name
+    return true
+  }
+  // Chords before `t` that no syllable takes, `BARS_PER_LINE` bars to a line. Each bar starts
+  // with "|" at a fixed column, so a player can count the bars a chord is held for.
   const chordLinesBefore = (t: number) => {
     let row: Array<{ chord: string; column: number }> = []
-    let rowStart = 0
-    let barShown = -1
+    let rowStart = -1
+    let rowEnd = -1
+    const close = () => {
+      if (rowEnd === rowStart) return
+      const bars = Array.from({ length: rowEnd - rowStart + 1 }, (_, k) => ({ chord: "|", column: k * BAR_WIDTH }))
+      out.push(chordRow([...bars, ...row].sort((a, b) => a.column - b.column)))
+      row = []
+      rowStart = rowEnd
+    }
     for (; ci < chords.length && chords[ci]!.at < t; ci++) {
       const c = chords[ci]!
       const bar = playedIndexAt(played, c.at)
-      if (row.length > 0 && bar >= rowStart + BARS_PER_LINE) {
-        out.push(chordRow(row))
-        row = []
+      if (rowStart < 0) rowStart = bar
+      // Held bars past a full row go on rows of their own.
+      while (bar >= rowStart + BARS_PER_LINE) {
+        rowEnd = rowStart + BARS_PER_LINE
+        close()
       }
-      if (row.length === 0) rowStart = bar
+      rowEnd = bar + 1
       const p = played[bar]!
       const within = (c.at - p.at) / p.bar.calculateDuration()
-      if (bar !== barShown || c.name !== lastChord) {
-        row.push({ chord: c.name, column: (bar - rowStart) * BAR_WIDTH + Math.round(within * BAR_WIDTH) })
+      if (changes(c.name)) {
+        // The chord starts two columns after its bar line; a late one still leaves room before the next.
+        const column = (bar - rowStart) * BAR_WIDTH + 2 + Math.round(within * (BAR_WIDTH - 4))
+        row.push({ chord: c.name, column })
       }
-      barShown = bar
-      lastChord = c.name
     }
-    if (row.length > 0) out.push(chordRow(row))
+    close()
   }
   for (const [li, line] of lines.entries()) {
     const start = line[0]!.at
@@ -112,8 +129,7 @@ function layout(
     const take = (until: number, column: number) => {
       for (; ci < chords.length && chords[ci]!.at < until; ci++) {
         const c = chords[ci]!
-        if (c.name !== lastChord) placed.push({ chord: c.name, column, at: c.at })
-        lastChord = c.name
+        if (changes(c.name)) placed.push({ chord: c.name, column, at: c.at })
       }
     }
     for (const [k, s] of line.entries()) {
@@ -140,8 +156,18 @@ function layout(
   return out.join("\n")
 }
 
+/**
+ * True when `name` sounds no different from the chord before it: the same name,
+ * or a power chord on its root, which only leaves out the third.
+ */
+export function unchanged(sounding: string, name: string): boolean {
+  if (name === sounding) return true
+  const next = spell(name)
+  return /^[A-G][#b]?5$/.test(name) && spell(sounding)?.root === next?.root
+}
+
 /** The master bars in playing order: one level of repeats, with alternate endings. */
-function playedBars(score: model.Score): Array<Played> {
+export function playedBars(score: model.Score): Array<Played> {
   const bars = score.masterBars
   const out: Array<Played> = []
   let at = 0
@@ -170,7 +196,7 @@ function playedBars(score: model.Score): Array<Played> {
 }
 
 /** The chords the author named, on any track, in playing order; the first one wins a shared tick. */
-function namedChords(score: model.Score, played: ReadonlyArray<Played>): Array<ChordAt> {
+export function namedChords(score: model.Score, played: ReadonlyArray<Played>): Array<ChordAt> {
   const events = new Map<number, string>()
   for (const p of played) {
     for (const beat of beatsOf(score, p.bar.index)) {

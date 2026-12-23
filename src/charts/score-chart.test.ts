@@ -35,7 +35,7 @@ describe("chartFromScore", () => {
     expect(chart).toEqual({
       text: [
         "[Intro]",
-        "G       C",
+        "| G     | C     |",
         "[Verse]",
         "G     D          C",
         "Hello old friend how are you",
@@ -97,7 +97,35 @@ describe("chartFromScore", () => {
     )
     expect(chart?.key).toBe("Ab")
     expect(chart?.sung).toBe(false)
-    expect(chart?.text).toBe("Ab5     Db5     Eb5     Ab5")
+    expect(chart?.text).toBe("| Ab5   | Db5   | Eb5   | Ab5   |")
+  })
+
+  it("writes a worked-out chord on the beat where it changes", () => {
+    const chart = chartFromScore(
+      upload(`
+        .
+        \\track "Guitar"
+        (3.6 2.5 0.4 0.3 0.2 3.1).4 (3.6 2.5 0.4 0.3 0.2 3.1).4 (3.6 2.5 0.4 0.3 0.2 3.1).4 (3.5 2.4 0.3 1.2 0.1).4 |
+        (3.5 2.4 0.3 1.2 0.1).1 |
+      `),
+    )
+    expect(chart?.text).toBe("| G  C  |       |")
+  })
+
+  it("holds a chord through repeats of it and power chords on its root, marking every bar", () => {
+    const chart = chartFromScore(
+      upload(`
+        .
+        \\track "Guitar"
+        \\chord "G" 3 3 0 0 2 3
+        \\chord "G5" x x x x 5 3
+        \\chord "C" 0 1 0 2 3 x
+        3.6.1 {ch "G"} | 3.6.1 {ch "G5"} | 3.6.1 {ch "G"} | 3.6.1 {ch "G"} | 3.6.1 {ch "G"} | r.1 | r.1 | r.1 | 3.5.1 {ch "C"} |
+      `),
+    )
+    expect(chart?.text).toBe(
+      ["| G     |       |       |       |", "|       |       |       |       |", "| C     |"].join("\n"),
+    )
   })
 
   it("is null for a score with no chords and no lyrics", () => {

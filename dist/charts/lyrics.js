@@ -81,7 +81,7 @@ export function chartChords(lines) {
             if (item.kind !== "pair")
                 continue;
             const chord = item.chord.trim();
-            if (chord === "")
+            if (chord === "" || isBarLine(chord))
                 continue;
             if (seen.has(chord))
                 continue;
@@ -90,6 +90,10 @@ export function chartChords(lines) {
         }
     }
     return result;
+}
+/** True for a bar line, which a chord line holds among its chords and which names none. */
+export function isBarLine(token) {
+    return /^\|+$/.test(token);
 }
 /** The text one item contributes to the anchor text. */
 function anchorSegment(item) {

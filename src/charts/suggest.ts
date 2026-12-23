@@ -8,7 +8,8 @@
  * rock corpus as the fallback, each smoothed toward the one below it
  * (docs/adr/0005). Pure and free of the DOM.
  */
-import { enclosingSection, type ChartDoc } from "./doc.ts"
+import { enclosingSection, type ChartDoc, type DocLine } from "./doc.ts"
+import { isBarLine } from "./lyrics.ts"
 import { DEGREE_NAME, ROMAN_STEP, inKey, keyScale, numeral, type KeyScale } from "./numeral.ts"
 import { spell, spellNote } from "./spelling.ts"
 import corpusCounts from "./rock-prior.json" with { type: "json" }
@@ -114,7 +115,7 @@ export function chartSlot(doc: ChartDoc, key: string, line: number, at: number):
   const after: Array<string> = []
   doc.forEach((each, index) => {
     if (each.kind !== "lyrics") return
-    for (const chord of each.chords) {
+    for (const chord of chordsOf(each)) {
       if (index < line || (index === line && chord.at < at)) before.push(chord.chord)
       else if (index > line || chord.at > at) after.push(chord.chord)
     }
@@ -128,8 +129,10 @@ function repeatAt(doc: ChartDoc, line: number, at: number): Slot["repeat"] {
   if (here === null || slotLine?.kind !== "lyrics") return null
   const name = sectionName(doc, here.start)
   const row = lyricLines(doc, here.start).indexOf(line)
-  const ordinal = slotLine.chords.filter((chord) => chord.at < at).length
-  const rest = slotLine.chords.filter((chord) => chord.at !== at).map((chord) => chord.chord)
+  const ordinal = chordsOf(slotLine).filter((chord) => chord.at < at).length
+  const rest = chordsOf(slotLine)
+    .filter((chord) => chord.at !== at)
+    .map((chord) => chord.chord)
   const starts = doc.flatMap((each, index) =>
     index !== here.start &&
     each.kind === "directive" &&
@@ -146,13 +149,18 @@ function repeatAt(doc: ChartDoc, line: number, at: number): Slot["repeat"] {
   for (const start of order) {
     const other = doc[lyricLines(doc, start)[row] ?? -1]
     if (other?.kind !== "lyrics") continue
-    const chords = other.chords.map((chord) => chord.chord)
+    const chords = chordsOf(other).map((chord) => chord.chord)
     const chord = chords[ordinal]
     const filled = [...rest.slice(0, ordinal), chord, ...rest.slice(ordinal)]
     if (chord !== undefined && filled.every((name, index) => index >= chords.length || chords[index] === name))
       return { chord, section: sectionLabel(doc, start) }
   }
   return null
+}
+
+/** A line's chords, without its bar lines. */
+function chordsOf(line: Extract<DocLine, { kind: "lyrics" }>) {
+  return line.chords.filter((chord) => !isBarLine(chord.chord))
 }
 
 /** The lyric lines of the section whose start line is `start`, in order. */
