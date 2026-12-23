@@ -9,7 +9,7 @@
  * (docs/adr/0005). Pure and free of the DOM.
  */
 import { enclosingSection } from "./doc.js";
-import { isBarMark } from "./lyrics.js";
+import { isBarMark } from "./bar-mark.js";
 import { DEGREE_NAME, ROMAN_STEP, inKey, keyScale, numeral } from "./numeral.js";
 import { spell, spellNote } from "./spelling.js";
 import corpusCounts from "./rock-prior.json" with { type: "json" };

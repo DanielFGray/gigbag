@@ -1,4 +1,4 @@
-import { isBarMark } from "./lyrics.ts"
+import { isBarMark } from "./bar-mark.ts"
 import { spell, spellNote, type PitchClass, type Spelling } from "./spelling.ts"
 
 /** Which of a chord's two names a chart shows: the name, the numeral, or both. */

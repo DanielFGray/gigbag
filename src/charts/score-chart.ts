@@ -71,6 +71,10 @@ function layout(
   const out: Array<string> = []
   let ci = 0
   let lastChord: string | null = null
+  // The last chord written, which a section header does not end.
+  let sounding: string | null = null
+  // True from a section header until a chord-only run or a lyric line follows it.
+  let opening = false
   const sections = played
     .filter((p) => p.bar.section?.text.trim())
     .map((p) => ({ at: p.at, label: p.bar.section!.text.trim() }))
@@ -80,12 +84,13 @@ function layout(
       chordLinesBefore(sections[si]!.at)
       out.push(`[${sections[si]!.label}]`)
       lastChord = null
+      opening = true
     }
   }
   /** Whether `name` is to be written here; it is then the one sounding. */
   const changes = (name: string): boolean => {
     if (lastChord !== null && unchanged(lastChord, name)) return false
-    lastChord = name
+    lastChord = sounding = name
     return true
   }
   // Chords before `t` that no syllable takes, `BARS_PER_LINE` bars to a line. A chord still
@@ -107,6 +112,19 @@ function layout(
         row.push([])
       }
     }
+    // A run that opens a section restates the chord held into it, from the section's first bar,
+    // unless that bar starts on another chord or goes to the line after the run.
+    if (opening && sounding !== null) {
+      const held = sounding
+      const first = played.findIndex((p) => p.at >= sections[si - 1]!.at)
+      const change = chords.slice(ci).find((c) => !unchanged(held, c.name))
+      const bar = change ? playedIndexAt(played, change.at) : Infinity
+      if (first < end && (bar > first || (bar === first && change!.at > played[first]!.at && change!.at < t))) {
+        rowStart = first
+        row = [changes(held) ? [{ name: held, at: 0 }] : []]
+      }
+    }
+    opening = false
     for (; ci < chords.length && chords[ci]!.at < t; ci++) {
       const c = chords[ci]!
       const bar = playedIndexAt(played, c.at)
@@ -115,9 +133,15 @@ function layout(
       if (changes(c.name)) row.at(-1)!.push({ name: c.name, at: c.at - played[bar]!.at })
     }
     if (rowStart < 0) return
-    // A chord held up to `end` may be followed by repeats of it before a lyric line; their bars
-    // are part of this run. The bar of the next change belongs to the line that takes it.
-    while (ci < chords.length && lastChord !== null && unchanged(lastChord, chords[ci]!.name)) ci++
+    // Repeats of the held chord between `t` and `end`, the bar where a lyric line starts, write
+    // nothing and their bars are part of this run. The bar of the next change belongs to the line.
+    while (
+      ci < chords.length &&
+      playedIndexAt(played, chords[ci]!.at) < end &&
+      lastChord !== null &&
+      unchanged(lastChord, chords[ci]!.name)
+    )
+      ci++
     const next = chords[ci]
     drawTo(next ? Math.min(end, playedIndexAt(played, next.at)) : end)
     close()
@@ -151,6 +175,7 @@ function layout(
     const first = placed[0]
     if (first && first.column > 0 && first.at < start + barLength(played, start)) first.column = 0
     if (placed.length > 0) out.push(chordRow(placed))
+    opening = false
     out.push(lyric.trimEnd())
   }
   sectionsBefore(Infinity)

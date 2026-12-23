@@ -9,6 +9,7 @@
  *
  * Pure and free of the DOM, so the server and the browser share it.
  */
+import { isBarMark } from "./bar-mark.js";
 import { Chord, ChordLyricsPair, ChordProParser, Literal, Tag } from "chordsheetjs";
 import { anchorLine, enclosingSection, inPhrase, parseDoc } from "./doc.js";
 import { readScoreLink } from "./score-link.js";
@@ -90,10 +91,6 @@ export function chartChords(lines) {
         }
     }
     return result;
-}
-/** True for a bar line or a beat slash, which a chord line holds among its chords and which name none. */
-export function isBarMark(token) {
-    return /^(\|+|\/)$/.test(token);
 }
 /** The text one item contributes to the anchor text. */
 function anchorSegment(item) {

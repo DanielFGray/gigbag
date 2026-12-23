@@ -217,6 +217,43 @@ describe("chartFromScore", () => {
     expect(chart?.text).toBe("| G C / |")
   })
 
+  /** Sections A and B of one-bar chords; "-" is a bar with no chord name, and `vocals` a sung track. */
+  function sections(a: string, b: string, vocals?: string): string | undefined {
+    const bars = (names: string) =>
+      names
+        .split(" ")
+        .map((name) => (name === "-" ? "r.1" : `3.6.1 {ch "${name}"}`))
+        .join(" | ")
+    return chartFromScore(
+      upload(`
+        .
+        ${vocals === undefined ? "" : `\\track "Vocals" \\lyrics "one two" ${vocals}`}
+        \\track "Guitar"
+        \\chord "G" 3 3 0 0 2 3
+        \\chord "C" 0 1 0 2 3 x
+        \\section "A" ${bars(a)} | \\section "B" ${bars(b)} |
+      `),
+    )?.text
+  }
+
+  it("leaves the chords after a section header to that section, restated", () => {
+    expect(sections("C G", "G G C G")).toBe("[A]\n| C     | G     |\n[B]\n| G     |       | C     | G     |")
+    expect(sections("G G", "G G")).toBe("[A]\n| G     |       |\n[B]\n| G     |       |")
+    // B is sung from its first bar: its opening chord is over the words, though A ended on it.
+    expect(sections("G G", "G C", "r.1 | r.1 | 0.3.2 0.3.2 |")).toBe("[A]\n| G     |       |\n[B]\nG   C\none two")
+  })
+
+  it("restates a chord held across a section header and draws the bars before the first one named", () => {
+    expect(sections("C G", "- - C G")).toBe("[A]\n| C     | G     |\n[B]\n| G     |       | C     | G     |")
+    expect(sections("C G", "- -")).toBe("[A]\n| C     | G     |\n[B]\n| G     |       |")
+  })
+
+  it("counts the bar of a repeated chord just before a sung line", () => {
+    expect(sections("C", "G G G", "r.1 | r.1 | r.1 | 0.3.2 0.3.2 |")).toBe(
+      "[A]\n| C     |\n[B]\n| G     |       |\none two",
+    )
+  })
+
   it("is null for a score with no chords and no lyrics", () => {
     expect(chartFromScore(upload(`. \\track "Guitar" r.1 | r.1 |`))).toBeNull()
   })

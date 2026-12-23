@@ -9,7 +9,7 @@
  * (docs/adr/0005). Pure and free of the DOM.
  */
 import { enclosingSection, type ChartDoc, type DocLine } from "./doc.ts"
-import { isBarMark } from "./lyrics.ts"
+import { isBarMark } from "./bar-mark.ts"
 import { DEGREE_NAME, ROMAN_STEP, inKey, keyScale, numeral, type KeyScale } from "./numeral.ts"
 import { spell, spellNote } from "./spelling.ts"
 import corpusCounts from "./rock-prior.json" with { type: "json" }

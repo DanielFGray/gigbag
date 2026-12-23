@@ -1,4 +1,4 @@
-import { isBarMark } from "./lyrics.js";
+import { isBarMark } from "./bar-mark.js";
 import { spell, spellNote } from "./spelling.js";
 /**
  * Returns the Roman numeral for `chord` in `key`, or null when the key is null or
