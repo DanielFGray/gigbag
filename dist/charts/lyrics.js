@@ -9,6 +9,7 @@
  *
  * Pure and free of the DOM, so the server and the browser share it.
  */
+import { isBarMark } from "./bar-mark.js";
 import { Chord, ChordLyricsPair, ChordProParser, Literal, Tag } from "chordsheetjs";
 import { anchorLine, enclosingSection, inPhrase, parseDoc } from "./doc.js";
 import { readScoreLink } from "./score-link.js";
@@ -81,7 +82,7 @@ export function chartChords(lines) {
             if (item.kind !== "pair")
                 continue;
             const chord = item.chord.trim();
-            if (chord === "")
+            if (chord === "" || isBarMark(chord))
                 continue;
             if (seen.has(chord))
                 continue;

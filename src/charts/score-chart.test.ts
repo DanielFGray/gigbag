@@ -35,7 +35,7 @@ describe("chartFromScore", () => {
     expect(chart).toEqual({
       text: [
         "[Intro]",
-        "G       C",
+        "| G     | C     |",
         "[Verse]",
         "G     D          C",
         "Hello old friend how are you",
@@ -97,7 +97,161 @@ describe("chartFromScore", () => {
     )
     expect(chart?.key).toBe("Ab")
     expect(chart?.sung).toBe(false)
-    expect(chart?.text).toBe("Ab5     Db5     Eb5     Ab5")
+    expect(chart?.text).toBe("| Ab5   | Db5   | Eb5   | Ab5   |")
+  })
+
+  it("writes a worked-out chord on the beat where it changes", () => {
+    const chart = chartFromScore(
+      upload(`
+        .
+        \\track "Guitar"
+        (3.6 2.5 0.4 0.3 0.2 3.1).4 (3.6 2.5 0.4 0.3 0.2 3.1).4 (3.6 2.5 0.4 0.3 0.2 3.1).4 (3.5 2.4 0.3 1.2 0.1).4 |
+        (3.5 2.4 0.3 1.2 0.1).1 |
+      `),
+    )
+    expect(chart?.text).toBe("| G / / C |       |")
+  })
+
+  it("holds a chord through repeats of it and power chords on its root, marking every bar", () => {
+    const chart = chartFromScore(
+      upload(`
+        .
+        \\track "Guitar"
+        \\chord "G" 3 3 0 0 2 3
+        \\chord "G5" x x x x 5 3
+        \\chord "C" 0 1 0 2 3 x
+        3.6.1 {ch "G"} | 3.6.1 {ch "G5"} | 3.6.1 {ch "G"} | 3.6.1 {ch "G"} | 3.6.1 {ch "G"} | r.1 | r.1 | r.1 | 3.5.1 {ch "C"} |
+      `),
+    )
+    expect(chart?.text).toBe(
+      ["| G     |       |       |       |", "|       |       |       |       |", "| C     |"].join("\n"),
+    )
+  })
+
+  it("shows which beat each chord of a chord-only bar starts on", () => {
+    const chart = chartFromScore(
+      upload(`
+        .
+        \\track "Guitar"
+        \\chord "G" 3 3 0 0 2 3
+        \\chord "C" 0 1 0 2 3 x
+        \\chord "D" 2 3 2 0 x x
+        3.6.4 {ch "G"} 3.5.4 {ch "C"} 0.4.4 {ch "D"} 0.4.4 | 3.6.4 {ch "G"} 3.6.4 3.5.4 {ch "C"} 0.4.4 {ch "D"} |
+      `),
+    )
+    expect(chart?.text).toBe("| G C D / | G / C D |")
+  })
+
+  it("writes a bar in beats when its only chord starts off the first beat", () => {
+    const chart = chartFromScore(
+      upload(`
+        .
+        \\track "Guitar"
+        \\chord "G" 3 3 0 0 2 3
+        \\chord "C" 0 1 0 2 3 x
+        3.6.1 {ch "G"} | 3.6.2 {ch "G"} 3.5.2 {ch "C"} |
+      `),
+    )
+    expect(chart?.text).toBe("| G     | / / C / |")
+  })
+
+  it("draws the bars held after a chord-only run's last chord, up to a section or a lyric line", () => {
+    const guitar = `3.6.1 {ch "G"} | 3.5.1 {ch "C"} | 0.4.1 {ch "D"} | 0.4.1 | 0.4.1 | 0.4.1 |`
+    const chart = (vocals: string) =>
+      chartFromScore(
+        upload(`
+          .
+          \\track "Vocals"
+          \\lyrics "one two"
+          ${vocals}
+          \\track "Guitar"
+          \\chord "G" 3 3 0 0 2 3
+          \\chord "C" 0 1 0 2 3 x
+          \\chord "D" 2 3 2 0 x x
+          \\section "A" ${guitar} \\section "B" 3.6.1 {ch "G"} |
+        `),
+      )?.text
+    const held = ["| G     | C     | D     |       |", "|       |       |"]
+    expect(chart("r.1 | r.1 | r.1 | r.1 | r.1 | r.1 | 0.3.2 0.3.2 |")).toBe(
+      ["[A]", ...held, "[B]", "G", "one two"].join("\n"),
+    )
+  })
+
+  it("draws every full row of a chord held with no event between", () => {
+    const chart = chartFromScore(
+      upload(`
+        .
+        \\track "Guitar"
+        (3.6 2.5 0.4 0.3 0.2 3.1).1 | r.1 | r.1 | r.1 | r.1 | r.1 | r.1 | r.1 | r.1 | (3.5 2.4 0.3 1.2 0.1).1 | (3.5 2.4 0.3 1.2 0.1).1 | (3.5 2.4 0.3 1.2 0.1).1 | (3.5 2.4 0.3 1.2 0.1).1 | (3.5 2.4 0.3 1.2 0.1).1 |
+      `),
+    )
+    expect(chart?.text).toBe(
+      [
+        "| G     |       |       |       |",
+        "|       |       |       |       |",
+        "|       | C     |       |       |",
+        "|       |       |",
+      ].join("\n"),
+    )
+  })
+
+  it("writes a worked-out change at mid-bar, and the first chord of a bar that starts with a rest at the bar line", () => {
+    const chart = chartFromScore(
+      upload(`
+        .
+        \\track "Guitar"
+        (3.6 2.5 0.4 0.3 0.2 3.1).4 (3.6 2.5 0.4 0.3 0.2 3.1).4 (3.5 2.4 0.3 1.2 0.1).4 (3.5 2.4 0.3 1.2 0.1).4 | r.4 (5.5 4.4 2.3 3.2 2.1).4 (5.5 4.4 2.3 3.2 2.1).4 (5.5 4.4 2.3 3.2 2.1).4 |
+      `),
+    )
+    expect(chart?.text).toBe("| G / C / | D     |")
+  })
+
+  it("cuts a 3/4 bar only at mid-bar", () => {
+    const chart = chartFromScore(
+      upload(`
+        .
+        \\track "Guitar"
+        \\ts 3 4 (3.6 2.5 0.4 0.3 0.2 3.1).4 (3.6 2.5 0.4 0.3 0.2 3.1).4 (3.5 2.4 0.3 1.2 0.1).4 |
+      `),
+    )
+    expect(chart?.text).toBe("| G C / |")
+  })
+
+  /** Sections A and B of one-bar chords; "-" is a bar with no chord name, and `vocals` a sung track. */
+  function sections(a: string, b: string, vocals?: string): string | undefined {
+    const bars = (names: string) =>
+      names
+        .split(" ")
+        .map((name) => (name === "-" ? "r.1" : `3.6.1 {ch "${name}"}`))
+        .join(" | ")
+    return chartFromScore(
+      upload(`
+        .
+        ${vocals === undefined ? "" : `\\track "Vocals" \\lyrics "one two" ${vocals}`}
+        \\track "Guitar"
+        \\chord "G" 3 3 0 0 2 3
+        \\chord "C" 0 1 0 2 3 x
+        \\section "A" ${bars(a)} | \\section "B" ${bars(b)} |
+      `),
+    )?.text
+  }
+
+  it("leaves the chords after a section header to that section, restated", () => {
+    expect(sections("C G", "G G C G")).toBe("[A]\n| C     | G     |\n[B]\n| G     |       | C     | G     |")
+    expect(sections("G G", "G G")).toBe("[A]\n| G     |       |\n[B]\n| G     |       |")
+    // B is sung from its first bar: its opening chord is over the words, though A ended on it.
+    expect(sections("G G", "G C", "r.1 | r.1 | 0.3.2 0.3.2 |")).toBe("[A]\n| G     |       |\n[B]\nG   C\none two")
+  })
+
+  it("restates a chord held across a section header and draws the bars before the first one named", () => {
+    expect(sections("C G", "- - C G")).toBe("[A]\n| C     | G     |\n[B]\n| G     |       | C     | G     |")
+    expect(sections("C G", "- -")).toBe("[A]\n| C     | G     |\n[B]\n| G     |       |")
+  })
+
+  it("counts the bar of a repeated chord just before a sung line", () => {
+    expect(sections("C", "G G G", "r.1 | r.1 | r.1 | 0.3.2 0.3.2 |")).toBe(
+      "[A]\n| C     |\n[B]\n| G     |       |\none two",
+    )
   })
 
   it("is null for a score with no chords and no lyrics", () => {

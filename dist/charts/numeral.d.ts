@@ -20,7 +20,8 @@ export type NumeralDisplay = "names" | "numerals" | "both";
 export declare function numeral(chord: string, key: string | null, next?: string | null): string | null;
 /**
  * The numeral of each of `chords`, given in reading order. Each is read against
- * the next chord with another name, so an applied chord shows as one.
+ * the next chord with another name, so an applied chord shows as one. Bar lines
+ * and beat slashes among them are passed over and get null.
  */
 export declare function chordNumerals(chords: ReadonlyArray<string>, key: string | null): ReadonlyArray<string | null>;
 /** The tonic, and the pitch classes a chord may use and still count as in the key. */

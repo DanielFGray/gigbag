@@ -9,6 +9,7 @@
  *
  * Pure and free of the DOM, so the server and the browser share it.
  */
+import { isBarMark } from "./bar-mark.ts"
 import { Chord, ChordLyricsPair, ChordProParser, Literal, Tag } from "chordsheetjs"
 import type { MusicalKey } from "./key.ts"
 import { anchorLine, enclosingSection, inPhrase, parseDoc } from "./doc.ts"
@@ -108,7 +109,7 @@ export function chartChords(lines: ReadonlyArray<ChartLine>): ReadonlyArray<stri
     for (const item of line) {
       if (item.kind !== "pair") continue
       const chord = item.chord.trim()
-      if (chord === "") continue
+      if (chord === "" || isBarMark(chord)) continue
       if (seen.has(chord)) continue
       seen.add(chord)
       result.push(chord)

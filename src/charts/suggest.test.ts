@@ -49,6 +49,10 @@ describe("suggest", () => {
 })
 
 describe("chartSlot", () => {
+  it("takes the chord past a bar line as the neighbour", () => {
+    expect(chartSlot(parseDoc("[|]  [G]   [|]   [C]  [|]"), "G", 0, 1)).toMatchObject({ before: [], after: ["G", "C"] })
+  })
+
   const doc = parseDoc(
     [
       "{start_of_verse: Verse 1}",

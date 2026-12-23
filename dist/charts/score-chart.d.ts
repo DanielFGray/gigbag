@@ -29,3 +29,22 @@ export type ScoreChart = {
  * the key they suggest.
  */
 export declare function chartFromScore(score: model.Score): ScoreChart | null;
+type Played = {
+    readonly bar: model.MasterBar;
+    readonly at: number;
+    readonly pass: number;
+};
+type ChordAt = {
+    readonly at: number;
+    readonly name: string;
+};
+/**
+ * True when `name` sounds no different from the chord before it: the same name,
+ * or a power chord on its root, which only leaves out the third.
+ */
+export declare function unchanged(sounding: string, name: string): boolean;
+/** The master bars in playing order: one level of repeats, with alternate endings. */
+export declare function playedBars(score: model.Score): Array<Played>;
+/** The chords the author named, on any track, in playing order; the first one wins a shared tick. */
+export declare function namedChords(score: model.Score, played: ReadonlyArray<Played>): Array<ChordAt>;
+export {};

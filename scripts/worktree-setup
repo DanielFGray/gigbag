@@ -1,0 +1,6 @@
+#!/bin/bash
+# Makes a fresh checkout ready to work in. Safe to run more than once.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+bun install --frozen-lockfile
