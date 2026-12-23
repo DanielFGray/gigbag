@@ -47,7 +47,10 @@ const { positionals, values } = parseArgs({
   },
 })
 const soundfont = positionals[0]
-if (!soundfont) throw new Error("usage: bun scripts/checkOnsets.ts <soundfont.sf2> [--noise 0.001,0.0001,0] [--gain 1] [--clips a,b] [--trace clip@seconds]")
+if (!soundfont)
+  throw new Error(
+    "usage: bun scripts/checkOnsets.ts <soundfont.sf2> [--noise 0.001,0.0001,0] [--gain 1] [--clips a,b] [--trace clip@seconds]",
+  )
 const noiseLevels = values.noise.split(",").map(Number)
 const gain = Number(values.gain)
 const only = values.clips?.split(",")
@@ -78,7 +81,12 @@ try {
       }),
   )
   for (const room of ["wet", "dry"] as const) {
-    const renders = await Promise.all(clips.map(async (clip) => ({ ...clip, audio: (await render(clip.path, room, `${clip.name}-${room}`)).map((x) => x * gain) })))
+    const renders = await Promise.all(
+      clips.map(async (clip) => ({
+        ...clip,
+        audio: (await render(clip.path, room, `${clip.name}-${room}`)).map((x) => x * gain),
+      })),
+    )
     for (const level of noiseLevels) {
       console.log(`\n${room}, noise ${level}, gain ${gain}`)
       let missed = 0
@@ -90,7 +98,9 @@ try {
         const score = scoreClip(clip.notes, clip.alone, placed)
         if (clip.name === traceClip) trace(heard, Number(traceAt))
         if (score === undefined) {
-          console.log(`  ${clip.name.padEnd(22)} unscoreable: placed ${placed.length} of ${clip.notes.length} notes, unplaced ${unplaced}`)
+          console.log(
+            `  ${clip.name.padEnd(22)} unscoreable: placed ${placed.length} of ${clip.notes.length} notes, unplaced ${unplaced}`,
+          )
           missed += clip.notes.length
           continue
         }
@@ -100,7 +110,9 @@ try {
           `  ${clip.name.padEnd(22)} missed ${score.missed.length} extra ${score.extra.length} unplaced ${unplaced}  lead-in ${ms(score.leadIn)}  error ${ms(score.error)} 90% ±${ms(score.p90)} all ±${ms(score.worst)} ms` +
             (score.worst > 0.003 ? ` (worst at ${score.worstAt.toFixed(2)} s)` : "") +
             (score.missed.length > 0 ? `  missed at ${score.missed.map((t) => t.toFixed(2)).join(" ")}` : "") +
-            (unplaced > 0 ? `  unplaced at ${heard.flatMap((note) => (note.frame === undefined ? [seconds(note.searchStart).toFixed(2)] : [])).join(" ")}` : "") +
+            (unplaced > 0
+              ? `  unplaced at ${heard.flatMap((note) => (note.frame === undefined ? [seconds(note.searchStart).toFixed(2)] : [])).join(" ")}`
+              : "") +
             (score.extra.length > 0 ? `  extra at ${score.extra.map((t) => t.toFixed(2)).join(" ")}` : ""),
         )
       }
@@ -145,8 +157,12 @@ async function startAlone(file: string, bytes: Uint8Array, groups: ReadonlyArray
 async function render(midi: string, room: "wet" | "dry", name: string): Promise<Float32Array> {
   const out = join(scratch, `${name}.wav`)
   const effects = room === "dry" ? ["-R", "0", "-C", "0"] : []
-  const run = Bun.spawn(["fluidsynth", "-ni", "-F", out, "-T", "wav", "-O", "s16", "-r", String(SAMPLE_RATE), ...effects, soundfont!, midi], { stdout: "ignore", stderr: "pipe" })
-  if ((await run.exited) !== 0) throw new Error(`fluidsynth failed on ${midi}: ${await new Response(run.stderr).text()}`)
+  const run = Bun.spawn(
+    ["fluidsynth", "-ni", "-F", out, "-T", "wav", "-O", "s16", "-r", String(SAMPLE_RATE), ...effects, soundfont!, midi],
+    { stdout: "ignore", stderr: "pipe" },
+  )
+  if ((await run.exited) !== 0)
+    throw new Error(`fluidsynth failed on ${midi}: ${await new Response(run.stderr).text()}`)
   return readWav(readFileSync(out))
 }
 
@@ -172,17 +188,30 @@ function trace(heard: ReadonlyArray<Placement>, at: number): void {
   if (note === undefined) return console.log(`    trace: no detection near ${at} s`)
   const msFrom = (frame: number) => ((seconds(frame) - at) * 1000).toFixed(1)
   const centre = (w: number) => note.trainStart + w * note.hop + note.size / 2
-  console.log(`    trace: searched ${msFrom(note.searchStart)}..${msFrom(note.searchEnd)} ms from ${at} s, placed ${note.frame === undefined ? "nowhere" : `${msFrom(note.frame)} ms`}; windows centred from ${msFrom(centre(0))} ms every ${((note.hop / SAMPLE_RATE) * 1000).toFixed(2)} ms, | ends training`)
-  for (const [name, rise] of [["error", note.error], ["sound", note.sound]] as const) {
+  console.log(
+    `    trace: searched ${msFrom(note.searchStart)}..${msFrom(note.searchEnd)} ms from ${at} s, placed ${note.frame === undefined ? "nowhere" : `${msFrom(note.frame)} ms`}; windows centred from ${msFrom(centre(0))} ms every ${((note.hop / SAMPLE_RATE) * 1000).toFixed(2)} ms, | ends training`,
+  )
+  for (const [name, rise] of [
+    ["error", note.error],
+    ["sound", note.sound],
+  ] as const) {
     const most = Math.max(...rise.added)
-    console.log(`    ${name} dB ` + Array.from(rise.db, (db, w) => (w === note.trainedWindows ? "| " : "") + db.toFixed(1)).join(" "))
-    console.log(`    ${name} added ` + Array.from(rise.added, (p, w) => (w === note.trainedWindows ? "| " : "") + (p / most).toFixed(2)).join(" "))
+    console.log(
+      `    ${name} dB ` +
+        Array.from(rise.db, (db, w) => (w === note.trainedWindows ? "| " : "") + db.toFixed(1)).join(" "),
+    )
+    console.log(
+      `    ${name} added ` +
+        Array.from(rise.added, (p, w) => (w === note.trainedWindows ? "| " : "") + (p / most).toFixed(2)).join(" "),
+    )
   }
 }
 
 function scoreClip(groups: ReadonlyArray<NoteGroup>, alone: ReadonlyArray<number>, onsets: ReadonlyArray<number>) {
   const notes = groups.map((group) => group.seconds)
-  const nearest = notes.map((note) => onsets.reduce((best, onset) => (Math.abs(onset - note) < Math.abs(best) ? onset - note : best), Infinity))
+  const nearest = notes.map((note) =>
+    onsets.reduce((best, onset) => (Math.abs(onset - note) < Math.abs(best) ? onset - note : best), Infinity),
+  )
   const offset = median(nearest)
   // With most notes unheard, the nearest onsets can be seconds away, and nothing can be matched.
   if (!(Math.abs(offset) < MATCH_SECONDS)) return undefined
@@ -193,7 +222,8 @@ function scoreClip(groups: ReadonlyArray<NoteGroup>, alone: ReadonlyArray<number
     let best = -1
     onsets.forEach((onset, i) => {
       const distance = Math.abs(onset - offset - note)
-      if (!used.has(i) && distance < MATCH_SECONDS && (best < 0 || distance < Math.abs(onsets[best]! - offset - note))) best = i
+      if (!used.has(i) && distance < MATCH_SECONDS && (best < 0 || distance < Math.abs(onsets[best]! - offset - note)))
+        best = i
     })
     if (best < 0) missed.push(note)
     else {
@@ -205,7 +235,10 @@ function scoreClip(groups: ReadonlyArray<NoteGroup>, alone: ReadonlyArray<number
   const error = median(errors.map((e) => e.error))
   const distances = errors.map((e) => Math.abs(e.error - error)).sort((a, b) => a - b)
   const p90 = distances[Math.floor(0.9 * (distances.length - 1))]!
-  const worst = errors.reduce((top, e) => (Math.abs(e.error - error) > Math.abs(top.error - error) ? e : top), { at: Number.NaN, error })
+  const worst = errors.reduce((top, e) => (Math.abs(e.error - error) > Math.abs(top.error - error) ? e : top), {
+    at: Number.NaN,
+    error,
+  })
   const leadIns = alone.flatMap((onset, n) => (Number.isNaN(onset) ? [] : [onset - notes[n]!]))
   return { leadIn: median(leadIns), error, p90, worst: Math.abs(worst.error - error), worstAt: worst.at, missed, extra }
 }
@@ -232,7 +265,7 @@ function readNotes(bytes: Uint8Array): Array<MidiNote> {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const division = view.getUint16(12)
   const events: Array<{ tick: number; tempo?: number; velocityAt?: number }> = []
-  for (let pos = 14; pos < bytes.length; ) {
+  for (let pos = 14; pos < bytes.length;) {
     const id = String.fromCharCode(...bytes.subarray(pos, pos + 4))
     let p = pos + 8
     const end = p + view.getUint32(pos + 4)
@@ -300,7 +333,7 @@ async function pool<A>(tasks: ReadonlyArray<() => Promise<A>>, limit: number): P
 function readWav(bytes: Uint8Array): Float32Array {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   let channels = 1
-  for (let pos = 12; pos < bytes.length; ) {
+  for (let pos = 12; pos < bytes.length;) {
     const id = String.fromCharCode(...bytes.subarray(pos, pos + 4))
     const size = view.getUint32(pos + 4, true)
     if (id === "fmt ") channels = view.getUint16(pos + 10, true)

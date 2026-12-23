@@ -100,7 +100,11 @@ export function useScorePlayer(options: UseScorePlayerOptions): UseScorePlayer {
     const api = new AlphaTabApi(element, settings)
     // alphaTab calls a custom handler whatever the scroll mode, so it replaces only the default vertical scrolling.
     if (settings.player.scrollMode !== ScrollMode.Off && settings.display.layoutMode !== LayoutMode.Horizontal) {
-      api.customScrollHandler = pageTurnScrollHandler(element, () => scrollerOf(settings), () => cover.current)
+      api.customScrollHandler = pageTurnScrollHandler(
+        element,
+        () => scrollerOf(settings),
+        () => cover.current,
+      )
     }
     // Getters, so a callback from a later render is the one called: this controller is built once.
     const live: ScorePlayerOptions = {
