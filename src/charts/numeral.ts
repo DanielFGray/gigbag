@@ -1,3 +1,4 @@
+import { isBarMark } from "./lyrics.ts"
 import { spell, spellNote, type PitchClass, type Spelling } from "./spelling.ts"
 
 /** Which of a chord's two names a chart shows: the name, the numeral, or both. */
@@ -33,16 +34,23 @@ export function numeral(chord: string, key: string | null, next: string | null =
 
 /**
  * The numeral of each of `chords`, given in reading order. Each is read against
- * the next chord with another name, so an applied chord shows as one.
+ * the next chord with another name, so an applied chord shows as one. Bar lines
+ * and beat slashes among them are passed over and get null.
  */
 export function chordNumerals(chords: ReadonlyArray<string>, key: string | null): ReadonlyArray<string | null> {
   const labels: Array<string | null> = []
   let next: string | null = null
+  let following: string | null = null
   for (let index = chords.length - 1; index >= 0; index -= 1) {
-    const following = chords[index + 1]
+    const chord = chords[index]!
+    if (isBarMark(chord)) {
+      labels[index] = null
+      continue
+    }
     // A repeat of the same chord shares the next chord of the one after it.
-    if (following !== undefined && following !== chords[index]) next = following
-    labels[index] = numeral(chords[index]!, key, next)
+    if (following !== null && following !== chord) next = following
+    labels[index] = numeral(chord, key, next)
+    following = chord
   }
   return labels
 }

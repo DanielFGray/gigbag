@@ -15,7 +15,7 @@ import type { MusicalKey } from "./key.ts"
 import { keyOfChords } from "./lyrics.ts"
 import { noteInKey } from "./numeral.ts"
 import { TICKS_PER_QUARTER } from "./score-bars.ts"
-import { inferChords } from "./score-chords.ts"
+import { beatTicks, inferChords } from "./score-chords.ts"
 import { spell } from "./spelling.ts"
 
 export type ScoreChart = {
@@ -51,7 +51,7 @@ type Syllable = { readonly at: number; readonly end: number; readonly text: stri
 
 /** The longest lyric line that fits a phone held upright. */
 const MAX_LINE = 48
-/** Chord-only lines hold four bars, each `BAR_WIDTH` columns wide. */
+/** Chord-only lines hold four bars, each at least `BAR_WIDTH` columns wide. */
 const BARS_PER_LINE = 4
 const BAR_WIDTH = 8
 
@@ -60,7 +60,8 @@ const BAR_WIDTH = 8
  * lines for the chords no syllable takes. A chord is written only where it
  * differs from the one sounding, and again after a section header. A chord-only
  * line marks every bar with "|", so a bar with no chord written in it still
- * counts: the chord before it goes on.
+ * counts: the chord before it goes on. A bar with a chord off its first beat is
+ * written out beat by beat, "/" for a beat where no chord starts.
  */
 function layout(
   played: ReadonlyArray<Played>,
@@ -87,43 +88,44 @@ function layout(
     lastChord = name
     return true
   }
-  // Chords before `t` that no syllable takes, `BARS_PER_LINE` bars to a line. Each bar starts
-  // with "|" at a fixed column, so a player can count the bars a chord is held for.
-  const chordLinesBefore = (t: number) => {
-    let row: Array<{ chord: string; column: number }> = []
+  // Chords before `t` that no syllable takes, `BARS_PER_LINE` bars to a line. A chord still
+  // held after the last of them is drawn for every bar up to `end`, an index in `played`.
+  const chordLinesBefore = (t: number, end = played.filter((p) => p.at < t).length) => {
+    // The chords written in each bar of the row, `at` in ticks from the bar line.
+    let row: Array<Array<{ name: string; at: number }>> = []
     let rowStart = -1
-    let rowEnd = -1
     const close = () => {
-      if (rowEnd === rowStart) return
-      const bars = Array.from({ length: rowEnd - rowStart + 1 }, (_, k) => ({ chord: "|", column: k * BAR_WIDTH }))
-      out.push(chordRow([...bars, ...row].sort((a, b) => a.column - b.column)))
+      if (row.length === 0) return
+      out.push(barRow(row.map((chords, k) => barCell(played[rowStart + k]!.bar, chords))))
+      rowStart += row.length
       row = []
-      rowStart = rowEnd
+    }
+    /** Draws the bars before `until`, full rows going out as they fill. */
+    const drawTo = (until: number) => {
+      while (rowStart + row.length < until) {
+        if (row.length === BARS_PER_LINE) close()
+        row.push([])
+      }
     }
     for (; ci < chords.length && chords[ci]!.at < t; ci++) {
       const c = chords[ci]!
       const bar = playedIndexAt(played, c.at)
       if (rowStart < 0) rowStart = bar
-      // Held bars past a full row go on rows of their own.
-      while (bar >= rowStart + BARS_PER_LINE) {
-        rowEnd = rowStart + BARS_PER_LINE
-        close()
-      }
-      rowEnd = bar + 1
-      const p = played[bar]!
-      const within = (c.at - p.at) / p.bar.calculateDuration()
-      if (changes(c.name)) {
-        // The chord starts two columns after its bar line; a late one still leaves room before the next.
-        const column = (bar - rowStart) * BAR_WIDTH + 2 + Math.round(within * (BAR_WIDTH - 4))
-        row.push({ chord: c.name, column })
-      }
+      drawTo(bar + 1)
+      if (changes(c.name)) row.at(-1)!.push({ name: c.name, at: c.at - played[bar]!.at })
     }
+    if (rowStart < 0) return
+    // A chord held up to `end` may be followed by repeats of it before a lyric line; their bars
+    // are part of this run. The bar of the next change belongs to the line that takes it.
+    while (ci < chords.length && lastChord !== null && unchanged(lastChord, chords[ci]!.name)) ci++
+    const next = chords[ci]
+    drawTo(next ? Math.min(end, playedIndexAt(played, next.at)) : end)
     close()
   }
   for (const [li, line] of lines.entries()) {
     const start = line[0]!.at
     sectionsBefore(start)
-    chordLinesBefore(start - barLength(played, start))
+    chordLinesBefore(start - barLength(played, start), playedIndexAt(played, start))
     let lyric = ""
     const placed: Array<{ chord: string; column: number; at: number }> = []
     const take = (until: number, column: number) => {
@@ -323,6 +325,22 @@ function playedIndexAt(played: ReadonlyArray<Played>, at: number): number {
 
 function barLength(played: ReadonlyArray<Played>, at: number): number {
   return played[playedIndexAt(played, at)]?.bar.calculateDuration() ?? 4 * TICKS_PER_QUARTER
+}
+
+/** A bar of a chord-only line: its chord, or its beats when a chord is off the first one. */
+function barCell(bar: model.MasterBar, chords: ReadonlyArray<{ name: string; at: number }>): string {
+  const beat = beatTicks(bar)
+  if (chords.length === 0) return ""
+  if (chords.length === 1 && chords[0]!.at < beat) return chords[0]!.name
+  return Array.from({ length: Math.ceil(bar.calculateDuration() / beat) }, (_, i) => {
+    const here = chords.filter((c) => Math.floor(c.at / beat) === i)
+    return here.length === 0 ? "/" : here.map((c) => c.name).join(" ")
+  }).join(" ")
+}
+
+/** Bars between "|", padded so that short ones line up from row to row. */
+function barRow(cells: ReadonlyArray<string>): string {
+  return `${cells.map((cell) => `| ${cell.padEnd(BAR_WIDTH - 3)} `).join("")}|`
 }
 
 function chordRow(chords: ReadonlyArray<{ chord: string; column: number }>): string {

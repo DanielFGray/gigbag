@@ -71,6 +71,20 @@ describe("numeral", () => {
 })
 
 describe("chordNumerals", () => {
+  it("reads past the bar lines and beat slashes of a chord line", () => {
+    expect(chordNumerals(["|", "G", "/", "|", "A7", "|", "/", "D", "|"], "G")).toEqual([
+      null,
+      "I",
+      null,
+      null,
+      "V7/V",
+      null,
+      null,
+      "V",
+      null,
+    ])
+  })
+
   it("reads each chord against the next chord with another name", () => {
     expect(chordNumerals(["A7", "A7", "D", "G", "E7", "Am"], "G")).toEqual(["V7/V", "V7/V", "V", "I", "V7/ii", "ii"])
   })

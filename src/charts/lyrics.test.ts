@@ -23,7 +23,7 @@ const CHORD = /^[A-G][#b]?(m|maj|min|dim|aug|sus)?\d*(\/[A-G][#b]?)?$/
 
 describe("chartChords", () => {
   test("leaves out the bar lines of a chord line", () => {
-    expect(chartChords(renderLyrics(importPasted("| G     |       | C     |"), "G"))).toEqual(["G", "C"])
+    expect(chartChords(renderLyrics(importPasted("| G / C / |       | D     |", "G"), "A"))).toEqual(["A", "D", "E"])
   })
 
   test("lists distinct chords in first-seen order", () => {

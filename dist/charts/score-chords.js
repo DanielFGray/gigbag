@@ -39,10 +39,9 @@ function barChords(score, bar) {
             // Two runs of one chord are one run, which is scored as a whole.
             if (chord && last && chord.root === last.root && chord.quality === last.quality)
                 continue;
-            // A silent start belongs to the first chord heard, which is written at the bar line.
-            const chords = chord
-                ? [...before, { at: last ? edges[i] : 0, root: chord.root, quality: chord.quality }]
-                : before;
+            // The first chord heard is in a run from the bar line, silent start and all: a cut
+            // before it costs and adds nothing. So it is written at the bar line.
+            const chords = chord ? [...before, { at: edges[i], root: chord.root, quality: chord.quality }] : before;
             best[j] = { value, chords };
         }
     }

@@ -9,7 +9,7 @@
  * (docs/adr/0005). Pure and free of the DOM.
  */
 import { enclosingSection, type ChartDoc, type DocLine } from "./doc.ts"
-import { isBarLine } from "./lyrics.ts"
+import { isBarMark } from "./lyrics.ts"
 import { DEGREE_NAME, ROMAN_STEP, inKey, keyScale, numeral, type KeyScale } from "./numeral.ts"
 import { spell, spellNote } from "./spelling.ts"
 import corpusCounts from "./rock-prior.json" with { type: "json" }
@@ -158,9 +158,9 @@ function repeatAt(doc: ChartDoc, line: number, at: number): Slot["repeat"] {
   return null
 }
 
-/** A line's chords, without its bar lines. */
+/** A line's chords, without its bar lines and beat slashes. */
 function chordsOf(line: Extract<DocLine, { kind: "lyrics" }>) {
-  return line.chords.filter((chord) => !isBarLine(chord.chord))
+  return line.chords.filter((chord) => !isBarMark(chord.chord))
 }
 
 /** The lyric lines of the section whose start line is `start`, in order. */

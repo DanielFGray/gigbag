@@ -60,8 +60,8 @@ export type ChartLine = ReadonlyArray<ChartItem>;
 export declare function renderLyrics(source: string, shownKey?: string | null): ReadonlyArray<ChartLine>;
 /** The distinct chord names of a rendered chart, in the order each first appears. */
 export declare function chartChords(lines: ReadonlyArray<ChartLine>): ReadonlyArray<string>;
-/** True for a bar line, which a chord line holds among its chords and which names none. */
-export declare function isBarLine(token: string): boolean;
+/** True for a bar line or a beat slash, which a chord line holds among its chords and which name none. */
+export declare function isBarMark(token: string): boolean;
 /**
  * Chords a player is likely to drop in a chart written in `key`: the chords
  * built on its scale, spelled the way that key spells them. They come from a

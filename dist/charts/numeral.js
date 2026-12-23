@@ -1,3 +1,4 @@
+import { isBarMark } from "./lyrics.js";
 import { spell, spellNote } from "./spelling.js";
 /**
  * Returns the Roman numeral for `chord` in `key`, or null when the key is null or
@@ -30,17 +31,24 @@ export function numeral(chord, key, next = null) {
 }
 /**
  * The numeral of each of `chords`, given in reading order. Each is read against
- * the next chord with another name, so an applied chord shows as one.
+ * the next chord with another name, so an applied chord shows as one. Bar lines
+ * and beat slashes among them are passed over and get null.
  */
 export function chordNumerals(chords, key) {
     const labels = [];
     let next = null;
+    let following = null;
     for (let index = chords.length - 1; index >= 0; index -= 1) {
-        const following = chords[index + 1];
+        const chord = chords[index];
+        if (isBarMark(chord)) {
+            labels[index] = null;
+            continue;
+        }
         // A repeat of the same chord shares the next chord of the one after it.
-        if (following !== undefined && following !== chords[index])
+        if (following !== null && following !== chord)
             next = following;
-        labels[index] = numeral(chords[index], key, next);
+        labels[index] = numeral(chord, key, next);
+        following = chord;
     }
     return labels;
 }

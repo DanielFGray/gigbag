@@ -9,7 +9,7 @@
  * (docs/adr/0005). Pure and free of the DOM.
  */
 import { enclosingSection } from "./doc.js";
-import { isBarLine } from "./lyrics.js";
+import { isBarMark } from "./lyrics.js";
 import { DEGREE_NAME, ROMAN_STEP, inKey, keyScale, numeral } from "./numeral.js";
 import { spell, spellNote } from "./spelling.js";
 import corpusCounts from "./rock-prior.json" with { type: "json" };
@@ -123,9 +123,9 @@ function repeatAt(doc, line, at) {
     }
     return null;
 }
-/** A line's chords, without its bar lines. */
+/** A line's chords, without its bar lines and beat slashes. */
 function chordsOf(line) {
-    return line.chords.filter((chord) => !isBarLine(chord.chord));
+    return line.chords.filter((chord) => !isBarMark(chord.chord));
 }
 /** The lyric lines of the section whose start line is `start`, in order. */
 function lyricLines(doc, start) {
