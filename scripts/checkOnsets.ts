@@ -33,9 +33,8 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { parseArgs } from "node:util"
-import { Listener } from "../src/click/listener.ts"
 import type { Placement } from "../src/click/placement.ts"
-import { noise } from "../src/click/synth.ts"
+import { LEAD_SECONDS, listen, matchOnsets, median } from "./onsets.ts"
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
@@ -58,8 +57,6 @@ const [traceClip, traceAt] = values.trace?.split("@") ?? []
 
 const CLIPS = join(import.meta.dir, "../test/fixtures/onsets")
 const SAMPLE_RATE = 44100
-const LEAD_SECONDS = 1.5
-const BLOCK = 128
 const CHORD_SECONDS = 0.07
 const MATCH_SECONDS = 0.05
 /** A note starts at its first sample within this many dB of its peak. */
@@ -92,7 +89,7 @@ try {
       let missed = 0
       let extra = 0
       for (const clip of renders) {
-        const heard = listen(clip.audio, level)
+        const heard = listen(clip.audio, SAMPLE_RATE, level)
         const placed = heard.flatMap((note) => (note.frame === undefined ? [] : [seconds(note.frame)]))
         const unplaced = heard.length - placed.length
         const score = scoreClip(clip.notes, clip.alone, placed)
@@ -166,17 +163,6 @@ async function render(midi: string, room: "wet" | "dry", name: string): Promise<
   return readWav(readFileSync(out))
 }
 
-/** Feeds LEAD_SECONDS of noise, the clip, and 1 s more to a Listener, and returns what it heard. */
-function listen(audio: Float32Array, level: number): Array<Placement> {
-  const lead = LEAD_SECONDS * SAMPLE_RATE
-  const signal = noise(lead + audio.length + SAMPLE_RATE, level, 1)
-  audio.forEach((x, i) => (signal[lead + i]! += x))
-  const listener = new Listener(SAMPLE_RATE)
-  const heard: Array<Placement> = []
-  for (let i = 0; i + BLOCK <= signal.length; i += BLOCK) heard.push(...listener.push(signal.subarray(i, i + BLOCK), i))
-  return heard
-}
-
 /** Seconds from the clip's start of a context frame in `listen`. */
 function seconds(frame: number): number {
   return frame / SAMPLE_RATE - LEAD_SECONDS
@@ -209,29 +195,11 @@ function trace(heard: ReadonlyArray<Placement>, at: number): void {
 
 function scoreClip(groups: ReadonlyArray<NoteGroup>, alone: ReadonlyArray<number>, onsets: ReadonlyArray<number>) {
   const notes = groups.map((group) => group.seconds)
-  const nearest = notes.map((note) =>
-    onsets.reduce((best, onset) => (Math.abs(onset - note) < Math.abs(best) ? onset - note : best), Infinity),
+  const score = matchOnsets(notes, onsets, MATCH_SECONDS)
+  if (score === undefined) return undefined
+  const errors = score.matched.flatMap((onset, n) =>
+    onset === undefined || Number.isNaN(alone[n]!) ? [] : [{ at: notes[n]!, error: onset - alone[n]! }],
   )
-  const offset = median(nearest)
-  // With most notes unheard, the nearest onsets can be seconds away, and nothing can be matched.
-  if (!(Math.abs(offset) < MATCH_SECONDS)) return undefined
-  const used = new Set<number>()
-  const missed: Array<number> = []
-  const errors: Array<{ at: number; error: number }> = []
-  notes.forEach((note, n) => {
-    let best = -1
-    onsets.forEach((onset, i) => {
-      const distance = Math.abs(onset - offset - note)
-      if (!used.has(i) && distance < MATCH_SECONDS && (best < 0 || distance < Math.abs(onsets[best]! - offset - note)))
-        best = i
-    })
-    if (best < 0) missed.push(note)
-    else {
-      used.add(best)
-      if (!Number.isNaN(alone[n]!)) errors.push({ at: note, error: onsets[best]! - alone[n]! })
-    }
-  })
-  const extra = onsets.filter((_, i) => !used.has(i)).map((onset) => onset - offset)
   const error = median(errors.map((e) => e.error))
   const distances = errors.map((e) => Math.abs(e.error - error)).sort((a, b) => a - b)
   const p90 = distances[Math.floor(0.9 * (distances.length - 1))]!
@@ -240,6 +208,7 @@ function scoreClip(groups: ReadonlyArray<NoteGroup>, alone: ReadonlyArray<number
     error,
   })
   const leadIns = alone.flatMap((onset, n) => (Number.isNaN(onset) ? [] : [onset - notes[n]!]))
+  const { missed, extra } = score
   return { leadIn: median(leadIns), error, p90, worst: Math.abs(worst.error - error), worstAt: worst.at, missed, extra }
 }
 
@@ -347,11 +316,6 @@ function readWav(bytes: Uint8Array): Float32Array {
     pos += 8 + size + (size % 2)
   }
   throw new Error("no data chunk in WAV")
-}
-
-function median(values: ReadonlyArray<number>): number {
-  const sorted = [...values].sort((a, b) => a - b)
-  return sorted[sorted.length >> 1]!
 }
 
 function ms(seconds: number): string {
