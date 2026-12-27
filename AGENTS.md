@@ -9,7 +9,7 @@ What the kit holds, and how apps install it: README.md.
 
 `patches/alphatab-<version>.patch` is the one patch of `@coderline/alphatab` for every app. bun applies a patch during install and a container build sees only the app's folder, so each app keeps a copy: run `bunx gigbag patch` in the app to write `patches/@coderline%2Falphatab@<version>.patch`, set `patchedDependencies`, and pin alphaTab to that version. `bunx gigbag patch --check` exits 1 when the copy has drifted.
 
-The patch holds: lyric skipping past tied notes and the GP5 percussion fallback (from setlist), and pointer events plus tempo after a seek in the sequencer (from dfg.rocks). It fails on any other alphaTab version: port the hunks to the new `dist` (whitespace and quote style differ between releases) and rename the file.
+The patch holds: lyric skipping past tied notes and the GP5 percussion fallback (from setlist), pointer events and tempo after a seek in the sequencer (from dfg.rocks), and suppressing post-render cursor scrolling when paused in `AlphaTabApiBase`. It fails on any other alphaTab version: port the hunks to the new `dist` (whitespace and quote style differ between releases) and rename the file.
 
 The kit applies the same patch to its own alphaTab (`patchedDependencies` in package.json): the chart tests read lyrics from scores and rely on the tied-note fix.
 
