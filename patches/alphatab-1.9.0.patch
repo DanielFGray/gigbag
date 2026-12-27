@@ -92,7 +92,7 @@ index c02bd31c8de1f087c8f0071c57e21b661e3a05ae..bc46d90925dce185449b6733ee79e0cc
 -		doc.addEventListener("mouseup", this._onPressMouseUp, true);
 +		this._pressPointerId = e.pointerId;
 +		// Capture keeps the pointer's events on this element while a drag leaves it.
-+		if (typeof e.pointerId === "number" && typeof this.element.setPointerCapture === "function") this.element.setPointerCapture(e.pointerId);
++		if (typeof e.pointerId === "number" && typeof this.element.setPointerCapture === "function") try { this.element.setPointerCapture(e.pointerId); } catch {}
 +		const events = HtmlElementContainer._pressEvents;
 +		doc.addEventListener(events.move, this._onPressMouseMove, true);
 +		doc.addEventListener(events.up, this._onPressMouseUp, true);
@@ -242,7 +242,7 @@ index 0934d6f5c1dc89ed4468663ead397ddfb09a6ed0..b137f74564a0281e80a47f6492d1f9d5
 -			doc.addEventListener("mouseup", this._onPressMouseUp, true);
 +			this._pressPointerId = e.pointerId;
 +			// Capture keeps the pointer's events on this element while a drag leaves it.
-+			if (typeof e.pointerId === "number" && typeof this.element.setPointerCapture === "function") this.element.setPointerCapture(e.pointerId);
++			if (typeof e.pointerId === "number" && typeof this.element.setPointerCapture === "function") try { this.element.setPointerCapture(e.pointerId); } catch {}
 +			const events = HtmlElementContainer._pressEvents;
 +			doc.addEventListener(events.move, this._onPressMouseMove, true);
 +			doc.addEventListener(events.up, this._onPressMouseUp, true);
