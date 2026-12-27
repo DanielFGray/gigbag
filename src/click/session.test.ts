@@ -196,6 +196,19 @@ describe("Session", () => {
     expect(events.map((event) => event._tag)).toContain("MissedClick")
     expect(notesOf(events)).toHaveLength(notes.length)
   })
+
+  it("ignores a stray loud transient during beat 0 and calibrates from the consistent cluster", () => {
+    // A louder click-like transient 250 ms after beat 0 would mask the real 50 ms click on beat 0.
+    const stray = new Float32Array(Math.round(0.05 * SAMPLE_RATE))
+    mixClick(stray, Math.round(0.01 * SAMPLE_RATE), 2)
+    const events = listen({
+      latencySeconds: 0.05,
+      notes: [],
+      extra: [[stray, Math.round(0.25 * SAMPLE_RATE)]],
+    })
+    expect(latencyOf(events)).toHaveLength(1)
+    expect(Math.abs(latencyOf(events)[0]! - 50)).toBeLessThan(0.5)
+  })
 })
 
 describe("Session after a dropout", () => {

@@ -38,32 +38,17 @@ export type SessionEvent =
     readonly _tag: "Dropout";
     readonly frames: number;
 };
-/**
- * One take: a count-in that measures the latency, then the notes played.
- *
- * During the count-in the session finds each click in the mic stream. The
- * first click heard fixes a rough latency; each later click is looked for close
- * to where that latency puts it, and the median of all of them is the latency.
- * A click can be lost, for example to a gap in the mic stream; the latency is
- * missed only when fewer than half the count-in clicks are heard, as with
- * headphones. The count-in also measures how much of each click leaks into the
- * instrument bands, which sets how far a note must rise to count
- * (Listener.clickLeak).
- *
- * Notes count from halfway between the count-in's last click and the run's
- * start (`startFrame`), as the mic hears them: so a note on the count-in's
- * last click never counts, and a slightly early first note does. Notes heard before the count-in ends wait until it does.
- */
 export declare class Session {
     private readonly plan;
     private listener;
     private readonly bias;
-    private readonly latencies;
+    private readonly candidates;
+    private readonly centers;
     private nextClick;
     /** The frame from which notes count, once the count-in is over. */
     private earliest;
     private readonly waiting;
-    /** Arrivals of heard count-in clicks whose leak the listener cannot measure yet. */
+    /** Heard count-in clicks whose leak the listener cannot measure yet. */
     private readonly unmeasuredLeaks;
     private readonly clickLeaks;
     constructor(plan: SessionPlan);
@@ -71,8 +56,15 @@ export declare class Session {
     static clickFrame(plan: SessionPlan, beat: number): number;
     hear(samples: Float32Array, start: number): Array<SessionEvent>;
     private endCountIn;
-    /** The latency in frames shown by the next count-in click, once the mic has had time to hear it. */
+    /**
+     * Candidate latencies and arrivals for the next count-in click, once the mic
+     * has had time to hear it. Searches the full window so a stray beat-0
+     * transient cannot blind calibration, and also searches narrowly around each
+     * previously seen latency center so a loud transient later in the beat does
+     * not mask a real click.
+     */
     private measureNextClick;
+    private searchRadius;
     /**
      * Measures the leak of each heard count-in click once the listener has
      * analysed past it. The median keeps a stray note in the count-in from

@@ -33,12 +33,6 @@ export interface Hit {
  * the first beat after the count-in, as the mic heard that beat.
  */
 export declare const placeHit: (atMs: number, beatMs: number, subdivision: Subdivision) => Hit;
-/**
- * The listener's delay on the clean click: the frame it reports minus the
- * frame where the click sounds (CLICK_ONSET_SECONDS into the waveform).
- * Subtracting it from each measured arrival gives the time the click sounded
- * at the mic.
- */
 export declare const clickBias: (sampleRate: number) => number;
 export declare const median: (values: ReadonlyArray<number>) => number;
 export interface Summary {
