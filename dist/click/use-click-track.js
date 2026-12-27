@@ -9,7 +9,7 @@ import { NEW_TAKE, takeHits, takeStep } from "./take.js";
  * page stops the audio and closes the mic. Browser APIs are touched only in
  * effects, so a server render shows an empty take.
  */
-export function useClickTrack({ mode, bpm, beatsPerBar, subdivision, micId }) {
+export function useClickTrack({ mode, bpm, beatsPerBar, subdivision, micId, workletUrl, }) {
     const [take, setTake] = useState(NEW_TAKE);
     const mics = useMics(take.device);
     useEffect(() => {
@@ -20,6 +20,7 @@ export function useClickTrack({ mode, bpm, beatsPerBar, subdivision, micId }) {
             clicks: steadyClicks(bpm, beatsPerBar),
             listen: mode === "listen",
             ...(micId === null ? {} : { micId }),
+            ...(workletUrl === undefined ? {} : { workletUrl }),
         };
         const fiber = Effect.runFork(Stream.runForEach(clickTrack(options), (event) => Effect.sync(() => setTake((take) => takeStep(take, event)))));
         return () => {
@@ -27,7 +28,7 @@ export function useClickTrack({ mode, bpm, beatsPerBar, subdivision, micId }) {
             // The take stays on show; only what is live about it ends.
             setTake((take) => ({ ...take, beat: null, level: 0 }));
         };
-    }, [mode, bpm, beatsPerBar, micId]);
+    }, [mode, bpm, beatsPerBar, micId, workletUrl]);
     // The mic level updates the take about ten times a second; the hits change only with a note.
     const { notesMs, latencyMs } = take;
     const hits = useMemo(() => takeHits({ notesMs, latencyMs }, bpm, subdivision), [notesMs, latencyMs, bpm, subdivision]);

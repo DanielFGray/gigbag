@@ -13,6 +13,8 @@ export interface ClickOptions {
     readonly clicks: Clicks;
     readonly listen: boolean;
     readonly micId?: string;
+    /** URL of the capture AudioWorklet module. Defaults to `CAPTURE_WORKLET_PATH`. */
+    readonly workletUrl?: string;
 }
 export type ClickEvent = SessionEvent
 /**
@@ -67,4 +69,4 @@ export type ClickEvent = SessionEvent
  * the mic and emits what the session hears. Interrupting the stream stops the
  * audio and closes the mic.
  */
-export declare const clickTrack: ({ clicks, listen, micId }: ClickOptions) => Stream.Stream<ClickEvent>;
+export declare const clickTrack: ({ clicks, listen, micId, workletUrl, }: ClickOptions) => Stream.Stream<ClickEvent>;

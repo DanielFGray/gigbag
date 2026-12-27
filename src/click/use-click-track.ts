@@ -24,6 +24,8 @@ export interface UseClickTrackOptions {
   readonly subdivision: Subdivision
   /** The `Mic` to listen on; null for the browser's default. */
   readonly micId: string | null
+  /** Optional override for the capture AudioWorklet URL (e.g. `${import.meta.env.BASE_URL}gigbag/capture-worklet.js`). */
+  readonly workletUrl?: string
 }
 
 export interface UseClickTrack {
@@ -41,7 +43,14 @@ export interface UseClickTrack {
  * page stops the audio and closes the mic. Browser APIs are touched only in
  * effects, so a server render shows an empty take.
  */
-export function useClickTrack({ mode, bpm, beatsPerBar, subdivision, micId }: UseClickTrackOptions): UseClickTrack {
+export function useClickTrack({
+  mode,
+  bpm,
+  beatsPerBar,
+  subdivision,
+  micId,
+  workletUrl,
+}: UseClickTrackOptions): UseClickTrack {
   const [take, setTake] = useState<Take>(NEW_TAKE)
   const mics = useMics(take.device)
 
@@ -52,6 +61,7 @@ export function useClickTrack({ mode, bpm, beatsPerBar, subdivision, micId }: Us
       clicks: steadyClicks(bpm, beatsPerBar),
       listen: mode === "listen",
       ...(micId === null ? {} : { micId }),
+      ...(workletUrl === undefined ? {} : { workletUrl }),
     }
     const fiber = Effect.runFork(
       Stream.runForEach(clickTrack(options), (event) => Effect.sync(() => setTake((take) => takeStep(take, event)))),
@@ -61,7 +71,7 @@ export function useClickTrack({ mode, bpm, beatsPerBar, subdivision, micId }: Us
       // The take stays on show; only what is live about it ends.
       setTake((take) => ({ ...take, beat: null, level: 0 }))
     }
-  }, [mode, bpm, beatsPerBar, micId])
+  }, [mode, bpm, beatsPerBar, micId, workletUrl])
 
   // The mic level updates the take about ten times a second; the hits change only with a note.
   const { notesMs, latencyMs } = take

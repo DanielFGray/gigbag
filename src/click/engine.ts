@@ -16,6 +16,8 @@ export interface ClickOptions {
   readonly clicks: Clicks
   readonly listen: boolean
   readonly micId?: string
+  /** URL of the capture AudioWorklet module. Defaults to `CAPTURE_WORKLET_PATH`. */
+  readonly workletUrl?: string
 }
 
 export type ClickEvent =
@@ -54,7 +56,12 @@ export type ClickEvent =
  * the mic and emits what the session hears. Interrupting the stream stops the
  * audio and closes the mic.
  */
-export const clickTrack = ({ clicks, listen, micId }: ClickOptions): Stream.Stream<ClickEvent> =>
+export const clickTrack = ({
+  clicks,
+  listen,
+  micId,
+  workletUrl = CAPTURE_WORKLET_PATH,
+}: ClickOptions): Stream.Stream<ClickEvent> =>
   Stream.callback<ClickEvent, AudioError>((queue) =>
     Effect.gen(function* () {
       const context = yield* Effect.acquireRelease(
@@ -73,7 +80,7 @@ export const clickTrack = ({ clicks, listen, micId }: ClickOptions): Stream.Stre
         startFrame: firstClick + Math.round(clicks.startSeconds * sampleRate),
       }
       Queue.offerUnsafe(queue, { _tag: "Started", plan })
-      if (listen) yield* hearMic(context, plan, micId, (event) => Queue.offerUnsafe(queue, event))
+      if (listen) yield* hearMic(context, plan, micId, workletUrl, (event) => Queue.offerUnsafe(queue, event))
 
       const click = context.createBuffer(1, clickWaveform(sampleRate).length, sampleRate)
       click.copyToChannel(clickWaveform(sampleRate) as Float32Array<ArrayBuffer>, 0)
@@ -112,6 +119,7 @@ const hearMic = (
   context: AudioContext,
   plan: SessionPlan,
   micId: string | undefined,
+  workletUrl: string,
   emit: (event: ClickEvent) => void,
 ): Effect.Effect<void, AudioError, Scope.Scope> =>
   Effect.gen(function* () {
@@ -143,9 +151,7 @@ const hearMic = (
       device: track?.label || "the default microphone",
       reportedLatencyMs: reportedSeconds * 1000,
     })
-    yield* attempt("The browser could not load the audio processor.", () =>
-      context.audioWorklet.addModule(CAPTURE_WORKLET_PATH),
-    )
+    yield* attempt("The browser could not load the audio processor.", () => context.audioWorklet.addModule(workletUrl))
 
     const session = new Session(plan)
     // The capture node outputs silence; its link to the destination keeps the browser running it.

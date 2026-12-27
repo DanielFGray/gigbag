@@ -9,7 +9,7 @@ import { CAPTURE_PROCESSOR_NAME, CAPTURE_WORKLET_PATH } from "./capture-worklet.
  * the mic and emits what the session hears. Interrupting the stream stops the
  * audio and closes the mic.
  */
-export const clickTrack = ({ clicks, listen, micId }) => Stream.callback((queue) => Effect.gen(function* () {
+export const clickTrack = ({ clicks, listen, micId, workletUrl = CAPTURE_WORKLET_PATH, }) => Stream.callback((queue) => Effect.gen(function* () {
     const context = yield* Effect.acquireRelease(Effect.sync(() => new AudioContext({ latencyHint: "interactive" })), (context) => Effect.promise(() => context.close()));
     yield* attempt("The browser would not start audio.", () => context.resume());
     const sampleRate = context.sampleRate;
@@ -24,7 +24,7 @@ export const clickTrack = ({ clicks, listen, micId }) => Stream.callback((queue)
     };
     Queue.offerUnsafe(queue, { _tag: "Started", plan });
     if (listen)
-        yield* hearMic(context, plan, micId, (event) => Queue.offerUnsafe(queue, event));
+        yield* hearMic(context, plan, micId, workletUrl, (event) => Queue.offerUnsafe(queue, event));
     const click = context.createBuffer(1, clickWaveform(sampleRate).length, sampleRate);
     click.copyToChannel(clickWaveform(sampleRate), 0);
     // Each click is handed to the audio thread once it is within the lookahead, which absorbs timer jitter.
@@ -52,7 +52,7 @@ export const clickTrack = ({ clicks, listen, micId }) => Stream.callback((queue)
  * clock. Emits the device name, the mic level about ten times a second, and
  * every captured block and every session event. The mic closes when the scope does.
  */
-const hearMic = (context, plan, micId, emit) => Effect.gen(function* () {
+const hearMic = (context, plan, micId, workletUrl, emit) => Effect.gen(function* () {
     const mic = yield* Effect.acquireRelease(attempt("The page could not open the microphone.", async () => {
         // Browsers leave out mediaDevices on a page that is not secure (plain HTTP away from localhost).
         if (navigator.mediaDevices === undefined)
@@ -79,7 +79,7 @@ const hearMic = (context, plan, micId, emit) => Effect.gen(function* () {
         device: track?.label || "the default microphone",
         reportedLatencyMs: reportedSeconds * 1000,
     });
-    yield* attempt("The browser could not load the audio processor.", () => context.audioWorklet.addModule(CAPTURE_WORKLET_PATH));
+    yield* attempt("The browser could not load the audio processor.", () => context.audioWorklet.addModule(workletUrl));
     const session = new Session(plan);
     // The capture node outputs silence; its link to the destination keeps the browser running it.
     const capture = new AudioWorkletNode(context, CAPTURE_PROCESSOR_NAME, { numberOfInputs: 1, numberOfOutputs: 1 });

@@ -50,3 +50,73 @@ test("a client build emits the worker in the hashed folder and starts it from th
     rmSync(root, { recursive: true, force: true })
   }
 }, 120_000)
+
+type Middleware = (
+  req: { url?: string },
+  res: { setHeader: (name: string, value: string) => void; end: (body?: unknown) => void },
+  next: (err?: unknown) => void,
+) => void | Promise<void>
+
+function setupDevMiddleware(base: string) {
+  const plugin = alphaTabAssets()
+  const configResolved = plugin.configResolved as (config: { command: string; base: string; root: string }) => void
+  configResolved({ command: "serve", base, root: path.join(import.meta.dir, "..") })
+  let middleware: Middleware | undefined
+  const configureServer = plugin.configureServer as (server: { middlewares: { use: (fn: Middleware) => void } }) => void
+  configureServer({
+    middlewares: {
+      use: (fn) => {
+        middleware = fn
+      },
+    },
+  })
+  if (!middleware) throw new Error("configureServer did not register middleware")
+  return async (url: string) => {
+    const headers: Record<string, string> = {}
+    let ended = false
+    let body: unknown
+    let passedNext = false
+    await middleware!(
+      { url },
+      {
+        setHeader: (name, value) => {
+          headers[name] = value
+        },
+        end: (chunk) => {
+          ended = true
+          body = chunk
+        },
+      },
+      (err) => {
+        if (err) throw err
+        passedNext = true
+      },
+    )
+    return { headers, ended, body, passedNext }
+  }
+}
+
+test("configureServer serves worklet and alphaTab assets under a non-root base path", async () => {
+  for (const base of ["/studio/", "/studio"]) {
+    const request = setupDevMiddleware(base)
+
+    const worklet = await request("/studio/gigbag/capture-worklet.js?t=123")
+    expect(worklet.ended).toBe(true)
+    expect(worklet.passedNext).toBe(false)
+    expect(worklet.headers["Content-Type"]).toContain("javascript")
+
+    const alphaTab = await request("/studio/alphatab/alphaTab.js")
+    expect(alphaTab.ended).toBe(true)
+    expect(alphaTab.passedNext).toBe(false)
+    expect(alphaTab.headers["Content-Type"]).toContain("javascript")
+
+    expect((await request("/gigbag/capture-worklet.js")).passedNext).toBe(true)
+    expect((await request("/alphatab/alphaTab.js")).passedNext).toBe(true)
+  }
+})
+
+test("configureServer defaults to root base when base is empty", async () => {
+  const request = setupDevMiddleware("")
+  expect((await request("/gigbag/capture-worklet.js")).ended).toBe(true)
+  expect((await request("/alphatab/alphaTab.js")).ended).toBe(true)
+})

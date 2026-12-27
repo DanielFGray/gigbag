@@ -17,6 +17,8 @@ export interface UseClickTrackOptions {
     readonly subdivision: Subdivision;
     /** The `Mic` to listen on; null for the browser's default. */
     readonly micId: string | null;
+    /** Optional override for the capture AudioWorklet URL (e.g. `${import.meta.env.BASE_URL}gigbag/capture-worklet.js`). */
+    readonly workletUrl?: string;
 }
 export interface UseClickTrack {
     /** The current take, or the last one after the click stops, until the next starts. */
@@ -32,7 +34,7 @@ export interface UseClickTrack {
  * page stops the audio and closes the mic. Browser APIs are touched only in
  * effects, so a server render shows an empty take.
  */
-export declare function useClickTrack({ mode, bpm, beatsPerBar, subdivision, micId }: UseClickTrackOptions): UseClickTrack;
+export declare function useClickTrack({ mode, bpm, beatsPerBar, subdivision, micId, workletUrl, }: UseClickTrackOptions): UseClickTrack;
 /**
  * The audio inputs among `devices`, named. Before mic access a browser may
  * list inputs with an empty `deviceId`, which cannot be asked for; they are

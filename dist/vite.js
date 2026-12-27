@@ -50,20 +50,22 @@ export function alphaTabAssets() {
         }),
         configResolved(config) {
             isBuild = config.command === "build";
-            base = config.base;
+            base = normalizeBase(config.base);
             dist = alphaTabDistDir(config.root);
         },
         configureServer(server) {
+            const workletPath = `${base}${CAPTURE_WORKLET_PATH.slice(1)}`;
+            const alphaTabBase = `${base}${ALPHATAB_BASE.slice(1)}`;
             server.middlewares.use(async (req, res, next) => {
                 try {
                     const url = (req.url ?? "").split("?", 1)[0] ?? "";
-                    if (url === CAPTURE_WORKLET_PATH) {
+                    if (url === workletPath) {
                         res.setHeader("Content-Type", CONTENT_TYPES[".js"]);
                         return void res.end(captureWorkletSource());
                     }
-                    if (!url.startsWith(ALPHATAB_BASE))
+                    if (!url.startsWith(alphaTabBase))
                         return next();
-                    const source = (await list()).get(decodeURIComponent(url.slice(ALPHATAB_BASE.length)));
+                    const source = (await list()).get(decodeURIComponent(url.slice(alphaTabBase.length)));
                     if (!source)
                         return next();
                     res.setHeader("Content-Type", CONTENT_TYPES[path.extname(source)] ?? "application/octet-stream");
@@ -163,3 +165,7 @@ const CONTENT_TYPES = {
     ".sf2": "application/octet-stream",
     ".sf3": "application/octet-stream",
 };
+function normalizeBase(value) {
+    const raw = value && value.length > 0 ? value : "/";
+    return raw.endsWith("/") ? raw : `${raw}/`;
+}
