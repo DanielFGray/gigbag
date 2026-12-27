@@ -130,6 +130,37 @@ test("typing a step calls onStepValue with a number", () => {
   expect(values).toEqual([2.5])
 })
 
+test("clearing loopCount or step keeps the field empty mid-edit without emitting 0", () => {
+  const counts: Array<number> = []
+  const values: Array<number> = []
+  mounted = render(
+    <TrainerFields
+      {...idle}
+      loopCount={3}
+      stepValue={5}
+      onLoopCount={(c) => counts.push(c)}
+      onStepValue={(v) => values.push(v)}
+      speed={1}
+    />,
+  )
+  const loopInput = field(mounted.host, "loopCount") as HTMLInputElement
+  const stepInput = field(mounted.host, "step") as HTMLInputElement
+
+  type(loopInput, "")
+  expect(loopInput.value).toBe("")
+  expect(counts).toEqual([])
+  type(loopInput, "4")
+  expect(counts).toEqual([4])
+
+  stepInput.focus()
+  type(stepInput, "")
+  expect(stepInput.value).toBe("")
+  expect(values).toEqual([])
+  act(() => stepInput.blur())
+  expect(values).toEqual([])
+  expect(stepInput.value).toBe("5")
+})
+
 test("choosing BPM calls onStepMode with bpm, and the step input takes whole numbers", () => {
   const modes: Array<string> = []
   mounted = render(<TrainerFields {...idle} onStepMode={(m) => modes.push(m)} speed={1} />)

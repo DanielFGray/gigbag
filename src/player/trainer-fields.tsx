@@ -1,3 +1,4 @@
+import { useState } from "react"
 import type { StepMode } from "../charts/speed-trainer.ts"
 import { partProps, type Parts } from "./parts.ts"
 
@@ -28,6 +29,9 @@ export type TrainerFieldsProps = TrainerProps & {
  * It renders a fragment, so the app's container lays out its children.
  */
 export function TrainerFields({ speed, tempo, parts, ...props }: TrainerFieldsProps) {
+  const [loopCountDraft, setLoopCountDraft] = useState<string | null>(null)
+  const [stepDraft, setStepDraft] = useState<string | null>(null)
+
   return (
     <>
       <p {...partProps(parts, "intro")}>
@@ -58,8 +62,21 @@ export function TrainerFields({ speed, tempo, parts, ...props }: TrainerFieldsPr
           type="number"
           min={1}
           step={1}
-          value={props.loopCount}
-          onChange={(e) => props.onLoopCount(Number(e.target.value))}
+          value={loopCountDraft ?? String(props.loopCount)}
+          onChange={(e) => {
+            const text = e.currentTarget.value
+            setLoopCountDraft(text)
+            const parsed = Number(text)
+            if (text.trim() !== "" && Number.isFinite(parsed) && parsed >= 1) props.onLoopCount(parsed)
+          }}
+          onBlur={() => {
+            const text = loopCountDraft
+            setLoopCountDraft(null)
+            if (text !== null && text.trim() !== "") {
+              const parsed = Number(text)
+              if (Number.isFinite(parsed) && parsed < 1) props.onLoopCount(parsed)
+            }
+          }}
         />
         {props.loopCount === 1 ? "loop" : "loops"}, speed up by
       </label>
@@ -70,8 +87,21 @@ export function TrainerFields({ speed, tempo, parts, ...props }: TrainerFieldsPr
           aria-label="Step"
           min={0}
           step={props.stepMode === "bpm" ? 1 : 0.5}
-          value={props.stepValue}
-          onChange={(e) => props.onStepValue(Number(e.target.value))}
+          value={stepDraft ?? String(props.stepValue)}
+          onChange={(e) => {
+            const text = e.currentTarget.value
+            setStepDraft(text)
+            const parsed = Number(text)
+            if (text.trim() !== "" && Number.isFinite(parsed) && parsed >= 0) props.onStepValue(parsed)
+          }}
+          onBlur={() => {
+            const text = stepDraft
+            setStepDraft(null)
+            if (text !== null && text.trim() !== "") {
+              const parsed = Number(text)
+              if (Number.isFinite(parsed) && parsed < 0) props.onStepValue(parsed)
+            }
+          }}
         />
         <select
           {...partProps(parts, "stepMode")}

@@ -51,6 +51,33 @@ test("a typed tempo is sent on Enter, whole and within range", () => {
   expect(sent).toEqual([97, 300])
 })
 
+test("a tempo inside the range applies on input (spinner/wheel) and Escape restores the previous tempo", () => {
+  const sent: Array<number> = []
+  mounted = render(<BpmInput bpm={100} onBpm={(bpm) => sent.push(bpm)} />)
+  const input = one<HTMLInputElement>(mounted.host, "input")
+  const setInput = (value: string) => {
+    act(() => {
+      input.focus()
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value)
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+  }
+  setInput("101")
+  setInput("102")
+  expect(sent).toEqual([101, 102])
+  act(() => {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+  })
+  expect(sent).toEqual([101, 102])
+  expect(input.value).toBe("100")
+  setInput("500")
+  expect(sent).toEqual([101, 102])
+  act(() => {
+    input.blur()
+  })
+  expect(sent).toEqual([101, 102, 300])
+})
+
 test("the bar and grid pickers send what is chosen", () => {
   const bars: Array<number> = []
   const grids: Array<Subdivision> = []

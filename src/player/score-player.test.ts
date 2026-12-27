@@ -1387,3 +1387,46 @@ test("a mixer given in the options solos its track at the first playerReady, as 
   api.playerReady.emit()
   expect(calls.filter((call) => call.startsWith("solo:"))).toEqual(["solo:0:false", "solo:1:true", "solo:2:false"])
 })
+
+test("mixer calls before scoreLoaded update state without passing undefined tracks, and apply on playerReady", () => {
+  const { api, calls } = fakeApi()
+  const mixer = createMixer([1, 1, 0.5])
+  const player = createScorePlayer(api, { mixer })
+  player.setTrackVolume(0, 0.25)
+  player.setSolo(1, true)
+  player.setMute(2, true)
+  expect(calls).toEqual([])
+  expect(player.getState().mixer.tracks).toEqual([
+    { volume: 0.25, solo: false, mute: false },
+    { volume: 1, solo: true, mute: false },
+    { volume: 0.5, solo: false, mute: true },
+  ])
+  api.scoreLoaded.emit({ tempo: 120, tracks: SCORE_TRACKS })
+  player.play()
+  calls.length = 0
+  api.playerReady.emit()
+  expect(calls).toEqual([
+    "volume:0:0.25",
+    "solo:0:false",
+    "mute:0:false",
+    "volume:1:1",
+    "solo:1:true",
+    "mute:1:false",
+    "volume:2:0.5",
+    "solo:2:false",
+    "mute:2:true",
+    "play",
+  ])
+})
+
+test("scoreLoaded emits a single ready state update without a transient intermediate snapshot", () => {
+  const { api, player } = barred({ bars: { first: 0, last: 2 } })
+  player.selectBars({ first: 0, last: 1 })
+  const statuses: Array<string> = []
+  player.subscribe(() => statuses.push(player.getState().status))
+  player.load({ tex: "0.1" })
+  statuses.length = 0
+  api.scoreLoaded.emit({ tempo: 120, tracks: SCORE_TRACKS, masterBars: MASTER_BARS })
+  expect(statuses).toEqual(["ready"])
+  expect(player.getState().selection).toBeNull()
+})

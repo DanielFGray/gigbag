@@ -15,7 +15,7 @@ import {
 } from "./score-player.ts"
 import { listenForKeys } from "./keyboard.ts"
 import { fixedPosition, type PlayerPosition } from "./position.ts"
-import { inkFrom, observeTheme } from "./ink.ts"
+import { inkFrom, observeInk } from "./ink.ts"
 
 export interface UseScorePlayerOptions extends ScorePlayerOptions {
   readonly source: ScoreSource
@@ -100,7 +100,11 @@ export function useScorePlayer(options: UseScorePlayerOptions): UseScorePlayer {
     const api = new AlphaTabApi(element, settings)
     // alphaTab calls a custom handler whatever the scroll mode, so it replaces only the default vertical scrolling.
     if (settings.player.scrollMode !== ScrollMode.Off && settings.display.layoutMode !== LayoutMode.Horizontal) {
-      api.customScrollHandler = pageTurnScrollHandler(element, () => scrollerOf(settings), () => cover.current)
+      api.customScrollHandler = pageTurnScrollHandler(
+        element,
+        () => scrollerOf(settings),
+        () => cover.current,
+      )
     }
     // Getters, so a callback from a later render is the one called: this controller is built once.
     const live: ScorePlayerOptions = {
@@ -128,8 +132,8 @@ export function useScorePlayer(options: UseScorePlayerOptions): UseScorePlayer {
     setPlayer(created)
     created.load(current)
     // The ink follows the text color around the host: a theme toggle on the root element redraws the score in it.
-    const stopTheme = observeTheme(() => {
-      inkFrom(api.settings, getComputedStyle(element).color)
+    const stopTheme = observeInk(element, (color) => {
+      inkFrom(api.settings, color)
       api.updateSettings()
       if (created.getState().status === "ready") api.render()
     })
