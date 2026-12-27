@@ -1,4 +1,3 @@
-import { useRef, useState } from "react"
 import { partProps, type Parts } from "../player/parts.ts"
 import { SUBDIVISIONS } from "./report.ts"
 import type { Subdivision } from "./timing.ts"
@@ -46,57 +45,38 @@ export type BpmInputProps = {
 }
 
 /**
- * The click's tempo as a number the player types or steps. A value inside the
- * BPM range applies as soon as it is in the field, so the field's arrows, the
- * arrow keys and the mouse wheel change the tempo at once. Other text waits
- * until the field loses focus or Enter is pressed; Escape puts back the tempo
- * from before the edit.
+ * The click's tempo, typed. Like the speed input, it holds the typed text
+ * until the field loses focus or Enter is pressed, because each change of
+ * tempo restarts the take; Escape puts the tempo back.
  */
 export function BpmInput({ bpm, onBpm, parts }: BpmInputProps) {
   const shown = String(bpm)
-  // The field's text while the player edits it; null shows the tempo.
-  const [draft, setDraft] = useState<string | null>(null)
-  const before = useRef(bpm)
-
   return (
     <label {...partProps(parts, "root")}>
       Tempo
       <input
         {...partProps(parts, "input")}
+        key={shown}
         type="number"
         min={MIN_BPM}
         max={MAX_BPM}
         step={1}
         inputMode="numeric"
-        value={draft ?? shown}
-        onChange={(e) => {
-          if (draft === null) before.current = bpm
-          const text = e.currentTarget.value
-          setDraft(text)
-          const typed = Number.parseFloat(text)
-          if (inBpmRange(typed)) onBpm(Math.round(typed))
-        }}
+        defaultValue={shown}
         onBlur={(e) => {
-          const typed = Number.parseFloat(draft ?? e.currentTarget.value)
-          // A value inside the range was sent on change; clamp values outside it (or direct value edits without input events).
-          if (Number.isFinite(typed) && !inBpmRange(typed)) onBpm(clampBpm(typed))
-          else if (draft === null && Number.isFinite(typed) && typed !== bpm) onBpm(clampBpm(typed))
-          setDraft(null)
+          const typed = Number.parseFloat(e.currentTarget.value)
+          if (Number.isFinite(typed)) onBpm(clampBpm(typed))
+          e.currentTarget.value = shown
         }}
         onKeyDown={(e) => {
           if (e.key === "Enter") e.currentTarget.blur()
-          if (e.key === "Escape" && draft !== null) {
-            if (before.current !== bpm) onBpm(before.current)
-            setDraft(null)
-          }
+          if (e.key === "Escape") e.currentTarget.value = shown
         }}
       />
       BPM
     </label>
   )
 }
-
-const inBpmRange = (bpm: number) => bpm >= MIN_BPM && bpm <= MAX_BPM
 
 /** A tempo the click plays: a whole number of beats per minute within MIN_BPM and MAX_BPM. */
 export const clampBpm = (bpm: number): number => Math.min(MAX_BPM, Math.max(MIN_BPM, Math.round(bpm)))

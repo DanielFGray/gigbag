@@ -26,11 +26,9 @@ export type BpmInputProps = {
     parts?: Parts<"root" | "input">;
 };
 /**
- * The click's tempo as a number the player types or steps. A value inside the
- * BPM range applies as soon as it is in the field, so the field's arrows, the
- * arrow keys and the mouse wheel change the tempo at once. Other text waits
- * until the field loses focus or Enter is pressed; Escape puts back the tempo
- * from before the edit.
+ * The click's tempo, typed. Like the speed input, it holds the typed text
+ * until the field loses focus or Enter is pressed, because each change of
+ * tempo restarts the take; Escape puts the tempo back.
  */
 export declare function BpmInput({ bpm, onBpm, parts }: BpmInputProps): import("react").JSX.Element;
 /** A tempo the click plays: a whole number of beats per minute within MIN_BPM and MAX_BPM. */
