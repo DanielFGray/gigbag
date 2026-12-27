@@ -60,7 +60,11 @@ export const placeHit = (atMs: number, beatMs: number, subdivision: Subdivision)
  * Subtracting it from each measured arrival gives the time the click sounded
  * at the mic.
  */
+const clickBiasCache = new Map<number, number>()
+
 export const clickBias = (sampleRate: number): number => {
+  const cached = clickBiasCache.get(sampleRate)
+  if (cached !== undefined) return cached
   const listener = new Listener(sampleRate)
   const start = Math.round(sampleRate * 0.2)
   const signal = new Float32Array(Math.round(sampleRate * 0.6))
@@ -68,7 +72,9 @@ export const clickBias = (sampleRate: number): number => {
   listener.push(signal, 0)
   const arrival = listener.clickArrival(0, signal.length)
   if (arrival === undefined) throw new Error("the listener does not hear the clean click")
-  return arrival - start - CLICK_ONSET_SECONDS * sampleRate
+  const bias = arrival - start - CLICK_ONSET_SECONDS * sampleRate
+  clickBiasCache.set(sampleRate, bias)
+  return bias
 }
 
 export const median = (values: ReadonlyArray<number>): number => {

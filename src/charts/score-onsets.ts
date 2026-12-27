@@ -95,9 +95,12 @@ export function scoreClicks(score: model.Score, options: ScoreOnsetOptions): Cli
   const { slices, first, from, to, time } = run
   const opening = clickOfBar(first)
   const secondsPerBeat = time(first.start + opening.ticksPerClick) / 1000
-  const fullCountIn = countInBeats(opening.beatsPerBar)
+  const minCountIn = countInBeats(opening.beatsPerBar)
   const pickUpTicks = first.masterBar.isAnacrusis ? first.end - first.start : 0
-  const beats = fullCountIn - Math.floor(pickUpTicks / opening.ticksPerClick)
+  const pickUpBeats = Math.floor(pickUpTicks / opening.ticksPerClick)
+  const extraBars = Math.max(0, Math.ceil((4 - (minCountIn - pickUpBeats)) / opening.beatsPerBar))
+  const fullCountIn = minCountIn + extraBars * opening.beatsPerBar
+  const beats = fullCountIn - pickUpBeats
   const startSeconds = fullCountIn * secondsPerBeat - time(first.start + pickUpTicks) / 1000
   const clicks: ReadonlyArray<Click> = slices.slice(from, to + 1).flatMap((slice) => {
     const { beatsPerBar, ticksPerClick } = clickOfBar(slice)

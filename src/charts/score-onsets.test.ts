@@ -137,5 +137,11 @@ describe("scoreClicks", () => {
       countIn: { beats: 8, beatsPerBar: 4, secondsPerBeat: 0.5 },
       startMs: 3750,
     })
+    // In 2/4 a 1-beat pick-up would leave only 3 count-in clicks, so another full bar is added (5 clicks).
+    expect(clicksOf("\\tempo 120 \\ts 2 4 \\ac . 0.6.4 | 0.6.4 0.6.4", { bars: { first: 0, last: 1 } })).toEqual({
+      at: ["0", "500!", "1000"],
+      countIn: { beats: 5, beatsPerBar: 2, secondsPerBeat: 0.5 },
+      startMs: 2500,
+    })
   })
 })

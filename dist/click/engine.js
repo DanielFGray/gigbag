@@ -25,8 +25,16 @@ export const clickTrack = ({ clicks, listen, micId }) => Stream.callback((queue)
     Queue.offerUnsafe(queue, { _tag: "Started", plan });
     if (listen)
         yield* hearMic(context, plan, micId, (event) => Queue.offerUnsafe(queue, event));
-    const click = context.createBuffer(1, clickWaveform(sampleRate).length, sampleRate);
-    click.copyToChannel(clickWaveform(sampleRate), 0);
+    const waveform = clickWaveform(sampleRate);
+    const click = context.createBuffer(1, waveform.length, sampleRate);
+    click.copyToChannel(waveform, 0);
+    const timers = new Set();
+    let schedulingDone = false;
+    yield* Effect.addFinalizer(() => Effect.sync(() => {
+        for (const timer of timers)
+            clearTimeout(timer);
+        timers.clear();
+    }));
     // Each click is handed to the audio thread once it is within the lookahead, which absorbs timer jitter.
     const schedule = (coming, beat) => Effect.gen(function* () {
         const at = (firstClick + Math.round(coming.seconds * sampleRate)) / sampleRate;
@@ -43,9 +51,19 @@ export const clickTrack = ({ clicks, listen, micId }) => Stream.callback((queue)
         // The beat shows when the click leaves the speakers, not when it is scheduled.
         // Older Safari has no outputLatency; the beat then shows early by that delay.
         const delay = Math.max(0, (at - context.currentTime + (context.outputLatency || 0)) * 1000);
-        setTimeout(() => Queue.offerUnsafe(queue, { _tag: "Beat", beat }), delay);
+        const timer = setTimeout(() => {
+            timers.delete(timer);
+            Queue.offerUnsafe(queue, { _tag: "Beat", beat });
+            if (schedulingDone && timers.size === 0)
+                Queue.endUnsafe(queue);
+        }, delay);
+        timers.add(timer);
     });
-    yield* Stream.fromIterable(playOrder(clicks)).pipe(Stream.zipWithIndex, Stream.runForEach(([coming, beat]) => schedule(coming, beat)), Effect.forkScoped);
+    yield* Stream.fromIterable(playOrder(clicks)).pipe(Stream.zipWithIndex, Stream.runForEach(([coming, beat]) => schedule(coming, beat)), Effect.andThen(Effect.sync(() => {
+        schedulingDone = true;
+        if (timers.size === 0)
+            Queue.endUnsafe(queue);
+    })), Effect.forkScoped);
 })).pipe(Stream.catch((error) => Stream.succeed({ _tag: "Failed", reason: error.message })));
 /**
  * Opens the mic and feeds it to a session for `plan`, on the audio thread's
@@ -108,7 +126,10 @@ const hearMic = (context, plan, micId, emit) => Effect.gen(function* () {
     };
     context.createMediaStreamSource(mic).connect(capture);
     capture.connect(context.destination);
-    yield* Effect.addFinalizer(() => Effect.sync(() => capture.disconnect()));
+    yield* Effect.addFinalizer(() => Effect.sync(() => {
+        capture.port.onmessage = null;
+        capture.disconnect();
+    }));
 });
 class AudioError extends Schema.TaggedError()("AudioError", {
     message: Schema.String,
