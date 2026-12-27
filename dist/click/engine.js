@@ -4,10 +4,11 @@ import { playOrder } from "./clicks.js";
 import { Session } from "./session.js";
 import { CAPTURE_PROCESSOR_NAME, CAPTURE_WORKLET_PATH } from "./capture-worklet.js";
 /**
- * Plays the clicks from the first beat of the count-in until they end or the
- * stream is interrupted, and emits each beat as it sounds. With `listen`, it also opens
- * the mic and emits what the session hears. Interrupting the stream stops the
- * audio and closes the mic.
+ * Plays the clicks from the first beat of the count-in and emits each beat as
+ * it sounds. With `listen`, it also opens the mic and emits what the session
+ * hears, and runs until the stream is interrupted, also past the last click.
+ * Without it, the stream ends once the last click has sounded. Interrupting the
+ * stream stops the audio and closes the mic.
  */
 export const clickTrack = ({ clicks, listen, micId }) => Stream.callback((queue) => Effect.gen(function* () {
     const context = yield* Effect.acquireRelease(Effect.sync(() => new AudioContext({ latencyHint: "interactive" })), (context) => Effect.promise(() => context.close()));
@@ -29,7 +30,8 @@ export const clickTrack = ({ clicks, listen, micId }) => Stream.callback((queue)
     const click = context.createBuffer(1, waveform.length, sampleRate);
     click.copyToChannel(waveform, 0);
     const timers = new Set();
-    let schedulingDone = false;
+    // The context time at which the last click handed to the audio thread has left the speakers in full.
+    let silentAt = 0;
     yield* Effect.addFinalizer(() => Effect.sync(() => {
         for (const timer of timers)
             clearTimeout(timer);
@@ -48,22 +50,24 @@ export const clickTrack = ({ clicks, listen, micId }) => Stream.callback((queue)
         source.connect(gain).connect(context.destination);
         // The waveform starts early, so that the click sounds at its scheduled time.
         source.start(at - CLICK_ONSET_SECONDS);
+        silentAt = at - CLICK_ONSET_SECONDS + waveform.length / sampleRate + (context.outputLatency || 0);
         // The beat shows when the click leaves the speakers, not when it is scheduled.
         // Older Safari has no outputLatency; the beat then shows early by that delay.
         const delay = Math.max(0, (at - context.currentTime + (context.outputLatency || 0)) * 1000);
         const timer = setTimeout(() => {
             timers.delete(timer);
             Queue.offerUnsafe(queue, { _tag: "Beat", beat });
-            if (schedulingDone && timers.size === 0)
-                Queue.endUnsafe(queue);
         }, delay);
         timers.add(timer);
     });
-    yield* Stream.fromIterable(playOrder(clicks)).pipe(Stream.zipWithIndex, Stream.runForEach(([coming, beat]) => schedule(coming, beat)), Effect.andThen(Effect.sync(() => {
-        schedulingDone = true;
-        if (timers.size === 0)
-            Queue.endUnsafe(queue);
-    })), Effect.forkScoped);
+    // A click sounds on past its beat, and ending the stream closes the audio: wait for the rest of it.
+    const endOnceSilent = Effect.gen(function* () {
+        yield* Effect.sleep(Duration.seconds(Math.max(0, silentAt - context.currentTime)));
+        Queue.endUnsafe(queue);
+    });
+    yield* Stream.fromIterable(playOrder(clicks)).pipe(Stream.zipWithIndex, Stream.runForEach(([coming, beat]) => schedule(coming, beat)), 
+    // With the mic open the run lasts until it is stopped: the player's last notes come after the last click.
+    Effect.andThen(listen ? Effect.void : endOnceSilent), Effect.forkScoped);
 })).pipe(Stream.catch((error) => Stream.succeed({ _tag: "Failed", reason: error.message })));
 /**
  * Opens the mic and feeds it to a session for `plan`, on the audio thread's

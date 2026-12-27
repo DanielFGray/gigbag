@@ -62,9 +62,10 @@ export type ClickEvent = SessionEvent
     readonly peak: number;
 };
 /**
- * Plays the clicks from the first beat of the count-in until they end or the
- * stream is interrupted, and emits each beat as it sounds. With `listen`, it also opens
- * the mic and emits what the session hears. Interrupting the stream stops the
- * audio and closes the mic.
+ * Plays the clicks from the first beat of the count-in and emits each beat as
+ * it sounds. With `listen`, it also opens the mic and emits what the session
+ * hears, and runs until the stream is interrupted, also past the last click.
+ * Without it, the stream ends once the last click has sounded. Interrupting the
+ * stream stops the audio and closes the mic.
  */
 export declare const clickTrack: ({ clicks, listen, micId }: ClickOptions) => Stream.Stream<ClickEvent>;

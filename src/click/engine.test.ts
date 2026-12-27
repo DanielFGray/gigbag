@@ -1,16 +1,22 @@
 import { afterEach, describe, expect, it } from "bun:test"
 import { Deferred, Effect, Fiber, Stream } from "effect"
+import { CLICK_ONSET_SECONDS, clickWaveform } from "./click.ts"
 import type { Clicks } from "./clicks.ts"
 import { clickTrack } from "./engine.ts"
 
 const originalAudioContext = globalThis.AudioContext
 const originalSetTimeout = globalThis.setTimeout
 const originalClearTimeout = globalThis.clearTimeout
+const originalWorkletNode = globalThis.AudioWorkletNode
+const originalMediaDevices = Object.getOwnPropertyDescriptor(navigator, "mediaDevices")
 
 afterEach(() => {
   globalThis.AudioContext = originalAudioContext
   globalThis.setTimeout = originalSetTimeout
   globalThis.clearTimeout = originalClearTimeout
+  globalThis.AudioWorkletNode = originalWorkletNode
+  if (originalMediaDevices) Object.defineProperty(navigator, "mediaDevices", originalMediaDevices)
+  else Reflect.deleteProperty(navigator, "mediaDevices")
 })
 
 const makeFakeAudioContext = (sampleRate = 48000) => {
@@ -65,6 +71,80 @@ describe("clickTrack", () => {
     )
     expect(list[0]?._tag).toBe("Started")
     expect(list.filter((e) => e._tag === "Beat").map((e) => e.beat)).toEqual([0, 1, 2])
+    expect(context.closed).toBe(true)
+  })
+
+  it("ends a finite run only once its last click has sounded in full", async () => {
+    const started = performance.now()
+    let closedAt = 0
+    const context = makeFakeAudioContext()
+    Object.defineProperty(context, "currentTime", { get: () => (performance.now() - started) / 1000 })
+    context.close = () => {
+      closedAt = context.currentTime
+      return Promise.resolve()
+    }
+    globalThis.AudioContext = class {
+      constructor() {
+        return context
+      }
+    } as unknown as typeof AudioContext
+
+    const events = await Effect.runPromise(
+      clickTrack({ clicks: finiteClicks(2, 0.01), listen: false }).pipe(Stream.runCollect),
+    )
+    const plan = events.find((e) => e._tag === "Started")!.plan
+    const lastClick = plan.startFrame / plan.sampleRate
+    const rest = clickWaveform(plan.sampleRate).length / plan.sampleRate - CLICK_ONSET_SECONDS
+    // Timers never fire early by more than their millisecond rounding.
+    expect(closedAt).toBeGreaterThanOrEqual(lastClick + rest - 0.002)
+  })
+
+  it("keeps the mic open after the last click of a finite run, until interrupted", async () => {
+    const context = makeFakeAudioContext()
+    let micStopped = false
+    const port: { onmessage: ((event: { data: unknown }) => void) | null } = { onmessage: null }
+    Object.assign(context, {
+      audioWorklet: { addModule: () => Promise.resolve() },
+      createMediaStreamSource: () => ({ connect: () => {} }),
+    })
+    globalThis.AudioContext = class {
+      constructor() {
+        return context
+      }
+    } as unknown as typeof AudioContext
+    globalThis.AudioWorkletNode = class {
+      port = port
+      connect() {}
+      disconnect() {}
+    } as unknown as typeof AudioWorkletNode
+    const track = { label: "fake mic", getSettings: () => ({}), stop: () => (micStopped = true) }
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia: () => Promise.resolve({ getTracks: () => [track], getAudioTracks: () => [track] }) },
+    })
+
+    const lastBeat = Deferred.makeUnsafe<void>()
+    const captured = Deferred.makeUnsafe<void>()
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* clickTrack({ clicks: finiteClicks(2, 0.01), listen: true }).pipe(
+          Stream.runForEach((event) => {
+            if (event._tag === "Beat" && event.beat === 2) return Deferred.succeed(lastBeat, undefined)
+            if (event._tag === "Captured") return Deferred.succeed(captured, undefined)
+            return Effect.void
+          }),
+          Effect.forkScoped,
+        )
+        yield* Deferred.await(lastBeat)
+        yield* Effect.sleep("100 millis")
+        expect(micStopped).toBe(false)
+        // A note played on the last beat still reaches the take.
+        port.onmessage!({ data: { start: 0, samples: new Float32Array(1024) } })
+        yield* Deferred.await(captured)
+        yield* Fiber.interrupt(fiber)
+      }).pipe(Effect.scoped),
+    )
+    expect(micStopped).toBe(true)
     expect(context.closed).toBe(true)
   })
 
