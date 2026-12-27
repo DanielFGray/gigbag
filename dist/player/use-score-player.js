@@ -6,7 +6,7 @@ import { createMixer } from "../charts/score-mixer.js";
 import { createScorePlayer, DEFAULT_TRAINER, STANDARD_ONLY, } from "./score-player.js";
 import { listenForKeys } from "./keyboard.js";
 import { fixedPosition } from "./position.js";
-import { inkFrom, observeTheme } from "./ink.js";
+import { inkFrom, observeInk } from "./ink.js";
 /**
  * Builds an `AlphaTabApi` on `host`, loads `source` and returns the controller's state and actions.
  * The API is destroyed on unmount and rebuilt when the source changes (compared by the bytes or score object,
@@ -76,8 +76,8 @@ export function useScorePlayer(options) {
         setPlayer(created);
         created.load(current);
         // The ink follows the text color around the host: a theme toggle on the root element redraws the score in it.
-        const stopTheme = observeTheme(() => {
-            inkFrom(api.settings, getComputedStyle(element).color);
+        const stopTheme = observeInk(element, (color) => {
+            inkFrom(api.settings, color);
             api.updateSettings();
             if (created.getState().status === "ready")
                 api.render();

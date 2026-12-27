@@ -32,6 +32,25 @@ export function observeTheme(onChange: () => void, root: HTMLElement = document.
 }
 
 /**
+ * Calls `onChange` with `element`'s computed text color only when it changes
+ * after a theme signal, so unrelated `<html>` mutations (such as scroll-lock
+ * styles) do not re-render alphaTab.
+ */
+export function observeInk(
+  element: HTMLElement,
+  onChange: (color: string) => void,
+  root: HTMLElement = document.documentElement,
+): () => void {
+  let last = getComputedStyle(element).color
+  return observeTheme(() => {
+    const next = getComputedStyle(element).color
+    if (next === last) return
+    last = next
+    onChange(next)
+  }, root)
+}
+
+/**
  * A CSS color as red, green and blue. An app's colors may compute to `oklch()`, which alphaTab cannot read, so the
  * color is drawn and its pixel read back. Without a canvas the ink is black.
  */

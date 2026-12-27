@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { observeTheme } from "./ink.ts"
+import { observeInk, observeTheme } from "./ink.ts"
 
 // `inkFrom` is not tested: happy-dom's canvas has no 2d context, so it cannot return the pixel `rgbOf` reads,
 // and every color would come out black. The e2e theme test in setlist covers the colors in a real browser.
@@ -56,6 +56,39 @@ describe("observeTheme", () => {
     stop()
     schemeQuery(lists).dispatchEvent(new Event("change"))
     expect(calls).toBe(0)
+  })
+})
+
+describe("observeInk", () => {
+  let stop = () => {}
+  let root: HTMLDivElement | undefined
+  afterEach(() => {
+    stop()
+    root?.remove()
+    root = undefined
+  })
+
+  test("ignores root mutations that do not change the element's computed color", async () => {
+    root = document.createElement("div")
+    root.style.color = "rgb(10, 20, 30)"
+    const host = document.createElement("div")
+    root.appendChild(host)
+    document.body.appendChild(root)
+
+    const seen: Array<string> = []
+    stop = observeInk(host, (color) => seen.push(color), root)
+
+    root.style.overflow = "hidden"
+    await settle()
+    expect(seen).toEqual([])
+
+    root.style.color = "rgb(200, 210, 220)"
+    await settle()
+    expect(seen).toEqual(["rgb(200, 210, 220)"])
+
+    root.classList.add("unrelated")
+    await settle()
+    expect(seen).toEqual(["rgb(200, 210, 220)"])
   })
 })
 

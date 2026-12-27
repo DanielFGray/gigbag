@@ -400,6 +400,8 @@ export function createScorePlayer(
   let finishedRounds = 0
   // The loaded score's tracks, as alphaTab needs them to draw one or change its mixer.
   let scoreTracks: ReadonlyArray<PlayerTrack> = []
+  // True when a mixer control was changed before scoreLoaded populated scoreTracks.
+  let mixerEditedBeforeLoad = false
   // The beats of alphaTab's last highlight event: the range event that follows it names only ticks.
   let highlighted: { start: model.Beat; end: model.Beat } | null = null
   // The beat a Shift move extends from. It lasts while the selection grows; any other change drops it.
@@ -667,19 +669,26 @@ export function createScorePlayer(
       scoreTempo = score.tempo > 0 ? score.tempo : null
       scoreBars = score.masterBars
       scoreTracks = score.tracks
-      dropSelection()
+      anchor = null
+      finishedRounds = 0
+      setRange(rangeOfBars(drawn))
+      api.clearPlaybackRangeHighlight()
       const fileVolumes = scoreTracks.map((track) => track.playbackInfo.volume / 16)
-      const mixer = options.mixer ? fitMixer(options.mixer, fileVolumes) : createMixer(fileVolumes)
+      const sourceMixer = mixerEditedBeforeLoad ? state.mixer : options.mixer
+      mixerEditedBeforeLoad = false
+      const mixer = sourceMixer ? fitMixer(sourceMixer, fileVolumes) : createMixer(fileVolumes)
       const wanted = options.defaultTrack ?? 0
       const first = Number.isInteger(wanted) && wanted >= 0 && wanted < scoreTracks.length ? wanted : 0
       api.masterVolume = mixer.master
-      const drawn = scoreTracks[first]
-      const notation = options.notation ?? (drawn ? defaultNotation(drawn) : state.notation)
+      const firstTrack = scoreTracks[first]
+      const notation = options.notation ?? (firstTrack ? defaultNotation(firstTrack) : state.notation)
       // alphaTab fires this event before its first draw, so the staves set here need no extra draw.
       applyNotation(notation)
       update({
         status: "ready",
         error: null,
+        selection: null,
+        tempo: tempoAt(state.speed, null),
         tracks: trackOptions(scoreTracks, options.trackLabel),
         track: scoreTracks.length > 0 ? first : null,
         mixer,
@@ -828,13 +837,25 @@ export function createScorePlayer(
     },
     setTrackVolume: (track, volume) => {
       const next = setTrackVolume(state.mixer, track, volume)
-      changeMixer(next, () => api.changeTrackVolume([scoreTracks[track]!], next.tracks[track]!.volume))
+      const scoreTrack = scoreTracks[track]
+      if (scoreTracks.length === 0) mixerEditedBeforeLoad = true
+      changeMixer(next, () => {
+        if (scoreTrack) api.changeTrackVolume([scoreTrack], next.tracks[track]!.volume)
+      })
     },
     setSolo: (track, solo) => {
-      changeMixer(setSolo(state.mixer, track, solo), () => api.changeTrackSolo([scoreTracks[track]!], solo))
+      const scoreTrack = scoreTracks[track]
+      if (scoreTracks.length === 0) mixerEditedBeforeLoad = true
+      changeMixer(setSolo(state.mixer, track, solo), () => {
+        if (scoreTrack) api.changeTrackSolo([scoreTrack], solo)
+      })
     },
     setMute: (track, mute) => {
-      changeMixer(setMute(state.mixer, track, mute), () => api.changeTrackMute([scoreTracks[track]!], mute))
+      const scoreTrack = scoreTracks[track]
+      if (scoreTracks.length === 0) mixerEditedBeforeLoad = true
+      changeMixer(setMute(state.mixer, track, mute), () => {
+        if (scoreTrack) api.changeTrackMute([scoreTrack], mute)
+      })
     },
     setZoom: (zoom) => {
       const clamped = clampZoom(zoom)

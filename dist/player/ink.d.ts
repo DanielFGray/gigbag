@@ -8,3 +8,9 @@ export declare function inkFrom(settings: Settings, css: string): void;
  * query's change event is a signal too. Returns the function that stops watching.
  */
 export declare function observeTheme(onChange: () => void, root?: HTMLElement): () => void;
+/**
+ * Calls `onChange` with `element`'s computed text color only when it changes
+ * after a theme signal, so unrelated `<html>` mutations (such as scroll-lock
+ * styles) do not re-render alphaTab.
+ */
+export declare function observeInk(element: HTMLElement, onChange: (color: string) => void, root?: HTMLElement): () => void;
