@@ -24,3 +24,9 @@ Apps install the kit as a git dependency on a tag (`"gigbag.js": "git+…#vX.Y.Z
 ## Score player
 
 `useScorePlayer` returns `state` without the playback position, and the position apart from it as `position`. alphaTab reports the position about every 10 ms while a score plays, so read it only in the component that shows it: pass `position` to `SeekBar`, or call `usePositionMs(position)` (`gigbag.js/player/position`). The component that calls the hook then renders only when the rest of the state changes. `bun run e2e:player` checks this in Chromium with real playback.
+
+## License
+
+The kit is licensed [GPL-2.0-only](LICENSE), because its chart modules `doc`, `lyrics`, `marks`, `scanned`, `score-chart` and `suggest` (`gigbag.js/charts/`) wrap chordsheetjs, which is GPL-2.0-only.
+
+`gigbag.js/charts/` `follow`, and `marks` which imports it, also pull in diff-match-patch (Apache-2.0), which the Free Software Foundation holds incompatible with GPLv2. The player, click and render modules reach neither library. [ATTRIBUTIONS.md](ATTRIBUTIONS.md) lists every outside source.
