@@ -4,11 +4,16 @@
  * generates for the two scores. Event lists are compared, not SMF bytes: SMF1
  * cannot hold per-note bends.
  *
- *   bun scripts/checkRoundTrip.ts <file or folder>... [--show] [--alphatab <alphaTab.mjs>]
+ *   bun scripts/checkRoundTrip.ts <file or folder>... [--show] [--alphatab <alphaTab.mjs>] [--against <alphaTab.mjs>]
  *
  * A folder is read without its subfolders. `--show` prints the first differing
  * events of each changed file. `--alphatab` runs the check against a built
  * fork in place of the installed package.
+ *
+ * A round trip loads both sides with one build, so it cannot see a loader that
+ * drops data. `--against <older alphaTab.mjs>` also lists how the events of each
+ * original file differ between that build and this one. Such differences may be
+ * intended, so they do not change the exit code: read them.
  *
  * Exits 1 when a GP6 or GP7 file (told by its bytes, not its name) changes
  * through GP7, or any file changes or fails to reload through alphaTex.
@@ -21,26 +26,28 @@ import { scoreFormat } from "../src/charts/score-file.ts"
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { show: { type: "boolean" }, alphatab: { type: "string" } },
+  options: { show: { type: "boolean" }, alphatab: { type: "string" }, against: { type: "string" } },
 })
 const alphaTab: typeof AlphaTab = await import(values.alphatab ? resolve(values.alphatab) : "@coderline/alphatab")
 const { exporter, importer, midi, Settings } = alphaTab
+const previous: typeof AlphaTab | undefined = values.against ? await import(resolve(values.against)) : undefined
 // Loading a file logs every unsupported feature.
-alphaTab.Logger.logLevel = alphaTab.LogLevel.None
+for (const build of [alphaTab, previous]) if (build) build.Logger.logLevel = build.LogLevel.None
 
 const EXTENSIONS = [".gp3", ".gp4", ".gp5", ".gpx", ".gp"]
 
 /** One MIDI event as text, so event lists compare as multisets. */
 type Line = { readonly kind: string; readonly text: string }
 
-function eventsOf(score: AlphaTab.model.Score): AlphaTab.midi.MidiEvent[] {
-  const file = new midi.MidiFile()
-  const handler = new midi.AlphaSynthMidiFileHandler(file, false)
-  new midi.MidiFileGenerator(score, new Settings(), handler).generate()
+function eventsOf(score: AlphaTab.model.Score, build = alphaTab): AlphaTab.midi.MidiEvent[] {
+  const file = new build.midi.MidiFile()
+  const handler = new build.midi.AlphaSynthMidiFileHandler(file, false)
+  new build.midi.MidiFileGenerator(score, new build.Settings(), handler).generate()
   return file.events
 }
 
-function describe(event: AlphaTab.midi.MidiEvent): Line {
+/** `midi` is the namespace of the build that made the event: its classes tell the kinds apart. */
+function describe(event: AlphaTab.midi.MidiEvent, { midi } = alphaTab): Line {
   const at = `track ${event.track} tick ${event.tick}`
   const line = (kind: string, rest: string) => ({ kind, text: `${at} ${kind} ${rest}` })
   if (event instanceof midi.NoteOnEvent)
@@ -102,7 +109,7 @@ function compare(before: ReadonlyArray<AlphaTab.midi.MidiEvent>, reload: () => A
   } catch (error) {
     return { failed: error instanceof Error ? error.message : String(error) }
   }
-  const lines = [before.map(describe), after.map(describe)] as const
+  const lines = [before.map((e) => describe(e)), after.map((e) => describe(e))] as const
   const all = differences(
     lines[0].map((l) => l.text),
     lines[1].map((l) => l.text),
@@ -149,6 +156,7 @@ if (files.length === 0) throw new Error("no score files: pass Guitar Pro files o
 
 const results: { file: string; format: Format; result: Result; gated: boolean }[] = []
 const unreadable: string[] = []
+const loaded: { file: string; lines: string[] }[] = []
 for (const file of files) {
   const bytes = new Uint8Array(readFileSync(file))
   // GP6 and GP7/8 files must also survive GP7 export unchanged.
@@ -161,6 +169,14 @@ for (const file of files) {
   } catch (error) {
     unreadable.push(`${file}: ${error instanceof Error ? error.message : String(error)}`)
     continue
+  }
+  if (previous) {
+    const old = previous.importer.ScoreLoader.loadScoreFromBytes(bytes, new previous.Settings())
+    const lines = differences(
+      eventsOf(old, previous).map((e) => describe(e, previous).text),
+      before.map((e) => describe(e).text),
+    )
+    if (lines.length > 0) loaded.push({ file, lines })
   }
   for (const format of Object.keys(FORMATS) as Format[]) {
     let result: Result
@@ -199,4 +215,24 @@ for (const { file, format, result, gated } of results) {
   else for (const line of result.all.slice(0, 12)) console.log(`  ${line}`)
 }
 console.log(`${broken} gated round trips changed`)
+
+if (previous) {
+  console.log(`\nloaded differently than by ${values.against}: ${loaded.length} files`)
+  // `- noteOff` is an event only the older build makes, `+ noteOff` one only this build makes.
+  const kindOf = (line: string) => `${line[0]} ${/ tick \d+ (.+?)(?: ch | \d|$)/.exec(line)![1]}`
+  const kinds = new Map<string, { events: number; files: Set<string> }>()
+  for (const { file, lines } of loaded)
+    for (const line of lines) {
+      const kind = kinds.get(kindOf(line)) ?? { events: 0, files: new Set() }
+      kind.events++
+      kind.files.add(file)
+      kinds.set(kindOf(line), kind)
+    }
+  for (const [name, { events, files }] of [...kinds].sort(([a], [b]) => a.localeCompare(b))) console.log(`  ${name}: ${events} in ${files.size} files`)
+  if (values.show)
+    for (const { file, lines } of loaded) {
+      console.log(`\nagainst ${file}`)
+      for (const line of lines) console.log(`  ${line}`)
+    }
+}
 process.exitCode = broken > 0 ? 1 : 0

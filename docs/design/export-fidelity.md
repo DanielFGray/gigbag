@@ -10,6 +10,8 @@ It fails when a GP6 or GP7 file changes through GP7 export, or when any file cha
 
 Run it over a folder of real scores before each fork release. The repository holds no such folder, so no test runs it.
 
+A round trip loads both sides with one build, so it cannot see a loader that drops data. Also pass `--against <alphaTab.mjs of the previous release>`, and account for each kind of difference it lists. These differences do not fail the check.
+
 ## What the fork adds to alphaTex
 
 From `1.9.0-dfg.4`, so that a reload plays the same:
@@ -18,4 +20,11 @@ From `1.9.0-dfg.4`, so that a reload plays the same:
 - `r { empty }`: a placeholder beat that shows no rest. It holds changes such as a volume in an otherwise empty bar, and keeps an empty last bar.
 - `\articulation "Unnamed 25" 25`: a percussion key that has no articulation.
 
-A GP3 to GP5 file keeps one tempo at each position, the last one, which is the one playback uses.
+## What the fork changes at load
+
+Both change what a file plays, compared with `1.9.0-dfg.3`:
+
+- A GP3 to GP5 file keeps one tempo at each position, the last one. Before, the importer added the header tempo after the tempo of the first beat, so playback started at the header tempo. A file whose two tempos differ now starts at the tempo of its first beat, and shows that tempo. Reason: alphaTex holds one tempo at a position, so a reload could not play the same.
+- A tied percussion note finds its origin on the same string of an earlier beat, as a fretted note does. Before, it matched by its place among the notes of the previous beat, so a tie could end a different drum, or find no origin and sound again. Reason: a GP7 round trip changes that order, and the tied note sounded a second time.
+
+In alphaTex, `\instrument percussion` now sets program 0, so the track no longer also plays program 25, the default of a new track.
