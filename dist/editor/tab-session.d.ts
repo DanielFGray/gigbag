@@ -159,15 +159,7 @@ export declare class TabSession {
      */
     private moveOn;
 }
-/** A quarter note in ticks. */
-export declare const QUARTER_TICKS = 960;
 /** The score a text holds. */
 export declare const read: (tex: string) => model.Score;
-/**
- * A text as the exporter writes it once read back. The exporter writes some things only when they change from the
- * beat before, such as the first beat's dynamics, so what it writes for an edited score can read back to a text
- * that differs a little. Writing it a second time gives the text that reads back to itself.
- */
-export declare const normalize: (tex: string) => string;
 /** The track's tab staff, or null when the track has no stringed staff. */
 export declare function tabStaff(doc: model.Score, track: number): model.Staff | null;

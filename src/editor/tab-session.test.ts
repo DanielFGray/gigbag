@@ -1,15 +1,10 @@
 import { describe, expect, test } from "bun:test"
-import {
-  canEditAsTab,
-  EMPTY_TAB,
-  JOIN_DIGITS_MS,
-  normalize,
-  read,
-  tabStaff,
-  TabSession,
-  type TabAction,
-} from "./tab-session.ts"
+import { exporter, Settings } from "@coderline/alphatab"
+import { canEditAsTab, EMPTY_TAB, JOIN_DIGITS_MS, read, tabStaff, TabSession, type TabAction } from "./tab-session.ts"
 import { TECHNIQUE_NAMES, type Technique } from "./tab-techniques.ts"
+
+/** A text as the exporter writes it once read back. */
+const reread = (tex: string): string => new exporter.AlphaTexExporter().exportToString(read(tex), new Settings())
 
 /** Applies the actions in order, to the same session. */
 const play = (session: TabSession, ...actions: Array<TabAction>): TabSession => {
@@ -61,7 +56,7 @@ const RIFF = String.raw`\title "Riff" \tempo 100
 describe("the text", () => {
   test("a session's text reads back to itself", () => {
     const text = open(RIFF).tex()
-    expect(normalize(text)).toBe(text)
+    expect(reread(text)).toBe(text)
   })
 
   test("an edit taken back leaves the text as it was", () => {
@@ -299,6 +294,16 @@ describe("bar lengths", () => {
       { bar: 2, ticks: 1920, expected: 3840 },
     ])
   })
+
+  test("a grace note takes no room in its bar", () => {
+    const full = open(String.raw`\track "G" \staff {tabs} \ts 4 4 3.3.8{gr} 5.3.4 5.3.4 5.3.4 5.3.4 | 5.3.1 | 5.3.1`)
+    expect(full.barsOffLength()).toEqual([])
+    // With a quarter to spare, moving on from the last beat fills it rather than leaving the bar.
+    const room = open(String.raw`\track "G" \staff {tabs} \ts 4 4 3.3.8{gr} 5.3.4 5.3.4 5.3.4 | 5.3.1`)
+    play(room, right, right, right, right)
+    expect(room.cursor).toMatchObject({ bar: 0, beat: 4 })
+    expect(bars(room)[0]).toBe("8:3/3 4:5/3 4:5/3 4:5/3 4:r")
+  })
 })
 
 describe("any sequence of keys", () => {
@@ -336,7 +341,7 @@ describe("any sequence of keys", () => {
     ])
   }
 
-  test("leaves a text that reads, normalized, with the cursor inside the score, and undoes to the start", () => {
+  test("leaves a text that reads back to itself, with the cursor inside the score, and undoes to the start", () => {
     for (let run = 0; run < 40; run++) {
       const random = seeded(run + 1)
       const session = open(run % 2 === 0 ? EMPTY_TAB : RIFF)
@@ -351,7 +356,7 @@ describe("any sequence of keys", () => {
         expect(cursor.string).toBeLessThanOrEqual(staff.tuning.length)
       }
       const text = session.tex()
-      expect(normalize(text)).toBe(text)
+      expect(reread(text)).toBe(text)
       if (run % 2 === 1) expect(read(text).tracks[1]!.name).toBe("Bass")
       while (session.apply({ type: "undo" }));
       expect(session.tex()).toBe(before)

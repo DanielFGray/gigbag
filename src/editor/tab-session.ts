@@ -154,7 +154,7 @@ export class TabSession {
 
   /** The score as alphaTex. */
   tex(): string {
-    return normalize(new exporter.AlphaTexExporter().exportToString(this.score, settings))
+    return new exporter.AlphaTexExporter().exportToString(this.score, settings)
   }
 
   /**
@@ -338,21 +338,13 @@ export class TabSession {
   }
 }
 
-/** A quarter note in ticks. */
-export const QUARTER_TICKS = 960
-
-function beatTicks(beat: model.Beat): number {
-  if (beat.isEmpty) return 0
-  const base = (QUARTER_TICKS * 4) / (beat.duration as number)
-  const dotted = beat.dots === 1 ? 1.5 : beat.dots === 2 ? 1.75 : 1
-  const tuplet = beat.tupletNumerator > 0 ? beat.tupletDenominator / beat.tupletNumerator : 1
-  return Math.round(base * dotted * tuplet)
-}
+/** The room a beat takes in its bar, in ticks, as alphaTab works it out: none for a grace note. */
+const beatTicks = (beat: model.Beat): number => (beat.isEmpty ? 0 : Math.round(beat.displayDuration))
 
 const voiceTicks = (voice: model.Voice): number => voice.beats.reduce((sum, beat) => sum + beatTicks(beat), 0)
 
-const barTicks = (masterBar: model.MasterBar): number =>
-  (QUARTER_TICKS * 4 * masterBar.timeSignatureNumerator) / masterBar.timeSignatureDenominator
+/** The length the time signature gives the bar, a pickup bar included. */
+const barTicks = (masterBar: model.MasterBar): number => masterBar.calculateDuration(false)
 
 const settings = new Settings()
 
@@ -360,13 +352,6 @@ const orEmpty = (tex: string): string => (tex.trim() === "" ? EMPTY_TAB : tex)
 
 /** The score a text holds. */
 export const read = (tex: string): model.Score => importer.ScoreLoader.loadAlphaTex(tex, settings)
-
-/**
- * A text as the exporter writes it once read back. The exporter writes some things only when they change from the
- * beat before, such as the first beat's dynamics, so what it writes for an edited score can read back to a text
- * that differs a little. Writing it a second time gives the text that reads back to itself.
- */
-export const normalize = (tex: string): string => new exporter.AlphaTexExporter().exportToString(read(tex), settings)
 
 /** The track's tab staff, or null when the track has no stringed staff. */
 export function tabStaff(doc: model.Score, track: number): model.Staff | null {

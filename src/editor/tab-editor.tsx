@@ -1,5 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react"
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent,
+  type ReactNode,
+  type RefObject,
+} from "react"
 import { AlphaTabApi, LayoutMode, PlayerMode, Settings, type model, type rendering } from "@coderline/alphatab"
+import { TICKS_PER_QUARTER } from "../charts/score-bars.ts"
 import { alphaTabAssetUrls } from "../index.ts"
 import { inkFrom } from "../player/ink.ts"
 import { partProps, type Parts } from "../player/parts.ts"
@@ -7,7 +17,6 @@ import { actionForKey, KEY_HELP } from "./tab-keys.ts"
 import {
   canEditAsTab,
   NOTE_VALUES,
-  QUARTER_TICKS,
   tabStaff,
   TabSession,
   type NoteValue,
@@ -65,23 +74,67 @@ export type TabEditorProps = {
  * The cursor and column are absolutely placed inside the frame, which the app should leave positioned.
  */
 export function TabEditor(props: TabEditorProps) {
-  const editable = useMemo(() => canEditAsTab(props.tex, props.track), [props.tex, props.track])
+  const track = props.track ?? 0
+  const written = useRef<Written>({ track, texts: new Set() })
+  // A text the editor wrote can be edited, so it is not read a second time to find that out.
+  const editable = useMemo(
+    () => wrote(written.current, props.tex, track) || canEditAsTab(props.tex, track),
+    [props.tex, track],
+  )
   if (!editable) return <p {...partProps(props.parts, "status")}>This part cannot be edited as tab.</p>
-  return <TabEditorBody {...props} />
+  return <TabEditorBody {...props} written={written} />
 }
 
-function TabEditorBody({ tex, onChange, track = 0, configure, label = "Tab editor", parts }: TabEditorProps) {
+/**
+ * The texts the editor started from or wrote for a track, newest last. A `tex` that is one of them is the app
+ * handing a text back, so it starts nothing.
+ */
+interface Written {
+  track: number
+  readonly texts: Set<string>
+}
+
+/** How many texts are kept: an app may hand one back some keys late, and each is as long as the score. */
+const WRITTEN_KEPT = 32
+
+const wrote = (written: Written, tex: string, track: number): boolean =>
+  written.track === track && written.texts.has(tex)
+
+function remember(written: Written, text: string): void {
+  written.texts.delete(text)
+  written.texts.add(text)
+  if (written.texts.size > WRITTEN_KEPT) written.texts.delete(written.texts.values().next().value!)
+}
+
+/** Forgets the other texts: the editor has started again, from `tex`, and writes it as `text`. */
+function restart(written: Written, track: number, tex: string, text: string): void {
+  written.track = track
+  written.texts.clear()
+  remember(written, tex)
+  remember(written, text)
+}
+
+function TabEditorBody({
+  tex,
+  onChange,
+  track = 0,
+  configure,
+  label = "Tab editor",
+  parts,
+  written,
+}: TabEditorProps & { written: RefObject<Written> }) {
   const host = useRef<HTMLDivElement>(null)
   const frame = useRef<HTMLDivElement>(null)
   const api = useRef<AlphaTabApi | null>(null)
   const [session, setSession] = useState(() => new TabSession(tex, track))
   const current = useRef(session)
-  /** The texts that came from this editor or that it started from, so a `tex` echoed back starts nothing. */
-  const [first] = useState(() => session.tex())
-  const known = useRef(new Set([tex, first]))
+  const [first] = useState(() => {
+    const text = session.tex()
+    restart(written.current, track, tex, text)
+    return text
+  })
   /** The last text sent to `onChange`, or the one the editor started from. */
   const sent = useRef(first)
-  const editing = useRef(track)
   /** The session changes in place: this counts the actions taken, and `edits` those that changed the score. */
   const [, setActions] = useState(0)
   const [edits, setEdits] = useState(0)
@@ -102,22 +155,21 @@ function TabEditorBody({ tex, onChange, track = 0, configure, label = "Tab edito
     const text = session.tex()
     if (text === sent.current) return
     sent.current = text
-    known.current.add(text)
+    remember(written.current, text)
     latest.current.onChange?.(text)
   }
 
   // A text the editor did not write, or another track, starts it again.
   useEffect(() => {
-    if (known.current.has(tex) && editing.current === track) return
+    if (wrote(written.current, tex, track)) return
     const fresh = new TabSession(tex, track)
     const text = fresh.tex()
-    known.current = new Set([tex, text])
+    restart(written.current, track, tex, text)
     sent.current = text
-    editing.current = track
     current.current = fresh
     setSession(fresh)
     setHint(null)
-  }, [tex, track])
+  }, [tex, track, written])
 
   useEffect(() => {
     const element = host.current
@@ -304,21 +356,21 @@ export function lengthWords(ticks: number): string {
   for (const [length, name] of LENGTH_NAMES.slice(0, 6)) {
     if (ticks % length === 0) return `${ticks / length} ${name}s`
   }
-  return `${(ticks / QUARTER_TICKS).toFixed(2)} quarter notes`
+  return `${(ticks / TICKS_PER_QUARTER).toFixed(2)} quarter notes`
 }
 
 const LENGTH_NAMES: ReadonlyArray<readonly [number, string]> = [
-  [QUARTER_TICKS * 4, "whole note"],
-  [QUARTER_TICKS * 2, "half note"],
-  [QUARTER_TICKS, "quarter note"],
-  [QUARTER_TICKS / 2, "eighth note"],
-  [QUARTER_TICKS / 4, "sixteenth note"],
-  [QUARTER_TICKS / 8, "thirty-second note"],
-  [QUARTER_TICKS * 3, "dotted half note"],
-  [(QUARTER_TICKS * 3) / 2, "dotted quarter note"],
-  [(QUARTER_TICKS * 3) / 4, "dotted eighth note"],
-  [QUARTER_TICKS / 3, "eighth-note triplet"],
-  [QUARTER_TICKS / 6, "sixteenth-note triplet"],
+  [TICKS_PER_QUARTER * 4, "whole note"],
+  [TICKS_PER_QUARTER * 2, "half note"],
+  [TICKS_PER_QUARTER, "quarter note"],
+  [TICKS_PER_QUARTER / 2, "eighth note"],
+  [TICKS_PER_QUARTER / 4, "sixteenth note"],
+  [TICKS_PER_QUARTER / 8, "thirty-second note"],
+  [TICKS_PER_QUARTER * 3, "dotted half note"],
+  [(TICKS_PER_QUARTER * 3) / 2, "dotted quarter note"],
+  [(TICKS_PER_QUARTER * 3) / 4, "dotted eighth note"],
+  [TICKS_PER_QUARTER / 3, "eighth-note triplet"],
+  [TICKS_PER_QUARTER / 6, "sixteenth-note triplet"],
 ]
 
 interface Rect {
