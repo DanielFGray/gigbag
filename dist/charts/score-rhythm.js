@@ -133,6 +133,8 @@ const writtenTick = (onset) => {
     const beat = attacksOf(onset)[0];
     return onset.tick - beat.playbackStart + beat.displayStart;
 };
+/** The master bar index the onset's attack is written in, in the frame the labels read. */
+export const barIndexOf = (onset) => barOf(onset).index;
 /** A written beat that only continues a tie: no note of it starts here. */
 const isTiedBeat = (beat) => beat !== null && !beat.isRest && beat.notes.length > 0 && beat.notes.every((note) => note.isTieDestination);
 /**

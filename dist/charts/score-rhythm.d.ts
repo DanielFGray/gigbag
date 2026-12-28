@@ -27,3 +27,5 @@ export type RhythmLabel = {
  * judged on the array, and the first onset is the first note of the run.
  */
 export declare function rhythmLabels(onsets: ReadonlyArray<ScoreOnset>): ReadonlyArray<RhythmLabel>;
+/** The master bar index the onset's attack is written in, in the frame the labels read. */
+export declare const barIndexOf: (onset: ScoreOnset) => number;
