@@ -6,13 +6,14 @@
  */
 import type { Band } from "../click/timing.ts";
 import type { Alignment } from "./score-align.ts";
+import type { OnsetPitch } from "./score-pitch.ts";
 import { type RhythmLabel } from "./score-rhythm.ts";
 /** The report's shape version, bumped when a field changes meaning or is removed. */
 export declare const SCORE_TAKE_REPORT_VERSION = 1;
 /** A rhythm figure must occur at least this many times to be listed: one chance occurrence is not a figure to work on. */
 export declare const MIN_FIGURE_COUNT = 2;
-/** Per-onset pitch results, one per aligned onset (null where there is none); absent, the report reads "timing only". */
-export type PitchResults = ReadonlyArray<unknown>;
+/** `gradePitch`'s results, one per aligned onset (null where there is no grade); absent, the report reads "timing only". */
+export type PitchResults = ReadonlyArray<OnsetPitch | null>;
 /** What the report records for a whole piece, one bar or one rhythm figure. */
 export interface ScoreSummary {
     /** Played written onsets: notes the alignment paired with the score. */

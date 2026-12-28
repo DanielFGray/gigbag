@@ -3,6 +3,7 @@ import type { Band } from "../click/timing.ts"
 import { readPhrase } from "./phrase.ts"
 import { alignTake } from "./score-align.ts"
 import { scoreOnsets } from "./score-onsets.ts"
+import { gradePitch } from "./score-pitch.ts"
 import { scoreTakeReport, type ScoreTakeReportDetails } from "./score-report.ts"
 import { rhythmLabels } from "./score-rhythm.ts"
 
@@ -200,7 +201,11 @@ describe("scoreTakeReport", () => {
     expect(timing.envelope).toEqual(envelope)
     expect(JSON.parse(JSON.stringify(timing))).toEqual(timing)
 
-    const pitch = [{ verdict: "right", cents: 4 }, null, null, null]
+    // One low E heard, at the first onset; the other three notes are never transcribed.
+    const pitch = gradePitch(alignTake(played, score.onsets), [
+      { atMs: 0, durationMs: 400, pitch: 40, amplitude: 0.8, contourCents: [4, 4, 4] },
+    ])
+    expect(pitch.map((grade) => grade?.verdict)).toEqual(["right", "wrong", "wrong", "wrong"])
     const pitched = reportOf(score, played, band(10, 25), { envelope, pitch })
     expect(pitched.pitch).toEqual(pitch)
     expect(pitched.envelope).toEqual(envelope)

@@ -96,11 +96,17 @@
     }
   },
   "dependencies": {
+    "@spotify/basic-pitch": "1.0.1",
+    "@tensorflow/tfjs": "4.22.0",
+    "@tensorflow/tfjs-backend-wasm": "4.22.0",
     "chordsheetjs": "18.0.0",
     "diff-match-patch": "1.0.5",
     "perfect-freehand": "1.2.3"
   },
   "patchedDependencies": {
     "@coderline/alphatab@1.9.0": "patches/alphatab-1.9.0.patch"
+  },
+  "overrides": {
+    "@tensorflow/tfjs": "4.22.0"
   }
 }

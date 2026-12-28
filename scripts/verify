@@ -1,6 +1,7 @@
 #!/bin/bash
 # The full check of the kit. It exits non-zero when the kit is broken.
-# The browser runs (`bun run e2e`, `bun run e2e:player`) need a browser and stay separate.
+# The tests need /usr/bin/chromium, or CHROMIUM=<path>. The browser runs (`bun run e2e`,
+# `bun run e2e:player`) stay separate.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

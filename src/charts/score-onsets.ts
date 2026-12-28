@@ -10,6 +10,7 @@
 import { midi, type model } from "@coderline/alphatab"
 import { countInBeats } from "../click/click.ts"
 import type { Click, Clicks } from "../click/clicks.ts"
+import { MERGE_SECONDS } from "../click/listener.ts"
 import { beatGroups, clickOptionsOfTimeSignature } from "../click/timing.ts"
 import { type BarSpan, barTimeSignature, TICKS_PER_QUARTER, ticksPerBeatOf } from "./score-bars.ts"
 
@@ -87,6 +88,17 @@ export function scoreOnsets(score: model.Score, options: ScoreOnsetOptions): Rea
     }
   }
   return onsets
+}
+
+/** Onsets that the listener hears as one note, in time order: each within MERGE_SECONDS of the group's first. */
+export function attackGroups(written: ReadonlyArray<ScoreOnset>): ReadonlyArray<ReadonlyArray<ScoreOnset>> {
+  const groups: Array<Array<ScoreOnset>> = []
+  for (const onset of [...written].sort((a, b) => a.atMs - b.atMs)) {
+    const last = groups.at(-1)
+    if (last === undefined || onset.atMs - last[0]!.atMs >= MERGE_SECONDS * 1000) groups.push([onset])
+    else last.push(onset)
+  }
+  return groups
 }
 
 /**
