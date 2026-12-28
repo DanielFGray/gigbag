@@ -82,10 +82,10 @@ describe("scoreOnsets", () => {
 
   describe("legato marks an onset that may start without an attack", () => {
     /** One mark per onset: `L` legato, `.` plainly attacked. */
-    const marks = (tex: string) => {
+    const marks = (tex: string, track = 0) => {
       const score = scoreOf(`\\tempo 120 . ${tex}`)
       const bars = { first: 0, last: score.masterBars.length - 1 }
-      return scoreOnsets(score, options({ bars }))
+      return scoreOnsets(score, options({ bars, track }))
         .map((onset) => (onset.legato ? "L" : "."))
         .join("")
     }
@@ -105,6 +105,12 @@ describe("scoreOnsets", () => {
 
     test("one plain attack in a chord makes the onset plain", () => {
       expect(marks("(3.3{h} 1.2).4 (5.3 1.2).4 (3.3{h} 1.2{h}).4 (5.3 3.2).4")).toBe("...L")
+    })
+
+    test("another track's notes at the same moment do not count", () => {
+      const tex = '\\track "Lead" 3.3{h}.4 5.3.4 \\track "Rhythm" 0.6.4 2.6.4'
+      expect(marks(tex, 0)).toBe(".L")
+      expect(marks(tex, 1)).toBe("..")
     })
 
     test("notes that only ring on do not count: ties and other voices", () => {
