@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
+import { PITCH_MODEL_PATH, PITCH_WASM_PATH, PITCH_WORKER_PATH } from "./charts/take-pitch.ts"
 import { alphaTabAssets, alphaTabDistDir, collectAssets, rewriteWorkerUrls } from "./vite.ts"
 
 const dist = alphaTabDistDir(import.meta.dir + "/..")
@@ -46,6 +47,9 @@ test("a client build emits the worker in the hashed folder and starts it from th
     const chunks = readdirSync(path.join(out, "assets")).filter((name) => name.endsWith(".js"))
     const code = chunks.map((name) => readFileSync(path.join(out, "assets", name), "utf8")).join("\n")
     expect(code).toContain(`/alphatab/${hashed}/alphaTab.worker.mjs`)
+    expect(existsSync(path.join(out, PITCH_WORKER_PATH.slice(1)))).toBe(true)
+    expect(existsSync(path.join(out, PITCH_MODEL_PATH.slice(1)))).toBe(true)
+    expect(existsSync(path.join(out, PITCH_WASM_PATH.slice(1), "tfjs-backend-wasm.wasm"))).toBe(true)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
