@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 import { render } from "../../test/render.tsx"
 import { MicMeter, OffsetChart, TakeSummary } from "./readouts.tsx"
+import type { Band } from "./timing.ts"
 
 let mounted: ReturnType<typeof render> | undefined
 afterEach(() => {
@@ -8,7 +9,7 @@ afterEach(() => {
   mounted = undefined
 })
 
-const hits = [-12, 0, 25].map((offsetMs, beat) => ({ offsetMs, beat, step: 0 }))
+const hits = [-12, 0, 25].map((offsetMs, beat) => ({ offsetMs, beat, step: 0, gapMs: 500 }))
 
 test("the chart draws each note in order, late above early, and marks the last", () => {
   mounted = render(<OffsetChart hits={hits} parts={{ mark: { className: "dot" } }} />)
@@ -24,10 +25,28 @@ test("the chart draws each note in order, late above early, and marks the last",
   )
 })
 
+test("the band rect narrows as the notes' gaps grow, and follows the band given", () => {
+  const bandHeight = (gapMs: number, band?: Band) => {
+    mounted?.unmount()
+    mounted = render(
+      <OffsetChart
+        hits={[-35, 0, 35].map((offsetMs) => ({ offsetMs, gapMs }))}
+        height={120}
+        {...(band === undefined ? {} : { band })}
+      />,
+    )
+    return Number(mounted.host.querySelector("rect")!.getAttribute("height"))
+  }
+  // A 75 ms gap grades tightly (±15 ms), a 500 ms one strictly (±8 ms).
+  const wide = bandHeight(75)
+  expect(bandHeight(500)).toBeLessThan(wide)
+  expect(bandHeight(500, () => ({ tightMs: 20, okMs: 50 }))).toBeGreaterThan(wide)
+})
+
 test("the summary names each number", () => {
   mounted = render(<TakeSummary hits={hits} />)
   const labels = [...mounted.host.querySelectorAll("dt")].map((dt) => dt.textContent)
-  expect(labels).toEqual(["Notes", "Average", "Spread", "Within ±10 ms"])
+  expect(labels).toEqual(["Notes", "Average", "Spread", "Within ±8 ms"])
   expect(mounted.host.querySelector("dd")?.textContent).toBe("3")
 })
 

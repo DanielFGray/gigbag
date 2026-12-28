@@ -38,17 +38,25 @@ describe("a take's words", () => {
       ["Notes", "0"],
       ["Average", "—"],
       ["Spread", "—"],
-      ["Within ±10 ms", "—"],
+      ["In the tight window", "—"],
     ])
-    const hits = [-20, -4, -6].map((offsetMs, beat) => ({ offsetMs, beat, step: 0 }))
+    const hits = [-20, -4, -6].map((offsetMs, beat) => ({ offsetMs, beat, step: 0, gapMs: 250 }))
     expect(hitTiles(hits)).toEqual([
       ["Notes", "3"],
       ["Average", "−10.0 ms rushing"],
       ["Spread", "±7.1 ms"],
-      ["Within ±10 ms", "67%"],
+      ["Within ±11 ms", "67%"],
     ])
     expect(signedMs(4.25)).toBe("+4.3 ms")
     expect(signedMs(0)).toBe("±0.0 ms")
+  })
+
+  test("name the window the notes share, and say so when their gaps differ", () => {
+    const pair = (offsetMs: number, gapMs: number) => ({ offsetMs, gapMs })
+    expect(hitTiles([pair(-3, 500), pair(2, 500)]).at(-1)).toEqual(["Within ±8 ms", "100%"])
+    expect(hitTiles([pair(-3, 500), pair(12, 500)]).at(-1)).toEqual(["Within ±8 ms", "50%"])
+    // 12 ms is inside the 75 ms gap's window and outside the 500 ms one's.
+    expect(hitTiles([pair(12, 500), pair(12, 75)]).at(-1)).toEqual(["In the tight window", "50%"])
   })
 })
 
@@ -58,6 +66,9 @@ test("the mic meter runs from -60 dBFS to full scale", () => {
 })
 
 test("the offset chart reaches twice the tight band, or past the widest note in 10 ms steps", () => {
-  expect(chartRangeMs([])).toBe(20)
-  expect(chartRangeMs([{ offsetMs: -34 }])).toBe(40)
+  expect(chartRangeMs([])).toBe(16)
+  expect(chartRangeMs([{ offsetMs: -34, gapMs: 500 }])).toBe(40)
+  // The tightest window sets the floor: 2 × 15 at a 75 ms gap.
+  expect(chartRangeMs([{ offsetMs: -5, gapMs: 75 }])).toBe(30)
+  expect(chartRangeMs([{ offsetMs: -5, gapMs: 75 }], () => ({ tightMs: 30, okMs: 75 }))).toBe(60)
 })

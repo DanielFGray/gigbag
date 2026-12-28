@@ -1,6 +1,6 @@
 import { countInBeats } from "./click.ts"
 import type { Take } from "./take.ts"
-import { type Hit, type Subdivision, summarize, TIGHT_MS } from "./timing.ts"
+import { type Band, type Hit, type Subdivision, summarize, tolerance } from "./timing.ts"
 
 /**
  * The words and numbers a take shows the player, shared by the click parts and
@@ -25,14 +25,22 @@ export const takeStatus = (take: Take, running: boolean, beatsPerBar: number): s
 }
 
 /** The summary of a take's notes: a label and a value each. */
-export const hitTiles = (hits: ReadonlyArray<Pick<Hit, "offsetMs">>): ReadonlyArray<readonly [string, string]> => {
-  const summary = summarize(hits)
+export const hitTiles = (
+  hits: ReadonlyArray<Pick<Hit, "offsetMs" | "gapMs">>,
+  band: Band = tolerance,
+): ReadonlyArray<readonly [string, string]> => {
+  const summary = summarize(hits, band)
   const none = summary.count === 0
+  const windows = hits.map((hit) => band(hit.gapMs).tightMs)
+  const uniform = windows.length > 0 && new Set(windows).size === 1
+  // A grid take's gaps are all the step, so the window is one number; notes of
+  // different gaps each have their own, and the label says so.
+  const label = uniform ? `Within ±${Math.round(windows[0]!)} ms` : "In the tight window"
   return [
     ["Notes", String(summary.count)],
     ["Average", none ? "—" : `${signedMs(summary.meanMs)} ${tendency(summary.meanMs)}`],
     ["Spread", summary.count < 2 ? "—" : `±${summary.spreadMs.toFixed(1)} ms`],
-    [`Within ±${TIGHT_MS} ms`, none ? "—" : `${Math.round(summary.tight * 100)}%`],
+    [label, none ? "—" : `${Math.round(summary.tight * 100)}%`],
   ]
 }
 
@@ -57,11 +65,19 @@ export const meterFill = (peak: number): number =>
   peak <= 0 ? 0 : Math.min(1, Math.max(0, 1 + (20 * Math.log10(peak)) / -METER_FLOOR_DB))
 
 /**
+ * The tightest tight window among the notes, in ms: the band the offset chart
+ * draws, where every note is tight. With no notes, the band's own at an
+ * unlimited gap.
+ */
+export const tightBandMs = (hits: ReadonlyArray<Pick<Hit, "gapMs">>, band: Band = tolerance): number =>
+  hits.length === 0 ? band(Number.POSITIVE_INFINITY).tightMs : Math.min(...hits.map((hit) => band(hit.gapMs).tightMs))
+
+/**
  * How far either side of 0 the offset chart reaches, in ms: twice the tight
  * band at least, and otherwise the widest offset rounded up to 10 ms.
  */
-export const chartRangeMs = (hits: ReadonlyArray<Pick<Hit, "offsetMs">>): number =>
-  Math.max(2 * TIGHT_MS, Math.ceil(Math.max(0, ...hits.map((hit) => Math.abs(hit.offsetMs))) / 10) * 10)
+export const chartRangeMs = (hits: ReadonlyArray<Pick<Hit, "offsetMs" | "gapMs">>, band: Band = tolerance): number =>
+  Math.max(2 * tightBandMs(hits, band), Math.ceil(Math.max(0, ...hits.map((hit) => Math.abs(hit.offsetMs))) / 10) * 10)
 
 const tendency = (meanMs: number): string => (Math.abs(meanMs) < 2 ? "centred" : meanMs < 0 ? "rushing" : "dragging")
 
