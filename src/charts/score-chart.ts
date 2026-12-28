@@ -16,7 +16,7 @@ import { keyOfChords } from "./lyrics.ts"
 import { noteInKey } from "./numeral.ts"
 import { TICKS_PER_QUARTER } from "./score-bars.ts"
 import { beatTicks, inferChords } from "./score-chords.ts"
-import { spell } from "./spelling.ts"
+import { spell, unchanged } from "./spelling.ts"
 
 export type ScoreChart = {
   /** Chords over lyrics, in the form `importPasted` reads. */
@@ -181,16 +181,6 @@ function layout(
   sectionsBefore(Infinity)
   chordLinesBefore(Infinity)
   return out.join("\n")
-}
-
-/**
- * True when `name` sounds no different from the chord before it: the same name,
- * or a power chord on its root, which only leaves out the third.
- */
-export function unchanged(sounding: string, name: string): boolean {
-  if (name === sounding) return true
-  const next = spell(name)
-  return /^[A-G][#b]?5$/.test(name) && spell(sounding)?.root === next?.root
 }
 
 /** The master bars in playing order: one level of repeats, with alternate endings. */
