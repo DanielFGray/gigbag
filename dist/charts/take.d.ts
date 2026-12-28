@@ -31,6 +31,8 @@ export type TakeReading = {
      * `onsetPitches` (charts/onset-pitches) gives each of them its pitches.
      */
     readonly onsetsMs: ReadonlyArray<number>;
+    /** What `tex` is written from, for `takeTex` to write it again with chord names; null with no staff. */
+    readonly staff: TakeStaff | null;
     /** The delay the take's notes show, in ms. */
     readonly delayMs: number;
     /** Bars (0 is the phrase's first) whose notes sit between grid points: `drift` is their mean distance from their points, in slots, late positive. */
@@ -49,6 +51,19 @@ export type TakeReading = {
         readonly beat: number;
     }>;
 };
+/** The notes of a take's staff: where each starts, in ticks, and the bars and tuplets they are written in. */
+export type TakeStaff = {
+    readonly starts: ReadonlyArray<number>;
+    readonly bars: ReadonlyArray<Bar>;
+    readonly tuplets: ReadonlyArray<Written>;
+};
+/**
+ * The staff of a reading with a chord name above each note that has one:
+ * `chords` holds a name, or null, for each of `onsetsMs` (`nameChord` in
+ * charts/chord-name gives them). A name is written where it differs from the
+ * note before. Null when the reading has no staff.
+ */
+export declare function takeTex({ staff }: TakeReading, chords: ReadonlyArray<string | null>): string | null;
 /**
  * The rhythm of a take whose notes started `notesMs` after the first beat
  * after the count-in was scheduled to sound (the click engine's Note events).
@@ -56,3 +71,26 @@ export type TakeReading = {
  * least-cost reading. Sounds during the count-in are not notes.
  */
 export declare function readTake(notesMs: ReadonlyArray<number>, { bpm, meters, expectedDelayMs, shift }: TakeOptions): TakeReading;
+/** A bar: where it starts, in ticks from the first beat, and the lengths of its beat groups. */
+export type Bar = {
+    readonly start: number;
+    readonly length: number;
+    readonly meter: TimeSignature;
+    readonly groups: ReadonlyArray<number>;
+};
+type Span = {
+    readonly start: number;
+    readonly length: number;
+};
+type NoteValue = {
+    readonly ticks: number;
+    readonly duration: 1 | 2 | 4 | 8 | 16;
+    readonly dotted: boolean;
+};
+/** A tuplet written in the score: each of its units is `value` with alphaTex's `tu count`. */
+export type Written = Span & {
+    readonly count: 3 | 5 | 6;
+    readonly unit: number;
+    readonly value: NoteValue;
+};
+export {};

@@ -73,6 +73,8 @@ export type TakeReading = {
    * `onsetPitches` (charts/onset-pitches) gives each of them its pitches.
    */
   readonly onsetsMs: ReadonlyArray<number>
+  /** What `tex` is written from, for `takeTex` to write it again with chord names; null with no staff. */
+  readonly staff: TakeStaff | null
   /** The delay the take's notes show, in ms. */
   readonly delayMs: number
   /** Bars (0 is the phrase's first) whose notes sit between grid points: `drift` is their mean distance from their points, in slots, late positive. */
@@ -84,6 +86,23 @@ export type TakeReading = {
    * fill is one beat.
    */
   readonly unsureBeats: ReadonlyArray<{ readonly bar: number; readonly beat: number }>
+}
+
+/** The notes of a take's staff: where each starts, in ticks, and the bars and tuplets they are written in. */
+export type TakeStaff = {
+  readonly starts: ReadonlyArray<number>
+  readonly bars: ReadonlyArray<Bar>
+  readonly tuplets: ReadonlyArray<Written>
+}
+
+/**
+ * The staff of a reading with a chord name above each note that has one:
+ * `chords` holds a name, or null, for each of `onsetsMs` (`nameChord` in
+ * charts/chord-name gives them). A name is written where it differs from the
+ * note before. Null when the reading has no staff.
+ */
+export function takeTex({ staff }: TakeReading, chords: ReadonlyArray<string | null>): string | null {
+  return staff && slashStaff(staff, chords)
 }
 
 /**
@@ -103,7 +122,7 @@ export function readTake(
   const expected = expectedDelayMs / msPerTick
   const bars = barsOver(meters, (moved[0] ?? 0) - expected - SLOT, (moved.at(-1) ?? 0) - expected + SLOT)
   if (played.length === 0)
-    return { tex: null, onsetsMs: [], delayMs: expectedDelayMs, driftingBars: [], unsureBeats: [] }
+    return { tex: null, staff: null, onsetsMs: [], delayMs: expectedDelayMs, driftingBars: [], unsureBeats: [] }
 
   const beats = beatsOf(bars)
   const readAt = (delay: number) =>
@@ -133,8 +152,10 @@ export function readTake(
   for (const { tick, ms } of notes) firstAt.set(tick, Math.min(ms, firstAt.get(tick) ?? ms))
   const starts = [...firstAt.keys()].sort((a, b) => a - b)
   const firstBar = barIndexOf(bars, starts[0]!)
+  const staff = { starts, bars, tuplets: writtenTuplets(reading.chosen) }
   return {
-    tex: slashStaff(starts, bars, writtenTuplets(reading.chosen)),
+    tex: slashStaff(staff, []),
+    staff,
     onsetsMs: starts.map((tick) => firstAt.get(tick)!),
     delayMs: delay * msPerTick,
     driftingBars: driftingBars(notes, bars, firstBar),
@@ -146,7 +167,7 @@ export function readTake(
 }
 
 /** A bar: where it starts, in ticks from the first beat, and the lengths of its beat groups. */
-type Bar = {
+export type Bar = {
   readonly start: number
   readonly length: number
   readonly meter: TimeSignature
@@ -236,7 +257,7 @@ const GRIDS: ReadonlyArray<"16ths" | Tuplet> = [
 ]
 
 /** A tuplet written in the score: each of its units is `value` with alphaTex's `tu count`. */
-type Written = Span & { readonly count: 3 | 5 | 6; readonly unit: number; readonly value: NoteValue }
+export type Written = Span & { readonly count: 3 | 5 | 6; readonly unit: number; readonly value: NoteValue }
 
 /**
  * The tuplet written over the beat or its bar, or undefined where the grid does
@@ -416,20 +437,27 @@ function writtenTuplets(chosen: Reading["chosen"]): ReadonlyArray<Written> {
  * note are left out. Each note lasts until the next one, or to the end of its
  * bar for the last.
  */
-function slashStaff(starts: ReadonlyArray<number>, bars: ReadonlyArray<Bar>, tuplets: ReadonlyArray<Written>): string {
+function slashStaff({ starts, bars, tuplets }: TakeStaff, chords: ReadonlyArray<string | null>): string {
   const written = bars.slice(barIndexOf(bars, starts[0]!), barIndexOf(bars, starts.at(-1)!) + 1)
   const beats: Array<Array<string>> = written.map(() => [])
   // A note longer than one value continues as tied notes; a rest needs no tie.
-  const write = (from: number, to: number, note: boolean) =>
+  const write = (from: number, to: number, note: boolean, chord: string | null) =>
     pieces(from, to, written, tuplets).forEach((piece, i) => {
-      // alphaTex puts a tie on the note, and a dot or a tuplet on the beat: `C4{t}.4{d}`.
+      // alphaTex puts a tie on the note, and a dot, a tuplet or a chord name on the beat: `C4{t}.4{d}`.
       const head = note ? (i > 0 ? "C4{t}" : "C4") : "r"
-      const effect = piece.tuplet !== undefined ? `{tu ${piece.tuplet}}` : piece.value.dotted ? "{d}" : ""
-      beats[piece.bar]!.push(`${head}.${piece.value.duration}${effect}`)
+      const effects = [
+        ...(piece.tuplet !== undefined ? [`tu ${piece.tuplet}`] : piece.value.dotted ? ["d"] : []),
+        ...(i === 0 && chord !== null ? [`ch "${chord}"`] : []),
+      ]
+      const braces = effects.length > 0 ? `{${effects.join(" ")}}` : ""
+      beats[piece.bar]!.push(`${head}.${piece.value.duration}${braces}`)
     })
-  if (starts[0]! > written[0]!.start) write(written[0]!.start, starts[0]!, false)
+  if (starts[0]! > written[0]!.start) write(written[0]!.start, starts[0]!, false, null)
   const end = written.at(-1)!.start + written.at(-1)!.length
-  starts.forEach((start, i) => write(start, starts[i + 1] ?? end, true))
+  starts.forEach((start, i) => {
+    const chord = chords[i] ?? null
+    write(start, starts[i + 1] ?? end, true, chord === chords[i - 1] ? null : chord)
+  })
   const signature = ({ meter }: Bar) => `\\ts ${meter.numerator} ${meter.denominator}`
   const tex = written.map((bar, i) => {
     const changed = i === 0 || signature(bar) !== signature(written[i - 1]!)

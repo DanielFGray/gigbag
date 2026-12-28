@@ -47,6 +47,14 @@ Limits, measured on SoundFont renders (the thresholds await the real-take set):
 
 Drum takes need a model that tells the drums apart; there is none here.
 
+## Chord names
+
+`nameChord` (charts/chord-name) names a set of three or more notes, and `takeTex` (charts/take) writes the names above the staff's notes, in alphaTex's `ch` beat property. A name is written where it differs from the note before, as in worked-out chords.
+
+The namer is the reverse of `spell`: it spells every root with every quality (triads, 5, 6, 7, 9, 11, 13, sus, add) and takes the simplest spelling that holds exactly the notes heard. Simplest means, in cost: a plainer suffix, fewer tones the name has and the notes lack (a missing 5th costs most), and the root in the bass. So C E G A is C6 over a C and Am7 over an A. A lowest note outside the chord above it is a slash bass (C/D).
+
+Altered chords (7b9, 7#5) are not in the list: their notes get no name, or the name of a chord over a bass outside it. The song's key is not used, so roots and sharps or flats are spelled as charts usually write them.
+
 ## Limits
 
 - At fast tempos a tuplet and its 16th neighbours are closer than a player's timing. From about 180 BPM a lone triplet among 16ths reads as 16ths, usually with a flag. A longer run is read as triplets.
