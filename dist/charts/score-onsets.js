@@ -9,8 +9,8 @@
  */
 import { midi } from "@coderline/alphatab";
 import { countInBeats } from "../click/click.js";
-import { clickOptionsOfTimeSignature } from "../click/timing.js";
-import { TICKS_PER_QUARTER } from "./score-bars.js";
+import { beatGroups, clickOptionsOfTimeSignature } from "../click/timing.js";
+import { barTimeSignature, TICKS_PER_QUARTER, ticksPerBeatOf } from "./score-bars.js";
 /** The onsets of `track` over `bars`, in play order. Empty when the run never plays. */
 export function scoreOnsets(score, options) {
     const run = playRun(score, options);
@@ -18,6 +18,7 @@ export function scoreOnsets(score, options) {
         return [];
     const { played, slices, from, to, time } = run;
     const { track } = options;
+    const slurred = beatsUnderSlurs(score.tracks[track]);
     const onsets = [];
     // A grace note before a bar's first beat sounds in the previous bar's slice:
     // look one slice either side, and keep the onsets whose beats belong to the run.
@@ -35,11 +36,16 @@ export function scoreOnsets(score, options) {
             if (notes.length === 0)
                 continue;
             const first = Math.min(...notes.map((note) => note.start));
+            const starting = startingNotes(beatSlice).filter((note) => trackOf(note.beat) === track);
             onsets.push({
                 atMs: time(first),
                 pitches: [...new Set(notes.map((note) => note.key))].sort((a, b) => a - b),
                 durationMs: Math.max(...notes.map((note) => time(note.start + note.length) - time(note.start))),
                 beats,
+                // None starts here when alphaTab re-strikes a held note (a trill, a tremolo): those are attacks.
+                legato: starting.length > 0 && starting.every((note) => isLegato(note, slurred)),
+                tick: start,
+                barTick: beatSlice.start,
             });
         }
     }
@@ -48,12 +54,13 @@ export function scoreOnsets(score, options) {
 /**
  * The click for a run of `bars` at `speed`, as the score counts it: each bar's
  * meter gives its clicks (`clickOptionsOfTimeSignature`: a compound meter
- * clicks dotted beats), the first of each bar accented, and the tempo map
- * gives their times, through repeats and tempo changes as alphaTab plays
- * them. The count-in is `countInBeats` of the first bar's clicks at the run's
- * opening tempo, and the run starts one count-in beat after its last click,
- * where `scoreOnsets` counts from. The clicks end with the run. Undefined
- * when the run never plays.
+ * clicks dotted beats), the first of each bar and of each beat group
+ * (`beatGroups`, from the score's beaming when it writes one) accented, and
+ * the tempo map gives their times, through repeats and tempo changes as
+ * alphaTab plays them. The count-in is `countInBeats` of the first bar's
+ * clicks, accented as that bar, at the run's opening tempo, and the run starts
+ * one count-in beat after its last click, where `scoreOnsets` counts from. The
+ * clicks end with the run. Undefined when the run never plays.
  *
  * A pick-up bar's clicks are counted back from its end, so they fall on the
  * beats of the full bar it stands for, and none is accented. A run that opens
@@ -76,30 +83,34 @@ export function scoreClicks(score, options) {
     const beats = fullCountIn - pickUpBeats;
     const startSeconds = fullCountIn * secondsPerBeat - time(first.start + pickUpTicks) / 1000;
     const clicks = slices.slice(from, to + 1).flatMap((slice) => {
-        const { beatsPerBar, ticksPerClick } = clickOfBar(slice);
+        const { beatsPerBar, ticksPerClick, accents } = clickOfBar(slice);
         const pickUp = slice.masterBar.isAnacrusis;
         const length = slice.end - slice.start;
         const first = pickUp ? length % ticksPerClick : 0;
         const count = Math.min(beatsPerBar, Math.ceil((length - first) / ticksPerClick));
         return Array.from({ length: count }, (_, n) => ({
             seconds: startSeconds + time(slice.start + first + n * ticksPerClick) / 1000,
-            accent: n === 0 && !pickUp,
+            accent: !pickUp && accents.includes(n),
         }));
     });
     return {
-        countIn: { beats, beatsPerBar: opening.beatsPerBar, secondsPerBeat },
+        countIn: { beats, beatsPerBar: opening.beatsPerBar, accents: opening.accents, secondsPerBeat },
         startSeconds,
         clicks,
     };
 }
-/** A bar's clicks: how many, and how far apart in ticks. */
+/** A bar's clicks: how many, how far apart in ticks, and which are accented. */
 function clickOfBar({ masterBar: bar }) {
-    const { beatsPerBar, subdivision } = clickOptionsOfTimeSignature({
-        numerator: bar.timeSignatureNumerator,
-        denominator: bar.timeSignatureDenominator,
-    });
-    return { beatsPerBar, ticksPerClick: ((TICKS_PER_QUARTER * 4) / bar.timeSignatureDenominator) * subdivision };
+    const meter = barTimeSignature(bar);
+    const { beatsPerBar } = clickOptionsOfTimeSignature(meter);
+    const ticksPerClick = ticksPerBeatOf(meter);
+    const groups = beatGroups(meter).map((sixteenths) => (sixteenths * TICKS_PER_QUARTER) / 4);
+    // Groups of one click each would accent every click.
+    const starts = groups.every((ticks) => ticks <= ticksPerClick) ? [0] : startsOf(groups);
+    const accents = Array.from({ length: beatsPerBar }, (_, n) => n).filter((n) => starts.includes(n * ticksPerClick));
+    return { beatsPerBar, ticksPerClick, accents };
 }
+const startsOf = (lengths) => lengths.map((_, i) => lengths.slice(0, i).reduce((sum, length) => sum + length, 0));
 /**
  * alphaTab's playback of `track`, the slices of the run of `bars` in it, and
  * the time of a tick in ms after the run's first beat at `speed`.
@@ -151,6 +162,41 @@ function beatSlicesOf(slice) {
     for (let beat = slice.firstBeat; beat !== null; beat = beat === slice.lastBeat ? null : beat.nextBeat)
         out.push(beat);
     return out;
+}
+/**
+ * The written notes that start in a beat slice. Its beats include those still
+ * ringing from before, and a tied note only rings on.
+ */
+const startingNotes = (slice) => slice.highlightedBeats
+    .filter((item) => item.playbackStart >= slice.start && item.playbackStart < slice.end)
+    .flatMap((item) => item.beat.notes)
+    .filter((note) => !note.isTieDestination);
+const isLegato = (note, slurred) => note.isHammerPullDestination ||
+    note.slideOrigin !== null ||
+    note.isLeftHandTapped ||
+    note.beat.tap ||
+    note.beat.isLegatoDestination ||
+    slurred.has(note.beat);
+/** The beats a slur passes over or ends on. alphaTab marks only the one note it ends on. */
+function beatsUnderSlurs(track) {
+    const under = new Set();
+    const notes = (track?.staves ?? [])
+        .flatMap((staff) => staff.bars)
+        .flatMap((bar) => bar.voices)
+        .flatMap((voice) => voice.beats)
+        .flatMap((beat) => beat.notes);
+    // From each end: it keeps its own origin, while an origin keeps only one of its ends.
+    for (const { beat: end, slurOrigin } of notes) {
+        if (slurOrigin === null)
+            continue;
+        under.add(end);
+        let next = slurOrigin.beat.nextBeat;
+        while (next !== null && next.absolutePlaybackStart < end.absolutePlaybackStart) {
+            under.add(next);
+            next = next.nextBeat;
+        }
+    }
+    return under;
 }
 const trackOf = (beat) => beat.voice.bar.staff.track.index;
 /** Milliseconds since tick 0 at each tick, through the tempo changes (sorted by tick, the first at 0). */

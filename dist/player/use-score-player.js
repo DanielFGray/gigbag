@@ -71,6 +71,9 @@ export function useScorePlayer(options) {
             get onSelectionChange() {
                 return latest.current.onSelectionChange;
             },
+            get selectByTap() {
+                return latest.current.selectByTap;
+            },
         };
         const created = createScorePlayer(api, live);
         setPlayer(created);
@@ -87,7 +90,9 @@ export function useScorePlayer(options) {
         if (!element.hasAttribute("tabindex"))
             element.tabIndex = 0;
         const stopKeys = listenForKeys(keyRoot.current ?? element.parentElement ?? element, (event) => created.handleKey(event));
+        element.addEventListener("click", created.tap);
         return () => {
+            element.removeEventListener("click", created.tap);
             stopKeys();
             stopTheme();
             created.dispose();
@@ -195,5 +200,6 @@ const INERT_ACTIONS = {
     setNotation: noop,
     clearSelection: noop,
     selectBars: noop,
+    tap: noop,
     handleKey: () => false,
 };
