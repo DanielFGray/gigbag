@@ -61,6 +61,20 @@ describe("EnvelopeBuilder", () => {
     expect(db[50]! - db[150]!).toBeLessThan(21)
   })
 
+  it("keeps a sound at time 0 that arrived before the latency was known", () => {
+    // Headphones and a short reported delay: time 0 has passed when the count-in's miss is known.
+    const rate = 8000
+    const startFrame = rate
+    const latencyMs = 10
+    const base = startFrame + (latencyMs / 1000) * rate
+    const builder = new EnvelopeBuilder(rate, startFrame)
+    const signal = pcm(rate * 0.1, rate)
+    put(signal, base - startFrame, tone(rate * 0.01, rate, 0.25))
+    expect(builder.push(signal, startFrame)).toBe("")
+    const db = envelopeDb({ rateHz: ENVELOPE_HZ, levels: builder.setLatency(latencyMs) })
+    expect(db[0]).toBeCloseTo(20 * Math.log10(0.25 / Math.SQRT2), 0)
+  })
+
   it("keeps later sounds aligned after a dropped block, with silence in the gap", () => {
     const rate = 8000
     const startFrame = rate

@@ -25,6 +25,42 @@ const finiteClicks = (beats: number, secondsPerBeat = 0.01): Clicks => ({
   clicks: [{ seconds: beats * secondsPerBeat, accent: true }],
 })
 
+/** Runs a take whose mic hears `signalFor` its plan, until the envelope holds `levels` levels. */
+const takeUntilEnvelope = async (
+  mic: ReturnType<typeof installFakeMic>,
+  levels: number,
+  signalFor: (plan: SessionPlan) => Float32Array,
+) => {
+  const events: Array<ClickEvent> = []
+  const started = Deferred.makeUnsafe<SessionPlan>()
+  const enough = Deferred.makeUnsafe<void>()
+  let heard = 0
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const fiber = yield* clickTrack({ clicks: steadyClicks(240, 2), listen: true }).pipe(
+        Stream.runForEach((event) => {
+          events.push(event)
+          if (event._tag === "Started") return Deferred.succeed(started, event.plan)
+          if (event._tag === "Envelope") {
+            heard += event.levels.length
+            if (heard >= levels) return Deferred.succeed(enough, undefined)
+          }
+          return Effect.void
+        }),
+        Effect.forkScoped,
+      )
+      const plan = yield* Deferred.await(started)
+      yield* Deferred.await(mic.open)
+      const signal = signalFor(plan)
+      for (let start = 0; start < signal.length; start += 1024)
+        mic.play(start, signal.subarray(start, Math.min(signal.length, start + 1024)))
+      yield* Deferred.await(enough)
+      yield* Fiber.interrupt(fiber)
+    }).pipe(Effect.scoped),
+  )
+  return events.reduce(takeStep, NEW_TAKE)
+}
+
 describe("clickTrack", () => {
   it("terminates on a finite Clicks schedule after emitting all beats", async () => {
     const context = makeFakeAudioContext()
@@ -146,75 +182,17 @@ describe("clickTrack", () => {
   })
 
   it("keeps a take's loudness envelope at 100 values a second on the click's clock, latency removed", async () => {
-    const context = makeFakeAudioContext()
-    let receive: ((event: { data: unknown }) => void) | null = null
-    const ready = Deferred.makeUnsafe<void>()
-    const port: { onmessage: ((event: { data: unknown }) => void) | null } = { onmessage: null }
-    Object.defineProperty(port, "onmessage", {
-      get: () => receive,
-      set: (handler: ((event: { data: unknown }) => void) | null) => {
-        receive = handler
-        if (handler !== null) Deferred.doneUnsafe(ready, Effect.void)
-      },
-    })
-    Object.assign(context, {
-      audioWorklet: { addModule: () => Promise.resolve() },
-      createMediaStreamSource: () => ({ connect: () => {} }),
-    })
-    globalThis.AudioContext = class {
-      constructor() {
-        return context
-      }
-    } as unknown as typeof AudioContext
-    globalThis.AudioWorkletNode = class {
-      port = port
-      connect() {}
-      disconnect() {}
-    } as unknown as typeof AudioWorkletNode
-    const track = { label: "fake mic", getSettings: () => ({}), stop: () => {} }
-    Object.defineProperty(navigator, "mediaDevices", {
-      configurable: true,
-      value: { getUserMedia: () => Promise.resolve({ getTracks: () => [track], getAudioTracks: () => [track] }) },
+    const take = await takeUntilEnvelope(installFakeMic(), 150, (plan) => {
+      const latency = Math.round(0.05 * SAMPLE_RATE)
+      const base = plan.startFrame + latency
+      const signal = noise(Math.round(base + 2.2 * SAMPLE_RATE), 0.0005, 17)
+      for (let beat = 0; beat < plan.countInBeats; beat++)
+        mixClick(signal, Session.clickFrame(plan, beat) + latency, 0.5 * (beat % 2 === 0 ? ACCENT_GAIN : BEAT_GAIN))
+      for (let i = 0; i < Math.round(0.03 * SAMPLE_RATE); i++)
+        signal[Math.round(base + 0.5 * SAMPLE_RATE) + i]! += 0.25 * Math.sin((2 * Math.PI * 440 * i) / SAMPLE_RATE)
+      return signal
     })
 
-    const events: Array<ClickEvent> = []
-    const started = Deferred.makeUnsafe<SessionPlan>()
-    const enough = Deferred.makeUnsafe<void>()
-    let levels = 0
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        const fiber = yield* clickTrack({ clicks: steadyClicks(240, 2), listen: true }).pipe(
-          Stream.runForEach((event) => {
-            events.push(event)
-            if (event._tag === "Started") return Deferred.succeed(started, event.plan)
-            if (event._tag === "Envelope") {
-              levels += event.levels.length
-              if (levels >= 150) return Deferred.succeed(enough, undefined)
-            }
-            return Effect.void
-          }),
-          Effect.forkScoped,
-        )
-        const plan = yield* Deferred.await(started)
-        yield* Deferred.await(ready)
-        const latency = Math.round(0.05 * SAMPLE_RATE)
-        const base = plan.startFrame + latency
-        const signal = noise(Math.round(base + 2.2 * SAMPLE_RATE), 0.0005, 17)
-        for (let beat = 0; beat < plan.countInBeats; beat++)
-          mixClick(signal, Session.clickFrame(plan, beat) + latency, 0.5 * (beat % 2 === 0 ? ACCENT_GAIN : BEAT_GAIN))
-        for (let i = 0; i < Math.round(0.03 * SAMPLE_RATE); i++)
-          signal[Math.round(base + 0.5 * SAMPLE_RATE) + i]! += 0.25 * Math.sin((2 * Math.PI * 440 * i) / SAMPLE_RATE)
-        for (let start = 0; start < signal.length; start += 1024)
-          port.onmessage!({
-            data: { start, samples: signal.subarray(start, Math.min(signal.length, start + 1024)) },
-          })
-        yield* Deferred.await(enough)
-        yield* Fiber.interrupt(fiber)
-      }).pipe(Effect.scoped),
-    )
-
-    const take = events.reduce(takeStep, NEW_TAKE)
-    expect(levels).toBeGreaterThanOrEqual(150)
     expect(take.envelope.levels.length).toBeGreaterThanOrEqual(150)
     expect(take.envelope.levels.length).toBeLessThanOrEqual(220)
     expect(take.envelope.rateHz).toBe(100)
@@ -229,44 +207,20 @@ describe("clickTrack", () => {
     // only delay to remove. The envelope must still exist and stay aligned.
     const mic = installFakeMic()
     mic.context.outputLatency = 0.05
-    const events: Array<ClickEvent> = []
-    const started = Deferred.makeUnsafe<SessionPlan>()
-    const enough = Deferred.makeUnsafe<void>()
-    let levels = 0
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        const fiber = yield* clickTrack({ clicks: steadyClicks(240, 2), listen: true }).pipe(
-          Stream.runForEach((event) => {
-            events.push(event)
-            if (event._tag === "Started") return Deferred.succeed(started, event.plan)
-            if (event._tag === "Envelope") {
-              levels += event.levels.length
-              // Chunks of ten levels leave the last partial chunk undelivered;
-              // 140 bins complete, so 130 is safely under it.
-              if (levels >= 130) return Deferred.succeed(enough, undefined)
-            }
-            return Effect.void
-          }),
-          Effect.forkScoped,
-        )
-        const plan = yield* Deferred.await(started)
-        yield* Deferred.await(mic.open)
-        // Near-silence through the count-in, then a note at 0.5 s on the
-        // click's clock, which the mic hears one reported delay after it
-        // sounded.
-        const base = plan.startFrame + Math.round(0.05 * SAMPLE_RATE)
-        const soundAt = base + Math.round(0.5 * SAMPLE_RATE)
-        const signal = noise(soundAt + SAMPLE_RATE, 0.0005, 17)
-        for (let i = 0; i < Math.round(0.03 * SAMPLE_RATE); i++)
-          signal[soundAt + i]! += 0.25 * Math.sin((2 * Math.PI * 440 * i) / SAMPLE_RATE)
-        for (let start = 0; start < signal.length; start += 1024)
-          mic.play(start, signal.subarray(start, Math.min(signal.length, start + 1024)))
-        yield* Deferred.await(enough)
-        yield* Fiber.interrupt(fiber)
-      }).pipe(Effect.scoped),
-    )
+    // Chunks of ten levels leave the last partial chunk undelivered;
+    // 140 bins complete, so 130 is safely under it.
+    const take = await takeUntilEnvelope(mic, 130, (plan) => {
+      // Near-silence through the count-in, then a note at 0.5 s on the
+      // click's clock, which the mic hears one reported delay after it
+      // sounded.
+      const base = plan.startFrame + Math.round(0.05 * SAMPLE_RATE)
+      const soundAt = base + Math.round(0.5 * SAMPLE_RATE)
+      const signal = noise(soundAt + SAMPLE_RATE, 0.0005, 17)
+      for (let i = 0; i < Math.round(0.03 * SAMPLE_RATE); i++)
+        signal[soundAt + i]! += 0.25 * Math.sin((2 * Math.PI * 440 * i) / SAMPLE_RATE)
+      return signal
+    })
 
-    const take = events.reduce(takeStep, NEW_TAKE)
     expect(take.missedClick).toBe(true)
     expect(take.latencyMs).toBeNull()
     expect(take.reportedLatencyMs).toBe(50)

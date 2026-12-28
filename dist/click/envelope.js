@@ -20,8 +20,8 @@ export const envelopeDb = (envelope) => Array.from(envelope.levels, (char) => {
 });
 /**
  * Builds an Envelope from the mic's blocks and the session's latency. Blocks
- * that arrive before the latency is known are held back to a second before the
- * run's start, so the bins are aligned on time 0 once the latency is set.
+ * that arrive before the latency is known are held back from the run's start on,
+ * so the bins are aligned on time 0 once the latency is set.
  */
 export class EnvelopeBuilder {
     sampleRate;
@@ -70,8 +70,8 @@ export class EnvelopeBuilder {
         return out;
     }
     buffer(samples, start) {
-        // Keep only a second before the run's start: enough for the longest measured latency.
-        if (start + samples.length <= this.startFrame - this.sampleRate)
+        // A latency only moves time 0 later than the run's start, so no earlier block can reach a bin.
+        if (start + samples.length <= this.startFrame)
             return;
         this.buffered.push({ samples, start });
     }
