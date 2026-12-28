@@ -2,13 +2,31 @@ import { CLICK_ONSET_SECONDS, clickWaveform } from "./click.js";
 import { Listener } from "./listener.js";
 /**
  * The click options a time signature implies. A simple meter clicks each written beat: the numerator, with
- * `subdivision` 1. A compound meter (an eighth or shorter denominator, and a numerator of 6, 9, 12 and so on)
+ * `subdivision` 1. A compound meter (an eighth or shorter denominator, and a numerator of 6, 9, 12, 18 and so on)
  * clicks its dotted beats, a third of the numerator, with `subdivision` 3 to score the eighths inside each. 3/8 has
- * one dotted beat per bar, which is too few to click, so it counts as simple.
+ * one dotted beat per bar, which is too few to click, so it counts as simple. 15/8 and 15/16 count as odd meters,
+ * not compound: every written beat clicks (`beatGroups` gives their accents).
  */
-export const clickOptionsOfTimeSignature = ({ numerator, denominator, }) => denominator >= 8 && numerator > 3 && numerator % 3 === 0
+export const clickOptionsOfTimeSignature = ({ numerator, denominator, }) => denominator >= 8 && numerator > 3 && numerator % 3 === 0 && (numerator % 2 === 0 || numerator === 9)
     ? { beatsPerBar: numerator / 3, subdivision: 3 }
     : { beatsPerBar: numerator, subdivision: 1 };
+/**
+ * The groups a bar of the meter falls into, as lengths in 16th notes: the score's `grouping` when it has one,
+ * otherwise the dotted beats of a compound meter, 2s ending in a 3 for an odd meter of 5 beats or more, and the
+ * whole bar for the rest. The click accents where they start, and a take's note values show them.
+ */
+export const beatGroups = (meter) => {
+    if (meter.grouping !== undefined)
+        return meter.grouping;
+    const { numerator, denominator } = meter;
+    const beat = 16 / denominator;
+    const { beatsPerBar, subdivision } = clickOptionsOfTimeSignature(meter);
+    if (subdivision === 3)
+        return Array(beatsPerBar).fill(3 * beat);
+    if (numerator < 5 || numerator % 2 === 0)
+        return [numerator * beat];
+    return [...Array((numerator - 3) / 2).fill(2 * beat), 3 * beat];
+};
 /**
  * Places a note on the nearest grid point. `atMs` is the note's time after
  * the first beat after the count-in, as the mic heard that beat.

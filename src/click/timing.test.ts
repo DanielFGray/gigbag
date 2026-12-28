@@ -29,6 +29,13 @@ test("3/8 and 3/4 are simple: three is too few dotted beats to click", () => {
   ])
 })
 
+test("15/8 and 15/16 are odd meters, not compound: they click each written beat", () => {
+  expect([clickOf(15, 8), clickOf(15, 16)]).toEqual([
+    { beatsPerBar: 15, subdivision: 1 },
+    { beatsPerBar: 15, subdivision: 1 },
+  ])
+})
+
 test("the tolerance curve passes through its anchors, clamped outside them", () => {
   expect(tolerance(75)).toEqual({ tightMs: 15, okMs: 38 })
   expect(tolerance(125)).toEqual({ tightMs: 13, okMs: 33 })

@@ -1,11 +1,11 @@
-/** One click: when it sounds, in seconds after the count-in's first click, and whether it starts a bar. */
+/** One click: when it sounds, in seconds after the count-in's first click, and whether it starts a bar or a beat group. */
 export interface Click {
     readonly seconds: number;
     readonly accent: boolean;
 }
 /** What the click plays: a steady count-in, then the run's clicks. */
 export interface Clicks {
-    /** `beats` clicks `secondsPerBeat` apart from 0, `beatsPerBar` to a bar, the first of each accented. */
+    /** `beats` clicks `secondsPerBeat` apart from 0, `beatsPerBar` to a bar, those at `accents` accented. */
     readonly countIn: CountIn;
     /**
      * When the run starts, in seconds after the count-in's first click: the
@@ -23,6 +23,8 @@ export interface Clicks {
 export interface CountIn {
     readonly beats: number;
     readonly beatsPerBar: number;
+    /** The accented clicks of a bar, counted from 0. */
+    readonly accents: ReadonlyArray<number>;
     readonly secondsPerBeat: number;
 }
 /**

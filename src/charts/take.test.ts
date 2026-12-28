@@ -11,9 +11,28 @@ function notesAt(slots: ReadonlyArray<number>, delayMs = 30, extra: ReadonlyArra
   return [...slots.map((s, i) => s * SLOT_MS + delayMs + jitter(i)), ...extra].sort((a, b) => a - b)
 }
 
-const options = (o: Partial<TakeOptions> = {}): TakeOptions => ({ bpm: BPM, expectedDelayMs: 20, shift: 0, ...o })
+const meter = (numerator: number, denominator: number, grouping?: ReadonlyArray<number>) =>
+  grouping === undefined ? { numerator, denominator } : { numerator, denominator, grouping }
+const options = (o: Partial<TakeOptions> = {}): TakeOptions => ({
+  bpm: BPM,
+  meters: [meter(4, 4)],
+  expectedDelayMs: 20,
+  shift: 0,
+  ...o,
+})
 const rhythmOf = (slots: ReadonlyArray<number>, extra: ReadonlyArray<number> = []) =>
   rhythm(readTake(notesAt(slots, 30, extra), options()).tex)
+
+/** The rhythm of notes at `slots` read in `meters`, each bar led by its time signature. */
+const rhythmIn = (meters: TakeOptions["meters"], slots: ReadonlyArray<number>) => {
+  const { tex } = readTake(notesAt(slots), options({ meters }))
+  const read = readPhrase(tex!, null)
+  if (!("score" in read)) throw new Error(read.problems.map((p) => p.message).join("; "))
+  const signatures = read.score.masterBars.map((b) => `${b.timeSignatureNumerator}/${b.timeSignatureDenominator}`)
+  return rhythm(tex)
+    .split(" | ")
+    .map((bar, i) => `${signatures[i]}: ${bar}`)
+}
 
 /** What alphaTab reads from the take's alphaTex, bar by bar: duration, then "r" for a rest, "." for a dot, "~" for a tie. */
 function rhythm(tex: string | null): string {
@@ -77,5 +96,40 @@ describe("readTake", () => {
 
   test("a take with no notes after the count-in has no phrase", () => {
     expect(readTake([], options()).tex).toBeNull()
+  })
+
+  test("an odd meter fills bars of its own length, its values showing the 2+2+3 groups", () => {
+    expect(rhythmIn([meter(7, 8)], [0, 14, 22])).toEqual(["7/8: 2 4.~", "7/8: 2 4."])
+    expect(rhythmIn([meter(15, 16)], [0, 3, 15])).toEqual(["15/16: 8 16~ 16 2~ 8.~", "15/16: 2. 8.~"])
+  })
+
+  test("a compound meter groups by dotted beats", () => {
+    expect(rhythmIn([meter(6, 8)], [0, 12, 14])).toEqual(["6/8: 2.", "6/8: 8 8 8~ 4.~"])
+  })
+
+  test("a grouping from the score shapes the values", () => {
+    // 3+2+2 eighths in 16ths.
+    expect(rhythmIn([meter(7, 8, [6, 4, 4])], [0])).toEqual(["7/8: 4. 2~"])
+  })
+
+  test("each bar takes its own meter, and the last one goes on", () => {
+    expect(rhythmIn([meter(7, 8), meter(3, 4)], [14, 26, 38])).toEqual(["3/4: 2.", "3/4: 2.", "3/4: 2."])
+  })
+
+  test("a shift can move a take back past the first beat by more than a bar", () => {
+    const reading = readTake(notesAt([0]), options({ meters: [meter(7, 8)], shift: -16 }))
+    expect(rhythm(reading.tex)).toBe("2r 4r 8")
+  })
+
+  test("drifting bars are counted in the meter's bars", () => {
+    // Slots 28 and 30 open the third bar of 7/8; counted 16 to a bar, they would be in the second.
+    const onGrid = Array.from({ length: 14 }, (_, i) => i * 2)
+    const dragging = [28, 30].map((s) => (s + 0.45) * SLOT_MS + 30)
+    const reading = readTake(notesAt(onGrid, 30, dragging), options({ meters: [meter(7, 8)] }))
+    expect(reading.driftingBars.map((b) => b.bar)).toEqual([2])
+  })
+
+  test("a meter the 16th grid cannot hold is refused", () => {
+    expect(() => readTake(notesAt([0]), options({ meters: [meter(7, 32)] }))).toThrow("7/32")
   })
 })
