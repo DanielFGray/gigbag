@@ -13,7 +13,11 @@ export type BeatOffset = {
 };
 /**
  * The drift in ms at any written time, fitted to `points` in time order. A
- * segment's line holds until the next segment's first point; before the first
- * point and after the last the drift holds their value. No points, no drift.
+ * segment's line holds until the next segment starts; before the first point
+ * and after the last the drift holds their value. No points, no drift.
+ *
+ * `slipsMs` are the written times, in order, where the student lost their place
+ * or stalled. A segment starts at its first point, or at the last slip since the
+ * point before it: a student who rejoins off the beat is on the new pulse from there.
  */
-export declare function fitDrift(points: ReadonlyArray<BeatOffset>): (atMs: number) => number;
+export declare function fitDrift(points: ReadonlyArray<BeatOffset>, slipsMs: ReadonlyArray<number>): (atMs: number) => number;

@@ -44,20 +44,12 @@ const MISSED_COST_MS = 350
 const EXTRA_COST_MS = 350
 /** A change of offset up to this keeps pace; the listener cannot tell notes this close apart. */
 const STEADY_MS = MERGE_SECONDS * 1000
-/** Takes in the offset exactly STEADY_MS above, where a range would otherwise leave its end out. */
-const ROUNDING_MS = 1e-6
 /**
  * A bigger change is a slip, and costs this on top. Without it one jump costs
  * the same as the same distance in steps, and nothing says where the student
  * lost their place.
  */
 const SLIP_COST_MS = 100
-/**
- * A slip to an onset off the beat costs this more. After a skip or a repeat,
- * the first note often fits both "on time here" and "early or late for the
- * next": a student rejoins on a beat.
- */
-const OFF_BEAT_SLIP_COST_MS = 50
 /**
  * The most a change costs, however far: an uncapped cost makes a repeated bar
  * dearer than misreading the rest of the take. It is no less than a missed
@@ -76,13 +68,22 @@ export function alignTake(playedMs: ReadonlyArray<number>, written: ReadonlyArra
   const onBeat = new Set(
     rhythmLabels(written).flatMap((label, i) => (label.place === "on the beat" ? [written[i]!] : [])),
   )
-  const matches = matchGroups(playedMs, groups, onBeat)
+  const matches = matchGroups(playedMs, groups)
+  const played = matches.flatMap((match) =>
+    match === undefined
+      ? []
+      : [
+          {
+            atMs: match.anchor.atMs,
+            offsetMs: playedMs[match.note]! - match.anchor.atMs,
+            onBeat: onBeat.has(match.anchor),
+          },
+        ],
+  )
+  const slips = played.filter((note, i) => Math.abs(note.offsetMs - (played[i - 1]?.offsetMs ?? 0)) > STEADY_MS)
   const drift = fitDrift(
-    matches.flatMap((match) =>
-      match !== undefined && onBeat.has(match.anchor)
-        ? [{ atMs: match.anchor.atMs, offsetMs: playedMs[match.note]! - match.anchor.atMs }]
-        : [],
-    ),
+    played.filter((note) => note.onBeat),
+    slips.map((note) => note.atMs),
   )
   const aligned = new Map(
     groups.flatMap((group, g) => {
@@ -136,11 +137,7 @@ type Pair = Match & { readonly group: number; readonly value: number; readonly b
  * costs every group and every note; a pair saves what its group and its note
  * would have cost, and pays the change in offset from the pair before it.
  */
-function matchGroups(
-  playedMs: ReadonlyArray<number>,
-  groups: ReadonlyArray<Group>,
-  onBeat: ReadonlySet<ScoreOnset>,
-): ReadonlyArray<Match | undefined> {
+function matchGroups(playedMs: ReadonlyArray<number>, groups: ReadonlyArray<Group>): ReadonlyArray<Match | undefined> {
   const notesNear = groups.map((group) =>
     group.map((anchor) => {
       const from = firstAtLeast(playedMs, anchor.atMs - MAX_SLIP_MS)
@@ -162,13 +159,11 @@ function matchGroups(
     const saved = (groups[group]!.every((onset) => onset.legato) ? 0 : MISSED_COST_MS) + EXTRA_COST_MS
     // Added only once the whole group is scored, so that no chain pairs one group twice.
     const pairs: Array<Pair> = []
-    for (const { anchor, from, to } of near) {
-      const extraSlipCost = onBeat.has(anchor) ? 0 : OFF_BEAT_SLIP_COST_MS
+    for (const { anchor, from, to } of near)
       for (let note = from; note < to; note++) {
-        const { cost, before } = chains.cheapest(note + 1, playedMs[note]! - anchor.atMs, extraSlipCost)
+        const { cost, before } = chains.cheapest(note + 1, playedMs[note]! - anchor.atMs)
         pairs.push({ group, note, anchor, value: cost - saved, before })
       }
-    }
     for (const pair of pairs) {
       chains.add(pair.note + 1, playedMs[pair.note]! - pair.anchor.atMs, pair.value, pair)
       if (pair.value < (best?.value ?? 0)) best = pair
@@ -181,13 +176,19 @@ function matchGroups(
 }
 
 /** The first index of `sorted` whose value is at least `value`. */
-function firstAtLeast(sorted: ReadonlyArray<number>, value: number): number {
+const firstAtLeast = (sorted: ReadonlyArray<number>, value: number) => firstWhere(sorted, (v) => v >= value)
+
+/** The first index of `sorted` whose value is more than `value`. */
+const firstAbove = (sorted: ReadonlyArray<number>, value: number) => firstWhere(sorted, (v) => v > value)
+
+/** The first index where `reached` holds, which it then does for every later value. */
+function firstWhere(sorted: ReadonlyArray<number>, reached: (value: number) => boolean): number {
   let low = 0
   let high = sorted.length
   while (low < high) {
     const mid = (low + high) >> 1
-    if (sorted[mid]! < value) low = mid + 1
-    else high = mid
+    if (reached(sorted[mid]!)) high = mid
+    else low = mid + 1
   }
   return low
 }
@@ -201,8 +202,7 @@ const plus = (link: Link, cost: number): Link => ({ cost: link.cost + cost, befo
  * The chains so far, asked for the cheapest one to continue: of those ending
  * before `position`, the least value plus the cost of changing to `offsetMs`:
  * the change itself up to STEADY_MS, past that the change and SLIP_COST_MS, and
- * never more than MAX_CHANGE_COST_MS. `extraSlipCost` is added to every change
- * past STEADY_MS.
+ * never more than MAX_CHANGE_COST_MS.
  *
  * Trying every earlier pair would take the square of the pairs, so this is a
  * Fenwick tree over positions. Every node holds its least value, for a change
@@ -240,7 +240,7 @@ class Chains {
     }
   }
 
-  cheapest(position: number, offsetMs: number, extraSlipCost: number): Link {
+  cheapest(position: number, offsetMs: number): Link {
     let best = NO_LINK
     for (let node = position; node > 0; node -= node & -node) {
       const offsets = this.offsets[node]!
@@ -248,12 +248,11 @@ class Chains {
       const above = this.above[node]!
       const rank = firstAtLeast(offsets, offsetMs)
       const steadyFrom = firstAtLeast(offsets, offsetMs - STEADY_MS)
-      const steadyTo = firstAtLeast(offsets, offsetMs + STEADY_MS + ROUNDING_MS)
+      const steadyTo = firstAbove(offsets, offsetMs + STEADY_MS)
       // Any chain at the highest cost, any at the price of a slip, then the chains that keep pace.
-      const slipCost = SLIP_COST_MS + extraSlipCost
-      best = cheaper(best, plus(this.anywhere[node]!, MAX_CHANGE_COST_MS + extraSlipCost))
-      best = cheaper(best, plus(below.least(0, rank), offsetMs + slipCost))
-      best = cheaper(best, plus(above.least(rank, offsets.length), slipCost - offsetMs))
+      best = cheaper(best, plus(this.anywhere[node]!, MAX_CHANGE_COST_MS))
+      best = cheaper(best, plus(below.least(0, rank), offsetMs + SLIP_COST_MS))
+      best = cheaper(best, plus(above.least(rank, offsets.length), SLIP_COST_MS - offsetMs))
       best = cheaper(best, plus(below.least(steadyFrom, rank), offsetMs))
       best = cheaper(best, plus(above.least(rank, steadyTo), -offsetMs))
     }

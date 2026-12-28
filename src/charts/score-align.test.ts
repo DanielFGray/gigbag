@@ -66,10 +66,26 @@ describe("alignTake", () => {
     // Beat 2 of bar 2 (one quarter, onset 7) is left out, and the rest follows a beat early.
     const played = playing(onsets, (at) => (at > 2500 ? -500 : 0)).filter((_, i) => i !== 7)
     const take = alignTake(played, onsets)
-    expect(statuses(take)).toEqual(onsets.map((_, i) => (i === 7 ? "missed" : "played")))
-    expect(drifts(take)).toEqual(onsets.map((onset) => (onset.atMs > 2500 ? -500 : 0)))
-    for (const onset of take.onsets) expect(Math.abs(onset.placementMs ?? 0)).toBeLessThan(1)
+    // The note at 2500 ms is onset 7 on time or onset 8 a beat early: timing cannot tell which.
+    const missed = statuses(take).indexOf("missed")
+    expect([7, 8]).toContain(missed)
+    expect(statuses(take)).toEqual(onsets.map((_, i) => (i === missed ? "missed" : "played")))
     expect(take.extra).toEqual([])
+    take.onsets.forEach((onset, i) => {
+      if (i === missed) return
+      expect(onset.driftMs).toBeCloseTo(i < missed ? 0 : -500)
+      expect(onset.placementMs).toBeCloseTo(0)
+    })
+  })
+
+  test("a hesitation before an offbeat changes the drift from that offbeat on, and a later drag only its own bar", () => {
+    const onsets = onsetsOf([A, B, A, A].join(" | "))
+    // The student stalls for 300 ms before the "and" of beat 3 in bar 2 (3250 ms), and drags bar 4.
+    const late = (at: number) => (at < 3250 ? 0 : at < 6000 ? 300 : 338)
+    const take = alignTake(playing(onsets, late), onsets)
+    expect(statuses(take)).toEqual(Array(onsets.length).fill("played"))
+    expect(drifts(take)).toEqual(onsets.map((o) => late(o.atMs)))
+    expect(placements(take)).toEqual(Array(onsets.length).fill(0))
   })
 
   test("a repeated bar reads as extra notes, then a drift change", () => {

@@ -13,10 +13,14 @@ const MIN_SEGMENT = 4;
 const MAX_SEGMENT = 16;
 /**
  * The drift in ms at any written time, fitted to `points` in time order. A
- * segment's line holds until the next segment's first point; before the first
- * point and after the last the drift holds their value. No points, no drift.
+ * segment's line holds until the next segment starts; before the first point
+ * and after the last the drift holds their value. No points, no drift.
+ *
+ * `slipsMs` are the written times, in order, where the student lost their place
+ * or stalled. A segment starts at its first point, or at the last slip since the
+ * point before it: a student who rejoins off the beat is on the new pulse from there.
  */
-export function fitDrift(points) {
+export function fitDrift(points, slipsMs) {
     const n = points.length;
     if (n === 0)
         return () => 0;
@@ -39,8 +43,12 @@ export function fitDrift(points) {
         }
     }
     const segments = [];
-    for (let to = n; to > 0; to = last[to].from)
-        segments.unshift({ startMs: points[last[to].from].atMs, line: last[to].line });
+    for (let to = n; to > 0; to = last[to].from) {
+        const { from, line } = last[to];
+        const firstMs = points[from].atMs;
+        const afterMs = points[from - 1]?.atMs ?? firstMs;
+        segments.unshift({ startMs: slipsMs.findLast((ms) => ms > afterMs && ms <= firstMs) ?? firstMs, line });
+    }
     return (atMs) => {
         const ms = Math.min(points[n - 1].atMs, Math.max(points[0].atMs, atMs));
         return segments.findLast((segment) => segment.startMs <= ms).line.at(ms);
