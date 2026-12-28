@@ -127,6 +127,8 @@ export interface ScorePlayerActions {
   setZoom: (zoom: number) => void
   /** Flips one notation for every track and redraws. At least one stays on. Calls `onNotationChange`. */
   setNotation: (which: keyof Notation) => void
+  /** Draws the score again, after the app changed how its notes look (`Note.style`, `Beat.text`). */
+  redraw: () => void
   /** Drops the selection: the drawn bars (else the whole score) play again. */
   clearSelection: () => void
   /**
@@ -278,7 +280,13 @@ export interface PlayerApi {
    * alphaTab's own handler, added before the controller's, puts each part into the host. A part with no
    * `renderResult` is a placeholder from the layout, not a drawing.
    */
-  readonly renderer: { readonly partialRenderFinished: PlayerEventOf<{ readonly renderResult: unknown }> }
+  readonly renderer: {
+    readonly partialRenderFinished: PlayerEventOf<{ readonly renderResult: unknown }>
+    /** Sends the score to the renderer again and draws it: a renderer in a worker holds its own copy. */
+    renderScore(score: model.Score, trackIndexes: number[]): void
+  }
+  /** The loaded score; null before one loads. */
+  readonly score: model.Score | null
   readonly playerReady: PlayerEvent
   readonly playerStateChanged: PlayerEventOf<{ readonly state: number }>
   readonly playerPositionChanged: PlayerEventOf<{ readonly currentTime: number; readonly endTime: number }>
@@ -920,6 +928,13 @@ export function createScorePlayer(
       options.onNotationChange?.(next)
     },
     clearSelection: dropSelection,
+    redraw: () => {
+      if (state.status !== "ready" || api.score === null) return
+      api.renderer.renderScore(
+        api.score,
+        api.tracks.map((track) => track.index),
+      )
+    },
     selectBars: (span) => {
       tappedBar = null
       select(span)

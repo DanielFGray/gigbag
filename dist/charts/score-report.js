@@ -9,7 +9,7 @@ export const MIN_FIGURE_COUNT = 2;
  * labels `rhythmLabels` gives the run), and `band` grades each note at its
  * gap. `extra` notes are counted in the bar of the nearest written onset.
  */
-export function scoreTakeReport(take, labels, band, { envelope, pitch }) {
+export function scoreTakeReport(take, labels, band, { envelope, run, pitch }) {
     if (labels.length !== take.onsets.length)
         throw new RangeError(`got ${labels.length} labels for ${take.onsets.length} onsets`);
     const entries = take.onsets.map((onset, i) => ({
@@ -33,6 +33,16 @@ export function scoreTakeReport(take, labels, band, { envelope, pitch }) {
     figures.sort(worstFirst);
     return {
         version: SCORE_TAKE_REPORT_VERSION,
+        run: structuredClone(run),
+        onsets: entries.map(({ onset, bar }) => ({
+            bar,
+            atMs: onset.written.atMs,
+            status: onset.status,
+            playedMs: onset.playedMs,
+            driftMs: onset.driftMs,
+            placementMs: onset.placementMs,
+            grade: gradeOf(onset, band),
+        })),
         pitch: pitch ?? "timing only",
         whole: summarizeOnsets(take.onsets, take.extra.length, band),
         bars,
@@ -40,6 +50,14 @@ export function scoreTakeReport(take, labels, band, { envelope, pitch }) {
         notes: playedNoteTimes(take),
         envelope,
     };
+}
+/** The window a played note fell in, as `summarize` counts it. */
+function gradeOf({ placementMs, gapMs }, band) {
+    if (placementMs === null)
+        return null;
+    const { tightMs, okMs } = band(gapMs);
+    const error = Math.abs(placementMs);
+    return error <= tightMs ? "tight" : error <= okMs ? "ok" : "off";
 }
 /** The summary of a group of onsets, with the extra notes counted for it. */
 function summarizeOnsets(onsets, extra, band) {
@@ -68,23 +86,25 @@ function meanDrift(onsets) {
     const played = onsets.filter((onset) => onset.status === "played");
     return played.length === 0 ? 0 : played.reduce((sum, onset) => sum + onset.driftMs, 0) / played.length;
 }
-/** Each extra note belongs to the bar of the written onset nearest it in time. */
+/**
+ * The written onset nearest `atMs`, the earlier of two as near. An extra note
+ * has no written bar of its own: it counts, and is drawn, in this onset's.
+ */
+export function nearestOnset(onsets, atMs) {
+    let nearest;
+    for (const onset of onsets)
+        if (nearest === undefined || Math.abs(onset.atMs - atMs) < Math.abs(nearest.atMs - atMs))
+            nearest = onset;
+    return nearest;
+}
+/** How many extra notes each bar counts, by master bar index. */
 function assignExtras(take, entries) {
+    const onsets = entries.map(({ onset, bar }) => ({ atMs: onset.written.atMs, bar }));
     const counts = new Map();
-    if (entries.length === 0)
-        return counts;
     for (const atMs of take.extra) {
-        let nearest = entries[0];
-        let distance = Math.abs(nearest.onset.written.atMs - atMs);
-        for (let i = 1; i < entries.length; i++) {
-            const entry = entries[i];
-            const next = Math.abs(entry.onset.written.atMs - atMs);
-            if (next < distance) {
-                nearest = entry;
-                distance = next;
-            }
-        }
-        counts.set(nearest.bar, (counts.get(nearest.bar) ?? 0) + 1);
+        const bar = nearestOnset(onsets, atMs)?.bar;
+        if (bar !== undefined)
+            counts.set(bar, (counts.get(bar) ?? 0) + 1);
     }
     return counts;
 }

@@ -260,6 +260,7 @@ const INERT_ACTIONS: ScorePlayerActions = {
   setMute: noop,
   setZoom: noop,
   setNotation: noop,
+  redraw: noop,
   clearSelection: noop,
   selectBars: noop,
   tap: noop,

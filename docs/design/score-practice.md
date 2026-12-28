@@ -92,9 +92,9 @@ The rest is the app's. These are dfg.rocks' rules.
 
 ## Report
 
-The kit returns plain, JSON-serializable data with a version number, and stores nothing; the app saves it, with the audio beside it (see Saved audio). It covers the whole piece, each bar (with drift) and each rhythm figure (ranked worst first). It includes every played note's time and the take's loudness envelope (about 100 values a second), so a saved take can be drawn again. It carries each onset's pitch grade when the app passes in `gradePitch`'s results. A report from before pitch existed reads "timing only".
+The kit returns plain, JSON-serializable data with a version number, and stores nothing; the app saves it, with the audio beside it (see Saved audio). It covers the whole piece, each bar (with drift) and each rhythm figure (ranked worst first). It names the run it was played over (track, bars, speed) and lists, for each written onset of that run, the note played for it, its drift, placement and grade. It includes every played note's time and the take's loudness envelope (about 100 values a second), so a saved take can be drawn again. It carries each onset's pitch grade when the app passes in `gradePitch`'s results. A report from before pitch existed reads "timing only".
 
-Figures rank worst first by the fraction of their played and missed onsets that fall in the ok band, then the fraction that fall in the tight band. A missed onset counts as in neither band, since skipping a written note is worse than playing it late; a legato onset that was not heard is not evidence either way, since it may have sounded without an attack, so a figure with no played and no missed onset ranks after every figure with timing evidence. A figure must occur at least twice to be listed: one chance occurrence is not a figure to work on. An extra note counts in the bar of the nearest written onset, since it has no written bar of its own.
+Figures rank worst first by the fraction of their played and missed onsets that fall in the ok band, then the fraction that fall in the tight band. A missed onset counts as in neither band, since skipping a written note is worse than playing it late; a legato onset that was not heard is not evidence either way, since it may have sounded without an attack, so a figure with no played and no missed onset ranks after every figure with timing evidence. A figure must occur at least twice to be listed: one chance occurrence is not a figure to work on. An extra note counts in the bar of the nearest written onset, since it has no written bar of its own. The bar counts of the result views go by the same rule (in a repeat, that onset's pass), and the lane draws an extra played outside its bar at the bar's edge.
 
 ## Display
 
@@ -105,6 +105,12 @@ Figures rank worst first by the fraction of their played and missed onsets that 
   - **Zoomed bar**: one bar large, in both views.
 - No result relies on colour alone. On the score, colour is a secondary cue, and a missed note gets an X head.
 - Open: how a wrong pitch shows. It will be decided by prototyping with real recordings.
+
+The kit draws this in two parts. `ScorePractice` runs the take and grades it; `TakeResult` draws any report, a saved one included, and reads nothing but the report and the score. No view aligns a take again.
+
+On the score, each played note takes the colour of its grade and a missed note gets an X head. A tab staff has no note heads, so a missed note also gets a ✕ above its beat. A legato note that was not heard gets no mark. The marks stay until the next take starts. A key under the view switch names the shapes.
+
+A take ends by itself once the mic has passed the run's last bar. Stop before that grades nothing. A take whose count-in latency could not be measured (headphones) is not graded, and says to use speakers. A take whose pitch cannot be read is graded on timing alone, and says so.
 
 ## Sources
 

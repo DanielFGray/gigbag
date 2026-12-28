@@ -20,11 +20,13 @@ function scoreOf(tex: string) {
   return { onsets, labels: rhythmLabels(onsets) }
 }
 
+const RUN = { track: 0, speed: 1 }
+
 const reportOf = (
   score: ReturnType<typeof scoreOf>,
   playedMs: ReadonlyArray<number>,
   band: Band,
-  details: ScoreTakeReportDetails<unknown> = { envelope: [] },
+  details: ScoreTakeReportDetails<unknown> = { envelope: [], run: RUN },
 ) => scoreTakeReport(alignTake(playedMs, score.onsets), score.labels, band, details)
 
 const band =
@@ -50,6 +52,24 @@ describe("scoreTakeReport", () => {
     expect(report.notes).toEqual([-20, 500, 1000, 1520])
   })
 
+  test("reports each written onset with its note and grade, and the run it was played over", () => {
+    const score = scoreOf("0.6.4 0.6.4 0.6.4 0.6.4")
+    // 8 ms late is tight, 20 ms late is ok, 30 ms early is off, and the last note is skipped.
+    const report = reportOf(score, [8, 520, 970], band(10, 25))
+
+    expect(report.run).toEqual(RUN)
+    expect(report.onsets.map(({ bar, atMs, status, playedMs, grade }) => [bar, atMs, status, playedMs, grade])).toEqual(
+      [
+        [0, 0, "played", 8, "tight"],
+        [0, 500, "played", 520, "ok"],
+        [0, 1000, "played", 970, "off"],
+        [0, 1500, "missed", null, null],
+      ],
+    )
+    for (const onset of report.onsets.slice(0, 3))
+      expect(onset.placementMs).toBeCloseTo(onset.playedMs! - onset.atMs - onset.driftMs)
+  })
+
   test("counts missed onsets, extra notes and legato onsets not heard", () => {
     // Onset 1 is a hammer-on; onsets 2 and 4 are played, onset 3 is skipped, and 2500 ms is an extra note.
     const score = scoreOf("3.6{h}.8 5.6.8 0.6.4 0.6.4 0.6.4")
@@ -72,7 +92,7 @@ describe("scoreTakeReport", () => {
     const take = alignTake([0, 502, 1000, 1500], score.onsets)
     expect(take.onsets.map((onset) => onset.status)).toEqual(Array(5).fill("played"))
 
-    const report = scoreTakeReport(take, score.labels, band(10, 25), { envelope: [] })
+    const report = scoreTakeReport(take, score.labels, band(10, 25), { envelope: [], run: RUN })
     expect(report.notes).toEqual([0, 502, 1000, 1500])
   })
 
@@ -196,7 +216,7 @@ describe("scoreTakeReport", () => {
     const played = [0, 500, 1000, 1500]
     const envelope = { rateHz: 100, levels: [-60, -24, -6] }
 
-    const timing = reportOf(score, played, band(10, 25), { envelope })
+    const timing = reportOf(score, played, band(10, 25), { envelope, run: RUN })
     expect(timing.pitch).toBe("timing only")
     expect(timing.envelope).toEqual(envelope)
     expect(JSON.parse(JSON.stringify(timing))).toEqual(timing)
@@ -206,7 +226,7 @@ describe("scoreTakeReport", () => {
       { atMs: 0, durationMs: 400, pitch: 40, amplitude: 0.8, contourCents: [4, 4, 4] },
     ])
     expect(pitch.map((grade) => grade?.verdict)).toEqual(["right", "wrong", "wrong", "wrong"])
-    const pitched = reportOf(score, played, band(10, 25), { envelope, pitch })
+    const pitched = reportOf(score, played, band(10, 25), { envelope, run: RUN, pitch })
     expect(pitched.pitch).toEqual(pitch)
     expect(pitched.envelope).toEqual(envelope)
     expect(JSON.parse(JSON.stringify(pitched))).toEqual(pitched)
