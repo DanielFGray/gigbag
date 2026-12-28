@@ -1,5 +1,5 @@
 diff --git a/dist/alphaTab.core.mjs b/dist/alphaTab.core.mjs
-index c02bd31c8de1f087c8f0071c57e21b661e3a05ae..bc46d90925dce185449b6733ee79e0cc13e78cd6 100644
+index c02bd31c8de1f087c8f0071c57e21b661e3a05ae..bbda148c30e5f0ea1d9697c0cb3016da96606754 100644
 --- a/dist/alphaTab.core.mjs
 +++ b/dist/alphaTab.core.mjs
 @@ -13478,7 +13478,7 @@ class Track {
@@ -139,7 +139,30 @@ index c02bd31c8de1f087c8f0071c57e21b661e3a05ae..bc46d90925dce185449b6733ee79e0cc
  		}
  		state.tempoChanges.push(new MidiFileSequencerTempoChange(bpm, 0, 0));
  		const millisPerTick = 6e4 / (bpm * this._mainState.division);
-@@ -53195,7 +53234,7 @@ class AlphaTabApiBase {
+@@ -52625,6 +52664,7 @@ class AlphaTabApiBase {
+ 		this.canvasElement.mouseDown.on((e) => {
+ 			if (!e.isLeftMouseButton) return;
+ 			if (this.settings.player.enablePlaybackRangeSelection || this.settings.player.enableSeekToClick) e.preventDefault();
++			this._heldSelection = [this._selectionStart, this._selectionEnd];
+ 			this._isBeatMouseDown = false;
+ 			this._isNoteMouseDown = false;
+ 			const relX = e.getX(this.canvasElement);
+@@ -52653,6 +52693,14 @@ class AlphaTabApiBase {
+ 		});
+ 		this.canvasElement.mouseUp.on((e) => {
+ 			if (!this._isBeatMouseDown) return;
++			// The browser took the pointer for a scroll or zoom: that was no press, so nothing seeks or selects.
++			if (e.mouseEvent.type === "pointercancel") {
++				this._isBeatMouseDown = false;
++				this._isNoteMouseDown = false;
++				[this._selectionStart, this._selectionEnd] = this._heldSelection;
++				this._cursorSelectRange(this._selectionStart, this._selectionEnd);
++				return;
++			}
+ 			if (this.settings.player.enablePlaybackRangeSelection || this.settings.player.enableSeekToClick) e.preventDefault();
+ 			const relX = e.getX(this.canvasElement);
+ 			const relY = e.getY(this.canvasElement);
+@@ -53195,7 +53243,7 @@ class AlphaTabApiBase {
  		if (this._isDestroyed) return;
  		this._beatVisibilityChecker.bounds = this.boundsLookup;
  		this._currentBeat = null;
@@ -149,7 +172,7 @@ index c02bd31c8de1f087c8f0071c57e21b661e3a05ae..bc46d90925dce185449b6733ee79e0cc
  		this.postRenderFinished.trigger();
  		this.uiFacade.triggerEvent(this.container, "postRenderFinished", null);
 diff --git a/dist/alphaTab.js b/dist/alphaTab.js
-index 0934d6f5c1dc89ed4468663ead397ddfb09a6ed0..b137f74564a0281e80a47f6492d1f9d5a5df7257 100644
+index 0934d6f5c1dc89ed4468663ead397ddfb09a6ed0..d3d9785e5af0e88b44a758a5df82e5dc09895196 100644
 --- a/dist/alphaTab.js
 +++ b/dist/alphaTab.js
 @@ -13482,7 +13482,7 @@
@@ -289,7 +312,30 @@ index 0934d6f5c1dc89ed4468663ead397ddfb09a6ed0..b137f74564a0281e80a47f6492d1f9d5
  			}
  			state.tempoChanges.push(new MidiFileSequencerTempoChange(bpm, 0, 0));
  			const millisPerTick = 6e4 / (bpm * this._mainState.division);
-@@ -53194,7 +53233,7 @@
+@@ -52624,6 +52663,7 @@
+ 			this.canvasElement.mouseDown.on((e) => {
+ 				if (!e.isLeftMouseButton) return;
+ 				if (this.settings.player.enablePlaybackRangeSelection || this.settings.player.enableSeekToClick) e.preventDefault();
++				this._heldSelection = [this._selectionStart, this._selectionEnd];
+ 				this._isBeatMouseDown = false;
+ 				this._isNoteMouseDown = false;
+ 				const relX = e.getX(this.canvasElement);
+@@ -52652,6 +52692,14 @@
+ 			});
+ 			this.canvasElement.mouseUp.on((e) => {
+ 				if (!this._isBeatMouseDown) return;
++				// The browser took the pointer for a scroll or zoom: that was no press, so nothing seeks or selects.
++				if (e.mouseEvent.type === "pointercancel") {
++					this._isBeatMouseDown = false;
++					this._isNoteMouseDown = false;
++					[this._selectionStart, this._selectionEnd] = this._heldSelection;
++					this._cursorSelectRange(this._selectionStart, this._selectionEnd);
++					return;
++				}
+ 				if (this.settings.player.enablePlaybackRangeSelection || this.settings.player.enableSeekToClick) e.preventDefault();
+ 				const relX = e.getX(this.canvasElement);
+ 				const relY = e.getY(this.canvasElement);
+@@ -53194,7 +53242,7 @@
  			if (this._isDestroyed) return;
  			this._beatVisibilityChecker.bounds = this.boundsLookup;
  			this._currentBeat = null;

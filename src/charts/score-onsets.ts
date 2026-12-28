@@ -11,7 +11,7 @@ import { midi, type model } from "@coderline/alphatab"
 import { countInBeats } from "../click/click.ts"
 import type { Click, Clicks } from "../click/clicks.ts"
 import { beatGroups, clickOptionsOfTimeSignature } from "../click/timing.ts"
-import { type BarSpan, barTimeSignature, TICKS_PER_QUARTER } from "./score-bars.ts"
+import { type BarSpan, barTimeSignature, TICKS_PER_QUARTER, ticksPerBeatOf } from "./score-bars.ts"
 
 export type ScoreOnset = {
   /**
@@ -26,6 +26,16 @@ export type ScoreOnset = {
   readonly durationMs: number
   /** The written beats these notes come from: one per voice and staff that plays here. */
   readonly beats: ReadonlyArray<model.Beat>
+  /**
+   * Whether these notes may start without an attack a mic can hear: every one
+   * that starts here is a hammer-on or pull-off destination, a slide's
+   * destination, tapped or slurred. A slide in from nowhere is picked.
+   */
+  readonly legato: boolean
+  /** The onset's position in MIDI ticks in alphaTab's played timeline: the tick `atMs` reads through the run's tempo map and speed. */
+  readonly tick: number
+  /** The onset's offset in MIDI ticks from the start of the played bar slice it sounds in; it measures the slice, not the onset's written bar (a grace note before a bar line sounds in the previous slice, near its end). */
+  readonly barTick: number
 }
 
 export type ScoreOnsetOptions = {
@@ -47,6 +57,7 @@ export function scoreOnsets(score: model.Score, options: ScoreOnsetOptions): Rea
   if (run === undefined) return []
   const { played, slices, from, to, time } = run
   const { track } = options
+  const slurred = beatsUnderSlurs(score.tracks[track])
   const onsets: Array<ScoreOnset> = []
   // A grace note before a bar's first beat sounds in the previous bar's slice:
   // look one slice either side, and keep the onsets whose beats belong to the run.
@@ -62,11 +73,16 @@ export function scoreOnsets(score: model.Score, options: ScoreOnsetOptions): Rea
       // A beat of rests or of tied notes starts nothing.
       if (notes.length === 0) continue
       const first = Math.min(...notes.map((note) => note.start))
+      const starting = startingNotes(beatSlice).filter((note) => trackOf(note.beat) === track)
       onsets.push({
         atMs: time(first),
         pitches: [...new Set(notes.map((note) => note.key))].sort((a, b) => a - b),
         durationMs: Math.max(...notes.map((note) => time(note.start + note.length) - time(note.start))),
         beats,
+        // None starts here when alphaTab re-strikes a held note (a trill, a tremolo): those are attacks.
+        legato: starting.length > 0 && starting.every((note) => isLegato(note, slurred)),
+        tick: start,
+        barTick: beatSlice.start,
       })
     }
   }
@@ -124,8 +140,8 @@ export function scoreClicks(score: model.Score, options: ScoreOnsetOptions): Cli
 /** A bar's clicks: how many, how far apart in ticks, and which are accented. */
 function clickOfBar({ masterBar: bar }: midi.MasterBarTickLookup) {
   const meter = barTimeSignature(bar)
-  const { beatsPerBar, subdivision } = clickOptionsOfTimeSignature(meter)
-  const ticksPerClick = ((TICKS_PER_QUARTER * 4) / meter.denominator) * subdivision
+  const { beatsPerBar } = clickOptionsOfTimeSignature(meter)
+  const ticksPerClick = ticksPerBeatOf(meter)
   const groups = beatGroups(meter).map((sixteenths) => (sixteenths * TICKS_PER_QUARTER) / 4)
   // Groups of one click each would accent every click.
   const starts = groups.every((ticks) => ticks <= ticksPerClick) ? [0] : startsOf(groups)
@@ -187,6 +203,45 @@ function beatSlicesOf(slice: midi.MasterBarTickLookup): ReadonlyArray<midi.BeatT
   const out: Array<midi.BeatTickLookup> = []
   for (let beat = slice.firstBeat; beat !== null; beat = beat === slice.lastBeat ? null : beat.nextBeat) out.push(beat)
   return out
+}
+
+/**
+ * The written notes that start in a beat slice. Its beats include those still
+ * ringing from before, and a tied note only rings on.
+ */
+const startingNotes = (slice: midi.BeatTickLookup): ReadonlyArray<model.Note> =>
+  slice.highlightedBeats
+    .filter((item) => item.playbackStart >= slice.start && item.playbackStart < slice.end)
+    .flatMap((item) => item.beat.notes)
+    .filter((note) => !note.isTieDestination)
+
+const isLegato = (note: model.Note, slurred: ReadonlySet<model.Beat>): boolean =>
+  note.isHammerPullDestination ||
+  note.slideOrigin !== null ||
+  note.isLeftHandTapped ||
+  note.beat.tap ||
+  note.beat.isLegatoDestination ||
+  slurred.has(note.beat)
+
+/** The beats a slur passes over or ends on. alphaTab marks only the one note it ends on. */
+function beatsUnderSlurs(track: model.Track | undefined): ReadonlySet<model.Beat> {
+  const under = new Set<model.Beat>()
+  const notes = (track?.staves ?? [])
+    .flatMap((staff) => staff.bars)
+    .flatMap((bar) => bar.voices)
+    .flatMap((voice) => voice.beats)
+    .flatMap((beat) => beat.notes)
+  // From each end: it keeps its own origin, while an origin keeps only one of its ends.
+  for (const { beat: end, slurOrigin } of notes) {
+    if (slurOrigin === null) continue
+    under.add(end)
+    let next = slurOrigin.beat.nextBeat
+    while (next !== null && next.absolutePlaybackStart < end.absolutePlaybackStart) {
+      under.add(next)
+      next = next.nextBeat
+    }
+  }
+  return under
 }
 
 const trackOf = (beat: model.Beat): number => beat.voice.bar.staff.track.index
