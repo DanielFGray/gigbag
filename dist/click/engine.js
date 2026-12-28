@@ -1,6 +1,7 @@
 import { Duration, Effect, Queue, Schema, Stream } from "effect";
 import { ACCENT_GAIN, BEAT_GAIN, CLICK_ONSET_SECONDS, clickWaveform } from "./click.js";
 import { playOrder } from "./clicks.js";
+import { EnvelopeBuilder } from "./envelope.js";
 import { Session } from "./session.js";
 import { CAPTURE_PROCESSOR_NAME, CAPTURE_WORKLET_PATH } from "./capture-worklet.js";
 /**
@@ -71,8 +72,9 @@ export const clickTrack = ({ clicks, listen, micId }) => Stream.callback((queue)
 })).pipe(Stream.catch((error) => Stream.succeed({ _tag: "Failed", reason: error.message })));
 /**
  * Opens the mic and feeds it to a session for `plan`, on the audio thread's
- * clock. Emits the device name, the mic level about ten times a second, and
- * every captured block and every session event. The mic closes when the scope does.
+ * clock. Emits the device name, the mic level about ten times a second, the
+ * take's loudness envelope, and every captured block and every session event.
+ * The mic closes when the scope does.
  */
 const hearMic = (context, plan, micId, emit) => Effect.gen(function* () {
     const mic = yield* Effect.acquireRelease(attempt("The page could not open the microphone.", async () => {
@@ -103,6 +105,14 @@ const hearMic = (context, plan, micId, emit) => Effect.gen(function* () {
     });
     yield* attempt("The browser could not load the audio processor.", () => context.audioWorklet.addModule(CAPTURE_WORKLET_PATH));
     const session = new Session(plan);
+    const envelope = new EnvelopeBuilder(plan.sampleRate, plan.startFrame);
+    let pendingLevels = "";
+    const emitEnvelope = () => {
+        while (pendingLevels.length >= ENVELOPE_CHUNK_LEVELS) {
+            emit({ _tag: "Envelope", levels: pendingLevels.slice(0, ENVELOPE_CHUNK_LEVELS) });
+            pendingLevels = pendingLevels.slice(ENVELOPE_CHUNK_LEVELS);
+        }
+    };
     // The capture node outputs silence; its link to the destination keeps the browser running it.
     const capture = new AudioWorkletNode(context, CAPTURE_PROCESSOR_NAME, { numberOfInputs: 1, numberOfOutputs: 1 });
     let peak = 0;
@@ -118,15 +128,23 @@ const hearMic = (context, plan, micId, emit) => Effect.gen(function* () {
             peak = 0;
             blocks = 0;
         }
+        pendingLevels += envelope.push(event.data.samples, event.data.start);
         try {
-            for (const heard of session.hear(event.data.samples, event.data.start))
+            for (const heard of session.hear(event.data.samples, event.data.start)) {
+                if (heard._tag === "MeasuredLatency")
+                    pendingLevels += envelope.setLatency(heard.latencyMs);
+                // Without a measured click, the browser's estimate is the only delay to remove.
+                else if (heard._tag === "MissedClick")
+                    pendingLevels += envelope.setLatency(reportedSeconds * 1000);
                 emit(heard);
+            }
         }
         catch (cause) {
             // A fault in the analysis ends the take where the player can see it, not in silence.
             capture.port.onmessage = null;
             emit({ _tag: "Failed", reason: `The analysis stopped: ${String(cause)}` });
         }
+        emitEnvelope();
     };
     context.createMediaStreamSource(mic).connect(capture);
     capture.connect(context.destination);
@@ -170,3 +188,5 @@ const LOOKAHEAD_SECONDS = 0.15;
 const CLICK_VOLUME = 0.8;
 /** Mic blocks per Level event: 5 blocks of 1024 frames is about 10 a second. */
 const LEVEL_BLOCKS = 5;
+/** Envelope levels per event: 100 ms, about as often as the level meter, so the take re-renders no faster. */
+const ENVELOPE_CHUNK_LEVELS = 10;

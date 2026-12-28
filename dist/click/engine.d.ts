@@ -60,6 +60,15 @@ export type ClickEvent = SessionEvent
  | {
     readonly _tag: "Level";
     readonly peak: number;
+}
+/**
+ * The next 100 ms of the take's loudness envelope: ten levels (Envelope in
+ * envelope.ts), starting at time 0, the first beat after the count-in as the
+ * player heard it, with the speaker-to-mic latency removed.
+ */
+ | {
+    readonly _tag: "Envelope";
+    readonly levels: string;
 };
 /**
  * Plays the clicks from the first beat of the count-in and emits each beat as

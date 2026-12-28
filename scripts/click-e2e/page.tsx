@@ -35,6 +35,7 @@ function Practice() {
       />
       <p data-test="status">{takeStatus(take, mode === "listen", beatsPerBar)}</p>
       <p data-test="device">{take.device ?? ""}</p>
+      <p data-test="envelope">{JSON.stringify(take.envelope)}</p>
       <MicMeter peak={take.level} />
       <OffsetChart hits={hits} />
       <TakeSummary hits={hits} />

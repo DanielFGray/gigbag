@@ -271,6 +271,7 @@ function gather(gathered: Gathered, event: ClickEvent) {
       gathered.missedClick = true
       return
     case "Level":
+    case "Envelope":
       return
   }
 }

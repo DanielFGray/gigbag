@@ -1,8 +1,15 @@
-import { afterEach, describe, expect, it } from "bun:test"
+import { afterEach, describe, expect, it, setDefaultTimeout } from "bun:test"
 import { Deferred, Effect, Fiber, Stream } from "effect"
-import { CLICK_ONSET_SECONDS, clickWaveform } from "./click.ts"
-import type { Clicks } from "./clicks.ts"
-import { clickTrack } from "./engine.ts"
+import { ACCENT_GAIN, BEAT_GAIN, CLICK_ONSET_SECONDS, clickWaveform } from "./click.ts"
+import { type Clicks, steadyClicks } from "./clicks.ts"
+import { type ClickEvent, clickTrack } from "./engine.ts"
+import { ENVELOPE_FLOOR_DB, envelopeDb } from "./envelope.ts"
+import { Session, type SessionPlan } from "./session.ts"
+import { mixClick, noise, SAMPLE_RATE } from "./synth.ts"
+import { NEW_TAKE, takeStep } from "./take.ts"
+
+// The envelope test runs a synthetic take through the session analysis.
+setDefaultTimeout(30_000)
 
 const originalAudioContext = globalThis.AudioContext
 const originalSetTimeout = globalThis.setTimeout
@@ -194,5 +201,84 @@ describe("clickTrack", () => {
     expect(cleared.size).toBeGreaterThan(0)
     expect(beatTimers.size).toBe(0)
     expect(context.closed).toBe(true)
+  })
+
+  it("keeps a take's loudness envelope at 100 values a second on the click's clock, latency removed", async () => {
+    const context = makeFakeAudioContext()
+    let receive: ((event: { data: unknown }) => void) | null = null
+    const ready = Deferred.makeUnsafe<void>()
+    const port: { onmessage: ((event: { data: unknown }) => void) | null } = { onmessage: null }
+    Object.defineProperty(port, "onmessage", {
+      get: () => receive,
+      set: (handler: ((event: { data: unknown }) => void) | null) => {
+        receive = handler
+        if (handler !== null) Deferred.doneUnsafe(ready, Effect.void)
+      },
+    })
+    Object.assign(context, {
+      audioWorklet: { addModule: () => Promise.resolve() },
+      createMediaStreamSource: () => ({ connect: () => {} }),
+    })
+    globalThis.AudioContext = class {
+      constructor() {
+        return context
+      }
+    } as unknown as typeof AudioContext
+    globalThis.AudioWorkletNode = class {
+      port = port
+      connect() {}
+      disconnect() {}
+    } as unknown as typeof AudioWorkletNode
+    const track = { label: "fake mic", getSettings: () => ({}), stop: () => {} }
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia: () => Promise.resolve({ getTracks: () => [track], getAudioTracks: () => [track] }) },
+    })
+
+    const events: Array<ClickEvent> = []
+    const started = Deferred.makeUnsafe<SessionPlan>()
+    const enough = Deferred.makeUnsafe<void>()
+    let levels = 0
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* clickTrack({ clicks: steadyClicks(240, 2), listen: true }).pipe(
+          Stream.runForEach((event) => {
+            events.push(event)
+            if (event._tag === "Started") return Deferred.succeed(started, event.plan)
+            if (event._tag === "Envelope") {
+              levels += event.levels.length
+              if (levels >= 150) return Deferred.succeed(enough, undefined)
+            }
+            return Effect.void
+          }),
+          Effect.forkScoped,
+        )
+        const plan = yield* Deferred.await(started)
+        yield* Deferred.await(ready)
+        const latency = Math.round(0.05 * SAMPLE_RATE)
+        const base = plan.startFrame + latency
+        const signal = noise(Math.round(base + 2.2 * SAMPLE_RATE), 0.0005, 17)
+        for (let beat = 0; beat < plan.countInBeats; beat++)
+          mixClick(signal, Session.clickFrame(plan, beat) + latency, 0.5 * (beat % 2 === 0 ? ACCENT_GAIN : BEAT_GAIN))
+        for (let i = 0; i < Math.round(0.03 * SAMPLE_RATE); i++)
+          signal[Math.round(base + 0.5 * SAMPLE_RATE) + i]! += 0.25 * Math.sin((2 * Math.PI * 440 * i) / SAMPLE_RATE)
+        for (let start = 0; start < signal.length; start += 1024)
+          port.onmessage!({
+            data: { start, samples: signal.subarray(start, Math.min(signal.length, start + 1024)) },
+          })
+        yield* Deferred.await(enough)
+        yield* Fiber.interrupt(fiber)
+      }).pipe(Effect.scoped),
+    )
+
+    const take = events.reduce(takeStep, NEW_TAKE)
+    expect(levels).toBeGreaterThanOrEqual(150)
+    expect(take.envelope.levels.length).toBeGreaterThanOrEqual(150)
+    expect(take.envelope.levels.length).toBeLessThanOrEqual(220)
+    expect(take.envelope.rateHz).toBe(100)
+    const db = envelopeDb(take.envelope)
+    expect(db[0]).toBe(ENVELOPE_FLOOR_DB)
+    expect(db.indexOf(Math.max(...db))).toBe(50)
+    expect(take.latencyMs).toBeCloseTo(50, 0)
   })
 })
