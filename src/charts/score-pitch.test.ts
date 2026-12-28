@@ -95,6 +95,34 @@ describe("gradePitch", () => {
     expect(missed.cents).toBeCloseTo(-200, 5)
   })
 
+  test("a stationary chord tone cannot also play the other string's bend", () => {
+    const alignment = alignTake([0], onsetsOf("(3.3{b 4} 1.2).2"))
+    const held = heardNote(0, 60)
+    expect(gradePitch(alignment, [held])[0]).toMatchObject({
+      verdict: "wrong",
+      sounded: [60],
+      missing: [58],
+      targetReached: false,
+    })
+    expect(gradePitch(alignment, [heardNote(0, 58), held])[0]).toMatchObject({
+      verdict: "right",
+      targetReached: false,
+    })
+    expect(gradePitch(alignment, [heardNote(0, 58, [0, 100, 200]), held])[0]?.targetReached).toBe(true)
+  })
+
+  test("a slide back needs a return after the high note, in split notes or one contour", () => {
+    const alignment = alignTake([0], onsetsOf("3.3{sl}.4 5.3{sl}.4 3.3.2"))
+    const start = heardNote(0, 58)
+    const high = heardNote(500, 60)
+    for (const notes of [[start, high], [heardNote(0, 58, [0, 0, 100, 200, 200])]]) {
+      expect(gradePitch(alignment, notes)[0]).toMatchObject({ targetReached: false, cents: 200 })
+    }
+    for (const notes of [[start, high, heardNote(1000, 58)], [heardNote(0, 58, [0, 100, 200, 100, 0])]]) {
+      expect(gradePitch(alignment, notes)[0]).toMatchObject({ targetReached: true, cents: 0 })
+    }
+  })
+
   test("a written slide destination reaches its target and its moving pitches are not wrong notes", () => {
     const onsets = onsetsOf("3.3{ss}.4 5.3.4")
     expect(onsets.map((onset) => onset.pitches)).toEqual([[58], [60]])
@@ -328,6 +356,17 @@ describe("pitch evidence in alignTake", () => {
 
     const withE = alignTake(attachPitches([500], [heardNote(500, 40)]), onsets)
     expect(withE.onsets.map((onset) => onset.status)).toEqual(["played", "missed"])
+  })
+
+  test.each([
+    ["0.6.2", "2.4.2", 52],
+    ["(3.3{b 4} 1.2).2", "1.2.2", 60],
+  ])("an exact note beats %s with a missing fundamental or bending string", (partial, exact, pitch) => {
+    const played = attachPitches([500], [heardNote(500, pitch)])
+    for (const tex of [partial + " " + exact, exact + " " + partial]) {
+      const alignment = alignTake(played, onsetsOf(tex))
+      expect(alignment.onsets.find((onset) => onset.status === "played")?.written.pitches).toEqual([pitch])
+    }
   })
 
   test("a chord with a note not heard costs more to match than the note that was", () => {
