@@ -32,7 +32,7 @@ dfg.rocks and setlist both accept this condition.
 
 ## Libraries with conditions beyond MIT
 
-- **alphaTab** (`@coderline/alphatab` 1.9.0-dfg.2): draws and plays scores and phrases. It is the release tarball of the fork at <https://github.com/DanielFGray/alphaTab>, which holds the kit's changes to alphaTab as source commits on 1.9.0. MPL-2.0. <https://alphatab.net>
+- **alphaTab** (`@coderline/alphatab` 1.9.0-dfg.3): draws and plays scores and phrases. It is the release tarball of the fork at <https://github.com/DanielFGray/alphaTab>, which holds the kit's changes to alphaTab as source commits on 1.9.0. MPL-2.0. <https://alphatab.net>
 - **ChordSheetJS** (18.0.0): parses, transposes and formats stored ChordPro in `src/charts/lyrics.ts`. GPL-2.0-only. See the license condition above. <https://github.com/martijnversluis/ChordSheetJS>
 - **diff-match-patch** (1.0.5): maps a player's marks through later chart revisions (`src/charts/follow.ts`). Apache-2.0. <https://github.com/JackuB/diff-match-patch>
 - **basic-pitch** (`@spotify/basic-pitch` 1.0.1) and its model: transcribes a finished take's notes, chords and pitch contours in the browser worker (`src/charts/pitch-worker.ts`, bundled and served by `src/vite.ts`). Apache-2.0. <https://github.com/spotify/basic-pitch-ts>

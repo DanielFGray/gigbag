@@ -1,5 +1,5 @@
 /**
- * The editor's first commands, over alphaTab's score model: notes, beat
+ * The editor's commands over alphaTab's score model: notes, techniques, beat
  * properties, rests and bars. A command checks its target against the score it is
  * applied to, so a note or beat that an earlier edit took out is refused.
  */
@@ -38,8 +38,118 @@ export function setFret(note, fret) {
             if (note.isTieDestination)
                 throw new Error("a tied note keeps the fret of the note it is tied to");
             note.fret = fret;
+            retune(note);
         },
     };
+}
+/**
+ * The command that puts a fret on a string of a beat, as typing a digit in tab does:
+ * a new note, or the note already there on that fret. A tied note stops being tied
+ * and a dead note stops being dead, as it now has a fret of its own. `string` counts
+ * as alphaTab's model does: 1 is the lowest.
+ */
+export function writeFret(beat, string, fret) {
+    return {
+        label: `fret ${fret} on string ${string}`,
+        apply(score) {
+            checkBeat(score, beat);
+            beat.isEmpty = false;
+            const note = beat.notes.find((held) => held.string === string);
+            if (!note) {
+                const added = new model.Note();
+                added.string = string;
+                added.fret = fret;
+                beat.notes.push(added);
+                return;
+            }
+            untie(note);
+            note.fret = fret;
+            note.isDead = false;
+            retune(note);
+        },
+    };
+}
+/** The command that makes a beat a rest. */
+export function clearNotes(beat) {
+    return {
+        label: "rest",
+        apply(score) {
+            checkBeat(score, beat);
+            beat.isEmpty = false;
+            beat.notes = [];
+        },
+    };
+}
+/**
+ * The command that marks a note as hammering on (or pulling off) to the next note
+ * on its string, or takes the mark off. With no next note the mark does not hold.
+ */
+export function setHammerPull(note, on) {
+    return noteCommand(note, on, "hammer-on", () => {
+        note.isHammerPullOrigin = on;
+    });
+}
+/**
+ * The command that slides a note to the next one on its string, without picking
+ * it again, or takes its slide out off. With no next note the slide does not hold.
+ */
+export function setSlide(note, on) {
+    return noteCommand(note, on, "slide", () => {
+        note.slideOutType = on ? model.SlideOutType.Legato : model.SlideOutType.None;
+        note.slideTarget = null;
+    });
+}
+/** The command that bends a note up a full step, or takes its bend off. */
+export function setBend(note, on) {
+    return noteCommand(note, on, "bend", () => {
+        note.bendType = on ? model.BendType.Bend : model.BendType.None;
+        note.bendPoints = null;
+        note.maxBendPoint = null;
+        if (!on)
+            return;
+        // Bend values count quarter tones.
+        note.addBendPoint(new model.BendPoint(0, 0));
+        note.addBendPoint(new model.BendPoint(model.BendPoint.MaxPosition, 4));
+    });
+}
+/** The command that puts a slight vibrato on a note, or takes its vibrato off. */
+export function setVibrato(note, on) {
+    return noteCommand(note, on, "vibrato", () => {
+        note.vibrato = on ? model.VibratoType.Slight : model.VibratoType.None;
+    });
+}
+/** The command that palm mutes a note, or takes the mute off. */
+export function setPalmMute(note, on) {
+    return noteCommand(note, on, "palm mute", () => {
+        note.isPalmMute = on;
+    });
+}
+/** The command that makes a note a dead (muted, pitchless) note, or takes that off. */
+export function setDead(note, on) {
+    return noteCommand(note, on, "dead note", () => {
+        note.isDead = on;
+    });
+}
+/**
+ * The command that ties a note to the one before it on its string, or takes the
+ * tie off. A tied note takes that note's fret. With no note before, the tie does
+ * not hold.
+ */
+export function setTie(note, on) {
+    return noteCommand(note, on, "tie", () => {
+        if (on)
+            note.isTieDestination = true;
+        else
+            untie(note);
+    });
+}
+/** The command that makes a note a natural harmonic, or takes its harmonic off. */
+export function setHarmonic(note, on) {
+    return noteCommand(note, on, "harmonic", () => {
+        note.harmonicType = on ? model.HarmonicType.Natural : model.HarmonicType.None;
+        note.harmonicValue = 0;
+        retune(note);
+    });
 }
 /** The command that marks a note as a ghost note, or takes the mark off. */
 export function setGhost(note, ghost) {
@@ -77,12 +187,40 @@ export function setDuration(beat, duration) {
         label: `beat length ${model.Duration[duration].toLowerCase()}`,
         apply(score) {
             checkBeat(score, beat);
+            beat.isEmpty = false;
             beat.duration = duration;
         },
     };
 }
-/** The command that inserts a rest at `index` in a voice's beats, as a pick from a rest palette does. */
-export function insertRest(voice, index, duration) {
+/** The command that sets how many dots a beat has: 0, 1 or 2. */
+export function setDots(beat, dots) {
+    return {
+        label: dots === 0 ? "no dot" : dots === 1 ? "dotted" : "double dotted",
+        apply(score) {
+            checkBeat(score, beat);
+            beat.isEmpty = false;
+            beat.dots = dots;
+        },
+    };
+}
+/** The command that puts a beat in a tuplet (3 in the time of 2 is a triplet), or takes it out with null. */
+export function setTuplet(beat, tuplet) {
+    return {
+        label: tuplet ? `tuplet ${tuplet.numerator} in ${tuplet.denominator}` : "no tuplet",
+        apply(score) {
+            checkBeat(score, beat);
+            beat.isEmpty = false;
+            beat.tupletNumerator = tuplet?.numerator ?? -1;
+            beat.tupletDenominator = tuplet?.denominator ?? -1;
+        },
+    };
+}
+/**
+ * The command that inserts a rest at `index` in a voice's beats, as a pick from a
+ * rest palette does. Its length is a note value, or a whole rhythm.
+ */
+export function insertRest(voice, index, length) {
+    const rhythm = typeof length === "number" ? { duration: length } : rhythmOf(length);
     return {
         label: "add rest",
         apply(score) {
@@ -90,7 +228,7 @@ export function insertRest(voice, index, duration) {
                 throw new Error("the voice is not in the score");
             checkIndex("beat", index, voice.beats.length);
             const rest = new model.Beat();
-            rest.duration = duration;
+            Object.assign(rest, rhythm);
             voice.beats.splice(index, 0, rest);
         },
     };
@@ -155,6 +293,23 @@ export function insertBar(index, timeSignature) {
     };
 }
 /**
+ * The command that adds a bar after the last one, as {@link insertBar} does, with
+ * a rest as long as `rhythm` in the first voice of `staff`: the next beat to write
+ * over when entry runs past the end of the score.
+ */
+export function appendBar(staff, rhythm) {
+    const length = rhythmOf(rhythm);
+    return {
+        label: "add bar",
+        apply(score) {
+            if (staff.track.score !== score)
+                throw new Error("the staff is not in the score");
+            insertBar(score.masterBars.length).apply(score);
+            Object.assign(staff.bars.at(-1).voices[0].beats[0], length);
+        },
+    };
+}
+/**
  * The command that removes the bar at `index` from every track. When that is the
  * first bar, the next one starts the song at the tempo and with the instruments
  * the removed bar led into it with.
@@ -182,6 +337,47 @@ export function removeBar(index) {
                     staff.bars.splice(index, 1);
         },
     };
+}
+function rhythmOf({ duration, dots, tupletNumerator, tupletDenominator }) {
+    return { duration, dots, tupletNumerator, tupletDenominator };
+}
+/** A command that turns one mark of a note on or off. */
+function noteCommand(note, on, mark, change) {
+    return {
+        label: on ? mark : `no ${mark}`,
+        apply(score) {
+            checkNote(score, note);
+            change();
+        },
+    };
+}
+/** Takes a note's tie off, at both ends. */
+function untie(note) {
+    if (note.tieOrigin)
+        note.tieOrigin.tieDestination = null;
+    note.tieOrigin = null;
+    note.isTieDestination = false;
+}
+/** Gives a natural harmonic the node of its fret, which alphaTab works out only when it reads a file. */
+function retune(note) {
+    if (note.harmonicType === model.HarmonicType.Natural)
+        note.harmonicValue = harmonicNode(note.fret);
+}
+/** The harmonic a fret sounds when touched there, as alphaTex reads `nh`. alphaTab does not export its table. */
+function harmonicNode(fret) {
+    if (fret === 2)
+        return 2.4;
+    if (fret === 3)
+        return 3.2;
+    if (fret === 8)
+        return 8.2;
+    if (fret === 10)
+        return 9.6;
+    if (fret === 14 || fret === 15)
+        return 14.7;
+    if (fret === 21 || fret === 22)
+        return 21.7;
+    return [4, 5, 7, 9, 12, 16, 17, 19, 24].includes(fret) ? fret : 12;
 }
 /** A bar with nothing in it, in the clef and key of the one it goes next to. */
 function blankBar(near) {

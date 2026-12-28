@@ -1,5 +1,5 @@
 /**
- * The editor's first commands, over alphaTab's score model: notes, beat
+ * The editor's commands over alphaTab's score model: notes, techniques, beat
  * properties, rests and bars. A command checks its target against the score it is
  * applied to, so a note or beat that an earlier edit took out is refused.
  */
@@ -11,6 +11,41 @@ export declare function addNote(beat: model.Beat, note: model.Note): ScoreComman
 export declare function removeNote(note: model.Note): ScoreCommand;
 /** The command that puts a note on a fret. Fret 0 is the nut. A tied note has the fret of the note it holds on. */
 export declare function setFret(note: model.Note, fret: number): ScoreCommand;
+/**
+ * The command that puts a fret on a string of a beat, as typing a digit in tab does:
+ * a new note, or the note already there on that fret. A tied note stops being tied
+ * and a dead note stops being dead, as it now has a fret of its own. `string` counts
+ * as alphaTab's model does: 1 is the lowest.
+ */
+export declare function writeFret(beat: model.Beat, string: number, fret: number): ScoreCommand;
+/** The command that makes a beat a rest. */
+export declare function clearNotes(beat: model.Beat): ScoreCommand;
+/**
+ * The command that marks a note as hammering on (or pulling off) to the next note
+ * on its string, or takes the mark off. With no next note the mark does not hold.
+ */
+export declare function setHammerPull(note: model.Note, on: boolean): ScoreCommand;
+/**
+ * The command that slides a note to the next one on its string, without picking
+ * it again, or takes its slide out off. With no next note the slide does not hold.
+ */
+export declare function setSlide(note: model.Note, on: boolean): ScoreCommand;
+/** The command that bends a note up a full step, or takes its bend off. */
+export declare function setBend(note: model.Note, on: boolean): ScoreCommand;
+/** The command that puts a slight vibrato on a note, or takes its vibrato off. */
+export declare function setVibrato(note: model.Note, on: boolean): ScoreCommand;
+/** The command that palm mutes a note, or takes the mute off. */
+export declare function setPalmMute(note: model.Note, on: boolean): ScoreCommand;
+/** The command that makes a note a dead (muted, pitchless) note, or takes that off. */
+export declare function setDead(note: model.Note, on: boolean): ScoreCommand;
+/**
+ * The command that ties a note to the one before it on its string, or takes the
+ * tie off. A tied note takes that note's fret. With no note before, the tie does
+ * not hold.
+ */
+export declare function setTie(note: model.Note, on: boolean): ScoreCommand;
+/** The command that makes a note a natural harmonic, or takes its harmonic off. */
+export declare function setHarmonic(note: model.Note, on: boolean): ScoreCommand;
 /** The command that marks a note as a ghost note, or takes the mark off. */
 export declare function setGhost(note: model.Note, ghost: boolean): ScoreCommand;
 /** The command that sets a note's accentuation. */
@@ -19,8 +54,22 @@ export declare function setAccent(note: model.Note, accent: model.AccentuationTy
 export declare function setDynamics(beat: model.Beat, dynamics: model.DynamicValue): ScoreCommand;
 /** The command that sets a beat's note length. */
 export declare function setDuration(beat: model.Beat, duration: model.Duration): ScoreCommand;
-/** The command that inserts a rest at `index` in a voice's beats, as a pick from a rest palette does. */
-export declare function insertRest(voice: model.Voice, index: number, duration: model.Duration): ScoreCommand;
+/** The command that sets how many dots a beat has: 0, 1 or 2. */
+export declare function setDots(beat: model.Beat, dots: 0 | 1 | 2): ScoreCommand;
+/** The command that puts a beat in a tuplet (3 in the time of 2 is a triplet), or takes it out with null. */
+export declare function setTuplet(beat: model.Beat, tuplet: Tuplet | null): ScoreCommand;
+/** A count of notes played in the time of another. */
+export interface Tuplet {
+    readonly numerator: number;
+    readonly denominator: number;
+}
+/** How long a beat is: its note value, dots and tuplet. A beat is one of these. */
+export type Rhythm = Pick<model.Beat, "duration" | "dots" | "tupletNumerator" | "tupletDenominator">;
+/**
+ * The command that inserts a rest at `index` in a voice's beats, as a pick from a
+ * rest palette does. Its length is a note value, or a whole rhythm.
+ */
+export declare function insertRest(voice: model.Voice, index: number, length: model.Duration | Rhythm): ScoreCommand;
 /**
  * The command that removes a beat. A voice always has a beat, as alphaTab needs
  * one, so taking the only one out leaves the voice as a new bar has it.
@@ -38,6 +87,12 @@ export declare function insertBar(index: number, timeSignature?: {
     readonly numerator: number;
     readonly denominator: number;
 }): ScoreCommand;
+/**
+ * The command that adds a bar after the last one, as {@link insertBar} does, with
+ * a rest as long as `rhythm` in the first voice of `staff`: the next beat to write
+ * over when entry runs past the end of the score.
+ */
+export declare function appendBar(staff: model.Staff, rhythm: Rhythm): ScoreCommand;
 /**
  * The command that removes the bar at `index` from every track. When that is the
  * first bar, the next one starts the song at the tempo and with the instruments
