@@ -43,6 +43,12 @@ test("the band rect narrows as the notes' gaps grow, and follows the band given"
   expect(bandHeight(500, () => ({ tightMs: 20, okMs: 50 }))).toBeGreaterThan(wide)
 })
 
+test("the chart reaches twice the band it is given when every note is closer", () => {
+  mounted = render(<OffsetChart hits={hits} band={() => ({ tightMs: 20, okMs: 50 })} />)
+  const edges = [...mounted.host.querySelectorAll("text")].map((label) => label.textContent)
+  expect(edges).toEqual(["+40.0 ms late", "−40.0 ms early"])
+})
+
 test("the summary names each number", () => {
   mounted = render(<TakeSummary hits={hits} />)
   const labels = [...mounted.host.querySelectorAll("dt")].map((dt) => dt.textContent)

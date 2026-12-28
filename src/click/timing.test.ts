@@ -45,14 +45,15 @@ test("the tolerance curve passes through its anchors, clamped outside them", () 
   expect(tolerance(40)).toEqual({ tightMs: 15, okMs: 38 })
 })
 
-test("the tolerance curve widens as the gap shrinks and is smooth between the anchors", () => {
-  const tight = (gapMs: number) => tolerance(gapMs).tightMs
-  expect(tight(100)).toBeGreaterThan(13)
-  expect(tight(100)).toBeLessThan(15)
-  expect(tight(200)).toBeGreaterThan(11)
-  expect(tight(200)).toBeLessThan(13)
-  expect(tight(300)).toBeGreaterThan(8)
-  expect(tight(300)).toBeLessThan(11)
+test("both windows narrow with every ms of gap between the outer anchors, without a jump", () => {
+  // A step at an anchor would drop a window by whole ms at once.
+  for (let gapMs = 75; gapMs < 500; gapMs++) {
+    const [at, next] = [tolerance(gapMs), tolerance(gapMs + 1)]
+    for (const drop of [at.tightMs - next.tightMs, at.okMs - next.okMs]) {
+      expect(drop).toBeGreaterThan(0)
+      expect(drop).toBeLessThan(0.2)
+    }
+  }
 })
 
 test("a higher strictness narrows both windows, a lower one widens them", () => {
