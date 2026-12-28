@@ -14,7 +14,7 @@ export function pairTake(playedMs, written) {
         return g !== -1 && atMs >= reaches[g].from ? g : null;
     });
     const chosen = groups.map((group, g) => playedMs.reduce((best, atMs, i) => owners[i] === g && (best === null || distance(atMs, group) < distance(playedMs[best], group)) ? i : best, null));
-    const notes = chosen.map((i, g) => (i === null ? null : playedNote(playedMs[i], groups[g])));
+    const notes = chosen.map((i, g) => (i === null ? null : playedNote(playedMs[i], groups[g], groups[g + 1])));
     const used = new Set(chosen);
     return {
         onsets: written.map((onset, j) => ({ written: onset, played: notes[groupOf[j]] })),
@@ -48,6 +48,13 @@ function reachOf(group, before, after) {
         to: Math.min(last + MAX_REACH_MS, after === undefined ? Infinity : (last + after[0]) / 2),
     };
 }
-const playedNote = (atMs, group) => ({ atMs, offsetMs: atMs - nearest(atMs, group) });
+const playedNote = (atMs, group, after) => {
+    const aimedMs = nearest(atMs, group);
+    return {
+        atMs,
+        offsetMs: atMs - aimedMs,
+        gapMs: after === undefined ? Number.POSITIVE_INFINITY : after[0] - aimedMs,
+    };
+};
 const distance = (atMs, group) => Math.abs(atMs - nearest(atMs, group));
 const nearest = (atMs, group) => group.reduce((best, onsetMs) => (Math.abs(atMs - onsetMs) < Math.abs(atMs - best) ? onsetMs : best));

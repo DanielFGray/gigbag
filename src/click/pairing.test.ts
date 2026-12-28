@@ -64,6 +64,15 @@ describe("pairTake", () => {
     expect(summary.spreadMs).toBe(10)
   })
 
+  test("each hit's gap runs from the onset it was timed against to the next, unlimited after the last", () => {
+    const pairing = pairTake([0, 495, 1000], at(0, 500, 1000))
+    expect(pairing.hits.map((hit) => hit.gapMs)).toEqual([500, 500, Number.POSITIVE_INFINITY])
+    // A grace note and its beat share one note: timed against the grace note, its
+    // gap runs past the beat to the next group.
+    const grouped = pairTake([1440, 2000], at(1437.5, 1500, 2000))
+    expect(grouped.hits.map((hit) => hit.gapMs)).toEqual([562.5, Number.POSITIVE_INFINITY])
+  })
+
   test("pairs what the listener hears in a take that shifts, skips and adds notes", () => {
     // 120 BPM: quarters, an eighth, a soft grace note before beat 4 of bar 1, then quarters.
     const written = [0, 500, 750, 1000, 1437.5, 1500, 2000, 2500]

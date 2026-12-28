@@ -19,15 +19,15 @@ describe("a take", () => {
       { _tag: "Note", atMs: 586 },
       { _tag: "Note", atMs: 830 },
     ])
-    expect(takeHits(take, 120, 1).map((hit) => [hit.beat, hit.step, Math.round(hit.offsetMs)])).toEqual([
-      [0, 0, -5],
-      [1, 0, 6],
-      [2, 0, -250],
+    expect(takeHits(take, 120, 1).map((hit) => [hit.beat, hit.step, Math.round(hit.offsetMs), hit.gapMs])).toEqual([
+      [0, 0, -5, 500],
+      [1, 0, 6, 500],
+      [2, 0, -250, 500],
     ])
-    expect(takeHits(take, 120, 2).map((hit) => [hit.beat, hit.step, Math.round(hit.offsetMs)])).toEqual([
-      [0, 0, -5],
-      [1, 0, 6],
-      [1, 1, 0],
+    expect(takeHits(take, 120, 2).map((hit) => [hit.beat, hit.step, Math.round(hit.offsetMs), hit.gapMs])).toEqual([
+      [0, 0, -5, 250],
+      [1, 0, 6, 250],
+      [1, 1, 0, 250],
     ])
   })
 

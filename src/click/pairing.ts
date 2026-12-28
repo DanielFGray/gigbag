@@ -33,6 +33,14 @@ export type PlayedNote = {
   readonly atMs: number
   /** How far the note lands from the nearest written onset of its group: negative is early. */
   readonly offsetMs: number
+  /**
+   * Milliseconds from the written onset the note is timed against to the first
+   * onset of the next group: what the tolerance curve takes. A later onset of
+   * its own group does not end the gap, since the group shares this one note.
+   * The last group has no next, so its gap is unlimited, the strictest end of
+   * the curve.
+   */
+  readonly gapMs: number
 }
 
 export type Pairing<Written> = {
@@ -69,7 +77,7 @@ export function pairTake<Written extends { readonly atMs: number }>(
       null,
     ),
   )
-  const notes = chosen.map((i, g) => (i === null ? null : playedNote(playedMs[i]!, groups[g]!)))
+  const notes = chosen.map((i, g) => (i === null ? null : playedNote(playedMs[i]!, groups[g]!, groups[g + 1])))
   const used = new Set(chosen)
   return {
     onsets: written.map((onset, j) => ({ written: onset, played: notes[groupOf[j]!]! })),
@@ -107,7 +115,14 @@ function reachOf(group: Group, before: Group | undefined, after: Group | undefin
   }
 }
 
-const playedNote = (atMs: number, group: Group): PlayedNote => ({ atMs, offsetMs: atMs - nearest(atMs, group) })
+const playedNote = (atMs: number, group: Group, after: Group | undefined): PlayedNote => {
+  const aimedMs = nearest(atMs, group)
+  return {
+    atMs,
+    offsetMs: atMs - aimedMs,
+    gapMs: after === undefined ? Number.POSITIVE_INFINITY : after[0]! - aimedMs,
+  }
+}
 
 const distance = (atMs: number, group: Group): number => Math.abs(atMs - nearest(atMs, group))
 
