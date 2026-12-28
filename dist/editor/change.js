@@ -4,7 +4,7 @@ import { DERIVED_FIELDS } from "./settle.js";
  * the score reaches. {@link ScoreRecord.take} compares the score with what is kept
  * and copies only what differs, so an edit of one note copies one note's fields
  * however long the score is. The comparison still reads every field of the score
- * once, which costs about as much as `score.finish` does.
+ * once, so its time grows with the score (docs/design/score-editor.md, Cost).
  */
 export class ScoreRecord {
     score;

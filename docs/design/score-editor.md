@@ -44,7 +44,7 @@ Limits of the record:
 
 ## Cost
 
-An edit settles the score once and compares it with the record once. Both read the whole score, and the comparison takes one to two times as long as the settle. An undo, a redo and a jump of any length settle once and compare nothing.
+An edit settles the score once and compares it with the record once. Both read the whole score, and the comparison takes two to four times as long as the settle. An undo, a redo and a jump of any length settle once and compare nothing.
 
 Measured with 8 tracks, 200 bars and 25,600 notes (Bun, a desktop under load from other work, median of 40 edits and 20 undos): the settle alone 61 ms, an edit 170 ms, an undo 39 ms. The engine before this record copied the whole score twice for each edit: 483 ms an edit and 65 ms an undo in the same run. Of the settle, alphaTab's `finish` is about half and the reset of derived fields the rest.
 
