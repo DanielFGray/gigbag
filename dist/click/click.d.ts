@@ -28,7 +28,7 @@ export declare const CLICK_ONSET_SECONDS: number;
  * speaker-to-mic delay. `beatsPerBar` is a whole number from 1.
  */
 export declare const countInBeats: (beatsPerBar: number) => number;
-/** The first beat of each bar is accented. */
+/** The first beat of each bar, and of each beat group in it, is accented. */
 export declare const ACCENT_GAIN = 1;
 export declare const BEAT_GAIN = 0.55;
 /** The click waveform at peak 1: a tone under a Gaussian envelope. */

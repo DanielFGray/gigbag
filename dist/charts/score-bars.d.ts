@@ -1,3 +1,4 @@
+import type { model } from "@coderline/alphatab";
 import { type TimeSignature } from "../click/timing.ts";
 /** MIDI ticks in a quarter note, as alphaTab counts them (its MidiUtils.QuarterTime, which it does not export). */
 export declare const TICKS_PER_QUARTER = 960;
@@ -76,4 +77,10 @@ export declare function beatSpanOf(startBeat: BeatLike, endBeat: BeatLike): Beat
 export declare function selectionLabel(span: BeatSpan): string;
 /** Whether two selections name the same beats. Two nulls are the same: no selection. */
 export declare function sameBeats(a: BeatSpan | null, b: BeatSpan | null): boolean;
+/**
+ * The meter of a master bar of a finished score, with the beat groups the
+ * score writes for it: its beaming rule, or the nearest earlier bar's, as
+ * alphaTab carries it on, when the rule's groups fill this bar.
+ */
+export declare function barTimeSignature(bar: model.MasterBar): TimeSignature;
 export {};

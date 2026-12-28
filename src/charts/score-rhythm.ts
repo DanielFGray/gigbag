@@ -7,7 +7,7 @@
  */
 import type { model } from "@coderline/alphatab"
 import { clickOptionsOfTimeSignature } from "../click/timing.ts"
-import { ticksPerBeatOf } from "./score-bars.ts"
+import { barTimeSignature, ticksPerBeatOf } from "./score-bars.ts"
 import type { ScoreOnset } from "./score-onsets.ts"
 
 /**
@@ -49,7 +49,7 @@ export function rhythmLabels(onsets: ReadonlyArray<ScoreOnset>): ReadonlyArray<R
   const horizon = last === undefined ? 0 : last.tick - last.barTick + barOf(last).calculateDuration()
   return onsets.map((onset, i) => {
     const bar = barOf(onset)
-    const meter = { numerator: bar.timeSignatureNumerator, denominator: bar.timeSignatureDenominator }
+    const meter = barTimeSignature(bar)
     const unit = ticksPerBeatOf(meter)
     // A pick-up bar is written short; its onsets sit where the full bar it stands for puts them, like the click counts them.
     const shift = bar.isAnacrusis ? clickOptionsOfTimeSignature(meter).beatsPerBar * unit - bar.calculateDuration() : 0
