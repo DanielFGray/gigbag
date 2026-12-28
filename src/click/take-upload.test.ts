@@ -46,3 +46,22 @@ test("a take whose name would leave its folder is refused, and the sender hears 
   }
   expect(received).toEqual([])
 })
+
+test("an audio type is stored under its whole subtype, or refused", async () => {
+  const received = serve()
+  const send = (name: string, type: string) =>
+    uploadTake("/takes", { name, audio: new Blob(["RIFF"], { type }), report: {} })
+  for (const [name, type] of [
+    ["wave", "audio/x-wav"],
+    ["mp4", "audio/x-m4a"],
+    ["opus", "audio/webm;codecs=opus"],
+  ] as const)
+    await Effect.runPromise(send(name, type))
+  expect(received.map((file) => file.name).filter((file) => !file.endsWith(".json"))).toEqual([
+    "wave.wav",
+    "mp4.m4a",
+    "opus.webm",
+  ])
+  const error = await Effect.runPromise(Effect.flip(send("vendor", "audio/vnd.wave")))
+  expect(error.message).toBe("That is not a take.")
+})

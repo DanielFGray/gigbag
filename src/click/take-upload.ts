@@ -55,8 +55,9 @@ export const readTakeUpload = Effect.fn("readTakeUpload")(function* (request: Re
   const { name, audio, report, score } = yield* Schema.decodeUnknownEffect(Form)(Object.fromEntries(form)).pipe(
     Effect.mapError(refused),
   )
-  // "audio/wav" is stored as .wav, "audio/webm;codecs=opus" as .webm.
-  const kind = /^audio\/([a-z0-9]+)/.exec(audio.type)?.[1]
+  // "audio/wav" and "audio/x-wav" are stored as .wav, "audio/webm;codecs=opus" as .webm. Any other subtype with a
+  // hyphen or a dot names no extension, and the take is refused.
+  const kind = /^audio\/(?:x-)?([a-z0-9]+)(?:;|$)/.exec(audio.type)?.[1]
   if (kind === undefined) return yield* refused()
   const files: Array<TakeFile> = [
     { name: `${name}.${kind}`, content: audio },
