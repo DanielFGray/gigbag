@@ -42,6 +42,12 @@ Limits of the record:
 - alphaTab keeps the song's starting tempo and instruments in the first bar. Inserting or removing the first bar carries them over.
 - A tied note cannot be given a fret: it has its origin's.
 
+## Tab entry
+
+`tab-session.ts` is the keyboard tab editor without its view: a cursor over one stringed staff and what each key does there. It changes the score only through `ScoreEditor`, so it has no undo of its own. It keeps, for each history node it made, where the cursor was before and after the edit. The second digit of a two-digit fret is its own edit, marked as joined, and undo and redo cross both.
+
+The techniques a key toggles are one table (`tab-techniques.ts`) that the key map, the toolbar and the session read.
+
 ## Cost
 
 An edit settles the score once and compares it with the record once. Both read the whole score, and the comparison takes two to four times as long as the settle. An undo, a redo and a jump of any length settle once and compare nothing.
