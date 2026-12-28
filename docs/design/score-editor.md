@@ -42,6 +42,28 @@ Limits of the record:
 - alphaTab keeps the song's starting tempo and instruments in the first bar. Inserting or removing the first bar carries them over.
 - A tied note cannot be given a fret: it has its origin's.
 
+## Hit testing
+
+`hitScore` (`src/editor/hit.ts`) answers what a point of the drawn score means: the bar and the notation drawn there, the beat's column, the string of a tab or the step of a staff, and where a new beat would go. An empty string or line is a position like any other. alphaTab's `getBeatAtPos` answers with a beat only.
+
+It reads alphaTab's bounds lookup. Where the lines of a bar are, and whether the bar's box is the score or the tab of its staff, only the drawing code knows, so the fork adds both to the lookup (`BarBounds.staffLines`, from `1.9.0-dfg.3`).
+
+A step is counted as `InstrumentArticulation.staffLine` is, so a drum hit's step is its articulation's. The drum lines are 5 to 9 pixels apart at scale 1, too close for a finger to choose a piece by height.
+
+## Drawing an edit
+
+After an edit the host draws again with `api.render`. With `{ firstChangedMasterBar, reuseViewport: true }` alphaTab lays out again only from the system that holds that bar (page layout with lazy loading). The bar to pass is the first one the edit's `ScoreChange` reaches, which can lie before the one the command named: `finish` takes a hammer-on off the note before a removed one. `TabEditor` does not pass it yet: it draws the whole score again with `api.renderScore`, and finds what a click is on with its own reading of the tab staff, not `hitScore`.
+
+Measured with `bun run bench:render`: Chromium 390 px wide, tablature, alphaTab's worker on, median of 9, a desktop under load from other work. Milliseconds for all of it drawn again, then from the edited bar on:
+
+| Score              | Edit in the middle | Edit in the last bar | Middle, CPU 4x slower |
+| ------------------ | ------------------ | -------------------- | --------------------- |
+| 32 bars, 1 track   | 15, 11             | 13, 7                | 74, 38                |
+| 200 bars, 1 track  | 64, 48             | 48, 31               | 120, 129              |
+| 200 bars, 4 tracks | 159, 145           | 185, 107             | 277, 257              |
+
+An edit in the first bar costs the same both ways. The kit adds no narrower re-layout: redrawing one system alone would have to know that no later system moves and no tie or slur into it changes, and drawing a long score costs about as much as the engine's own work on an edit (below).
+
 ## Tab entry
 
 `tab-session.ts` is the keyboard tab editor without its view: a cursor over one stringed staff and what each key does there. It changes the score only through `ScoreEditor`, so it has no undo of its own. It keeps, for each history node it made, where the cursor was before and after the edit. The second digit of a two-digit fret is its own edit, marked as joined, and undo and redo cross both.

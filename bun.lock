@@ -13,7 +13,7 @@
         "perfect-freehand": "1.2.3",
       },
       "devDependencies": {
-        "@coderline/alphatab": "https://github.com/DanielFGray/alphaTab/releases/download/v1.9.0-dfg.2/coderline-alphatab-1.9.0-dfg.2.tgz",
+        "@coderline/alphatab": "https://github.com/DanielFGray/alphaTab/releases/download/v1.9.0-dfg.3/coderline-alphatab-1.9.0-dfg.3.tgz",
         "@effect/tsgo": "0.67.7",
         "@happy-dom/global-registrator": "21.0.4",
         "@types/bun": "^1.4.4",
@@ -46,7 +46,7 @@
     "@tensorflow/tfjs": "4.22.0",
   },
   "packages": {
-    "@coderline/alphatab": ["@coderline/alphatab@https://github.com/DanielFGray/alphaTab/releases/download/v1.9.0-dfg.2/coderline-alphatab-1.9.0-dfg.2.tgz", { "peerDependencies": { "@coderline/alphatab-vite": "^1.9.0", "@coderline/alphatab-webpack": "^1.9.0" }, "optionalPeers": ["@coderline/alphatab-vite", "@coderline/alphatab-webpack"] }, "sha512-lJLBH8MdfIrh294n8FTJtUw+uhmPlGVcq+U2Xim8T6Teqch2UwqaSAQYbClumpQD34fvQON47CE6HnMYpMnYTw=="],
+    "@coderline/alphatab": ["@coderline/alphatab@https://github.com/DanielFGray/alphaTab/releases/download/v1.9.0-dfg.3/coderline-alphatab-1.9.0-dfg.3.tgz", { "peerDependencies": { "@coderline/alphatab-vite": "^1.9.0", "@coderline/alphatab-webpack": "^1.9.0" }, "optionalPeers": ["@coderline/alphatab-vite", "@coderline/alphatab-webpack"] }, "sha512-nRsx2rfLOLDcr/32mPbUlwuk/edTbEI5K7Mw6RJUuv3Z5Oo+h92tWOXtmV3i3OTYuDQmW1jegZAou+Q5/7ZNxQ=="],
 
     "@effect/tsgo": ["@effect/tsgo@0.67.7", "", { "optionalDependencies": { "@effect/tsgo-darwin-arm64": "0.67.7", "@effect/tsgo-darwin-x64": "0.67.7", "@effect/tsgo-linux-arm": "0.67.7", "@effect/tsgo-linux-arm64": "0.67.7", "@effect/tsgo-linux-x64": "0.67.7", "@effect/tsgo-win32-arm64": "0.67.7", "@effect/tsgo-win32-x64": "0.67.7" }, "bin": { "effect-tsgo": "dist/effect-tsgo.cjs" } }, "sha512-1OPkF+7L11BGGonHsgVgfplCqEq0AkoXWcr55hfs4KomhTdRhfSAzuHbRXWoloobVRNF3i7ZgABHm6xeJ5H9Tg=="],
 
