@@ -12,7 +12,6 @@ import type { ScoreCommand } from "./change.ts"
  * branch `redo` follows, and the tree is append-only, so a node stays valid as
  * long as its editor does.
  */
-
 export interface ScoreHistoryNode {
   /** Stable within one editor, for a UI that tracks the tree across updates. */
   readonly id: number

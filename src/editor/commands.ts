@@ -157,9 +157,10 @@ export function removeBeat(beat: model.Beat): ScoreCommand {
 
 /**
  * The command that inserts an empty bar before the bar at `index` (or after the
- * last bar, when `index` is the bar count), with the given time signature or the
- * bar before it's (or 4/4 at the start), one full-bar rest in its first voice, and
- * as many voices as the staff's first bar has.
+ * last bar, when `index` is the bar count). The bar takes the given time
+ * signature, else the one the bar before it has (or 4/4 at the start), one
+ * full-bar rest in its first voice, and as many voices as the staff's first bar
+ * has.
  */
 export function insertBar(
   score: model.Score,

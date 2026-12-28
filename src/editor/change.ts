@@ -12,10 +12,10 @@ export interface ScoreCommand {
   readonly label: string
   /**
    * Makes the change on the score, in place, and returns the command that reverses
-   * it exactly: applying it and then its inverse leaves the score as it was, and so
-   * does the reverse order. The command may read the score as it is to capture what
-   * its inverse needs (an old value, the objects a removal takes out). It must
-   * change nothing when it throws, so a rejected edit leaves the history intact.
+   * it exactly: applying it and then its inverse leaves the score as it was. The
+   * command may read the score as it is to capture what its inverse needs (an old
+   * value, the objects a removal takes out). It must change nothing when it
+   * throws, so a rejected edit leaves the history intact.
    */
   apply(score: model.Score): ScoreCommand
 }
