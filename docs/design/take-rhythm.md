@@ -17,7 +17,7 @@ The grids of the whole take are chosen together, as the least-cost path through 
 - A tuplet costs each of its points that has no note.
 - A change of grid costs a fixed amount. A lone tuplet pays it going in and coming out; a run of tuplets pays it twice in all.
 
-One stray note can never pay for a tuplet: the limit on a note's cost is below the price of two changes and a silent point. The constants, and the simulated takes that set them, are described in the code. They keep a straight take reading at least as well as rounding every note to a 16th.
+One stray note can never pay for a tuplet: the limit on a note's cost is below the price of two changes and a silent point. The constants, and the simulated takes that set them, are described in the code. In those simulations straight takes read about as well as with every note rounded to a 16th, or better: the one lower cell was sparse 16ths at 84 BPM with 15 ms of spread, 99 of 100 takes right against 100.
 
 The delay is found with the same costs: of the delays within half a 16th of the expected one, the one with the cheapest reading wins. A mean offset from the 16th grid would not do, since a tuplet's notes fall evenly around it.
 
@@ -25,7 +25,7 @@ The delay is found with the same costs: of the delays within half a 16th of the 
 
 ## Unsure beats
 
-A beat is unsure when a reading that puts its notes elsewhere costs little more than the chosen one. The review panel shows these beats.
+A beat is unsure when a reading that puts its notes elsewhere costs little more than the chosen one. `readTake` reports these beats in `unsureBeats`, for an app to show. Nothing in the kit shows them yet.
 
 ## Limits
 

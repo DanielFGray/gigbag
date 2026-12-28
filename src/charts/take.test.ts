@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { rhythmOfScore } from "../../test/rhythm.ts"
 import { random } from "../click/synth.ts"
 import { readPhrase } from "./phrase.ts"
 import { readTake, type TakeOptions } from "./take.ts"
@@ -35,21 +36,14 @@ const rhythmIn = (meters: TakeOptions["meters"], slots: ReadonlyArray<number>) =
     .map((bar, i) => `${signatures[i]}: ${bar}`)
 }
 
-/** What alphaTab reads from the take's alphaTex, bar by bar: duration, then "r" for a rest, "." for a dot, "[n/d]" for a tuplet, "~" for a tie. */
+/** What alphaTab reads from the take's alphaTex, as `rhythmOfScore` writes it. */
 function rhythm(tex: string | null): string {
   if (tex === null) throw new Error("no phrase")
   const read = readPhrase(tex, null)
   if (!("score" in read)) throw new Error(read.problems.map((p) => p.message).join("; "))
   const staff = read.score.tracks[0]!.staves[0]!
   expect(staff.showSlash && !staff.showStandardNotation && !staff.showTablature).toBe(true)
-  return staff.bars
-    .map((bar) =>
-      bar.voices[0]!.beats.map(
-        (b) =>
-          `${b.duration}${b.isRest ? "r" : ""}${".".repeat(b.dots)}${b.tupletNumerator > 0 ? `[${b.tupletNumerator}/${b.tupletDenominator}]` : ""}${b.notes.some((n) => n.isTieDestination) ? "~" : ""}`,
-      ).join(" "),
-    )
-    .join(" | ")
+  return rhythmOfScore(read.score)
 }
 
 const BEAT_MS = 60_000 / BPM
@@ -106,6 +100,18 @@ describe("readTake", () => {
     expect(readTake(late, options({ expectedDelayMs: 0 })).delayMs).toBeCloseTo(-30, -1)
     expect(rhythm(readTake(late, options({ expectedDelayMs: 0 })).tex)).toBe("16r 16 8~ 16~ 16 8~ 16~ 16 8~ 16~ 16 8~")
     expect(rhythm(readTake(late, options({ expectedDelayMs: 0, shift: -1 })).tex)).toBe("4 4 4 4")
+  })
+
+  test("the delay stays within half a 16th of the expected one, however early or late the notes are", () => {
+    // Half a 16th is 75 ms; these notes are 80 ms late, or as much early.
+    const beats = [0, 0.2, 0.4, 0.6, 0.8, 1, 2, 3]
+    const delayOf = (lateMs: number) =>
+      readTake(
+        beats.map((beat) => beat * BEAT_MS + lateMs),
+        options({ expectedDelayMs: 0 }),
+      ).delayMs
+    expect(delayOf(80)).toBe(75)
+    expect(delayOf(-80)).toBe(-75)
   })
 
   test("a bar whose notes sit between slots is flagged", () => {
@@ -202,8 +208,11 @@ describe("readTake", () => {
     expect(reading.unsureBeats).toEqual([])
   })
 
-  test("three straight quarters in a 3/4 bar are not bar-pulse triplets", () => {
-    expect(rhythmIn([meter(3, 4)], [0, 4, 8])).toEqual(["3/4: 4 4 4"])
+  test("five even notes over a 3/4 bar, which no undotted value writes, read as tied quintuplet 16ths", () => {
+    // Each note lasts 3/5 of a quarter: three quintuplet 16ths.
+    const notes = [0, 0.6, 1.2, 1.8, 2.4].map((beat) => beat * BEAT_MS)
+    const { tex } = readTake(notes, options({ expectedDelayMs: 0, meters: [meter(3, 4)] }))
+    expect(rhythm(tex)).toBe(repeat("16[5/4] 16[5/4]~ 16[5/4]~", 5))
   })
 
   test("inside a run of tuplets, a beat is written as simply as its notes allow", () => {
@@ -311,7 +320,8 @@ describe("readTake", () => {
         })
         const right = takes.filter((take) => rhythm(take.tex) === want)
         expect(right.length).toBeGreaterThanOrEqual(read * takes.length)
-        if (read === 1) expect(takes.filter((take) => take.unsureBeats.length > 0).length).toBeLessThanOrEqual(3)
+        // Seldom: one take in twenty.
+        expect(takes.filter((take) => take.unsureBeats.length > 0).length).toBeLessThanOrEqual(takes.length / 20)
       })
     }
   })

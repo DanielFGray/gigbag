@@ -1,4 +1,5 @@
 import { beatGroups, type TimeSignature } from "../click/timing.ts"
+import { TICKS_PER_QUARTER } from "./score-bars.ts"
 
 /**
  * Reading a take's rhythm: the notes of a recording played to the click become
@@ -13,17 +14,16 @@ import { beatGroups, type TimeSignature } from "../click/timing.ts"
  * cannot pay. Positions are in score ticks, where every grid point is whole.
  */
 
-/** Score ticks in a quarter note, a 16th (the slot a take is read in by default) and a dotted quarter. */
-const QUARTER = 960
-const SLOT = 240
-const DOTTED_QUARTER = 1440
+/** Score ticks in a 16th (the slot a take is read in by default) and in a dotted quarter. */
+const SLOT = TICKS_PER_QUARTER / 4
+const DOTTED_QUARTER = TICKS_PER_QUARTER * 1.5
 /** A bar whose notes sit, on average, this far from their grid points (in slots) is flagged. */
 const DRIFT_LIMIT = 0.25
 
 /**
  * The costs of a reading are negative log likelihoods, up to a constant. They
  * were tuned on simulated takes with 5 to 15 ms of timing spread at 84 to
- * 180 BPM, to read a straight take no worse than rounding to 16ths does.
+ * 180 BPM, to keep straight takes reading about as well as rounding to 16ths does.
  */
 /** The spread of a player's notes around the grid, as a standard deviation. */
 const TIMING_SPREAD_MS = 14
@@ -90,7 +90,7 @@ export function readTake(
   notesMs: ReadonlyArray<number>,
   { bpm, meters, expectedDelayMs, shift }: TakeOptions,
 ): TakeReading {
-  const msPerTick = 60_000 / bpm / QUARTER
+  const msPerTick = 60_000 / bpm / TICKS_PER_QUARTER
   // Positions in ticks from the first beat, moved by the shift, before the delay is taken off.
   const played = notesMs.map((ms) => ms / msPerTick).filter((tick) => tick > -SLOT / 2)
   const moved = played.map((tick) => tick + shift * SLOT)
@@ -105,28 +105,33 @@ export function readTake(
       beats,
       msPerTick,
     )
+  let cheapest = readAt(expected)
   let delay = expected
-  let least = Infinity
-  for (const offset of DELAY_OFFSETS) {
-    const { cost } = readAt(expected + offset * SLOT)
+  for (const offset of DELAY_OFFSETS.slice(1)) {
+    const trial = readAt(expected + offset * SLOT)
     // A tie, up to rounding error, keeps the delay nearer the expected one.
-    if (cost < least - 1e-6) {
-      least = cost
+    if (trial.cost < cheapest.cost - 1e-6) {
+      cheapest = trial
       delay = expected + offset * SLOT
     }
   }
-  delay += mean(readAt(delay).notes.map((n) => n.at - n.tick))
-  const { notes, tuplets, unsure } = readAt(delay)
+  // The offsets are steps; the notes' mean distance from their points gives the rest, inside the same half slot.
+  const refined = delay + mean(notesOf(cheapest).map((n) => n.at - n.tick))
+  delay = Math.min(expected + SLOT / 2, Math.max(expected - SLOT / 2, refined))
+  const reading = readAt(delay)
+  const notes = notesOf(reading)
 
   // Two notes can snap to one point.
   const starts = [...new Set(notes.map((n) => n.tick))].sort((a, b) => a - b)
   const firstBar = barIndexOf(bars, starts[0]!)
   return {
-    tex: slashStaff(starts, bars, tuplets),
+    tex: slashStaff(starts, bars, writtenTuplets(reading.chosen)),
     delayMs: delay * msPerTick,
     driftingBars: driftingBars(notes, bars, firstBar),
     // A first note just before a bar line can snap to it, and its own bar is not written.
-    unsureBeats: unsure.filter((b) => b.bar >= firstBar).map((b) => ({ bar: b.bar - firstBar, beat: b.index })),
+    unsureBeats: unsureBeats(reading, beats)
+      .filter((b) => b.bar >= firstBar)
+      .map((b) => ({ bar: b.bar - firstBar, beat: b.index })),
   }
 }
 
@@ -176,12 +181,12 @@ type Beat = Span & { readonly bar: number; readonly index: number; readonly barS
  * quarters do not fill, is one beat. No beat crosses a bar line.
  */
 function beatsOf(bars: ReadonlyArray<Bar>): ReadonlyArray<Beat> {
-  const quarters = (length: number) => Array<number>(length / QUARTER).fill(QUARTER)
+  const quarters = (length: number) => Array<number>(length / TICKS_PER_QUARTER).fill(TICKS_PER_QUARTER)
   return bars.flatMap((bar, i) => {
     const lengths =
       bar.meter.denominator <= 4
         ? quarters(bar.length)
-        : bar.groups.flatMap((g) => (g % QUARTER === 0 && g % DOTTED_QUARTER !== 0 ? quarters(g) : [g]))
+        : bar.groups.flatMap((g) => (g % TICKS_PER_QUARTER === 0 && g % DOTTED_QUARTER !== 0 ? quarters(g) : [g]))
     let start = bar.start
     return lengths.map((length, index) => {
       const beat = { bar: i, index, start, length, barSpan: bar }
@@ -193,17 +198,19 @@ function beatsOf(bars: ReadonlyArray<Bar>): ReadonlyArray<Beat> {
 
 type NoteValue = { readonly ticks: number; readonly duration: 1 | 2 | 4 | 8 | 16; readonly dotted: boolean }
 
+const plain = (duration: NoteValue["duration"]): NoteValue => ({
+  ticks: (4 * TICKS_PER_QUARTER) / duration,
+  duration,
+  dotted: false,
+})
+const dotted = (duration: NoteValue["duration"]): NoteValue => ({
+  ticks: (6 * TICKS_PER_QUARTER) / duration,
+  duration,
+  dotted: true,
+})
+
 /** Note values from longest to shortest. */
-const VALUES: ReadonlyArray<NoteValue> = [
-  { ticks: 3840, duration: 1, dotted: false },
-  { ticks: 2880, duration: 2, dotted: true },
-  { ticks: 1920, duration: 2, dotted: false },
-  { ticks: 1440, duration: 4, dotted: true },
-  { ticks: 960, duration: 4, dotted: false },
-  { ticks: 720, duration: 8, dotted: true },
-  { ticks: 480, duration: 8, dotted: false },
-  { ticks: 240, duration: 16, dotted: false },
-]
+const VALUES = [plain(1), dotted(2), plain(2), dotted(4), plain(4), dotted(8), plain(8), plain(16)]
 
 /** `count` even notes over a beat or a bar, in the time of `inTimeOf` written values. */
 type Tuplet = { readonly over: "beat" | "bar"; readonly count: 3 | 5 | 6; readonly inTimeOf: 2 | 4 }
@@ -227,7 +234,7 @@ type Written = Span & { readonly count: 3 | 5 | 6; readonly unit: number; readon
  * (three over 3/4 and five over 5/4 are the meter's own beats).
  */
 function tupletAt({ over, count, inTimeOf }: Tuplet, beat: Beat): Written | undefined {
-  if (over === "beat" && beat.length !== QUARTER) return undefined
+  if (over === "beat" && beat.length !== TICKS_PER_QUARTER) return undefined
   const { start, length } = over === "beat" ? beat : beat.barSpan
   const value = VALUES.find((v) => !v.dotted && v.ticks === length / inTimeOf)
   return value && { start, length, count, unit: length / count, value }
@@ -238,8 +245,24 @@ type Played = { readonly at: number; readonly gap: number }
 /** A note and the grid point it snaps to. */
 type Snapped = { readonly at: number; readonly tick: number }
 
+/** A beat read on one grid: its notes, what they cost there, and the tuplet when the grid is one. */
+type Fit = { readonly tuplet: Written | undefined; readonly cost: number; readonly notes: ReadonlyArray<Snapped> }
+
+/** The least-cost reading of a take at one delay, with the costs it was chosen from, by grid and then beat. */
+type Reading = {
+  readonly cost: number
+  /** Each beat on its grid. */
+  readonly chosen: ReadonlyArray<Fit>
+  readonly fits: ReadonlyArray<ReadonlyArray<Fit | undefined>>
+  readonly costs: ReadonlyArray<ReadonlyArray<number>>
+  /** The cheapest cost to reach each grid at each beat, the beat's own cost left out. */
+  readonly before: ReadonlyArray<ReadonlyArray<number>>
+}
+
+const notesOf = (reading: Reading): ReadonlyArray<Snapped> => reading.chosen.flatMap((fit) => fit.notes)
+
 /** The least-cost reading of the notes (sorted): one grid for each beat. */
-function chooseGrids(played: ReadonlyArray<Played>, beats: ReadonlyArray<Beat>, msPerTick: number) {
+function chooseGrids(played: ReadonlyArray<Played>, beats: ReadonlyArray<Beat>, msPerTick: number): Reading {
   const byBeat = beats.map((): Array<Played> => [])
   let current = 0
   for (const note of played) {
@@ -251,7 +274,7 @@ function chooseGrids(played: ReadonlyArray<Played>, beats: ReadonlyArray<Beat>, 
   // grid's points include both ends of its beat, so a note a little before a
   // beat snaps to it whichever grid each of the two beats has.
   const fits = GRIDS.map((grid) =>
-    beats.map((beat, b) => {
+    beats.map((beat, b): Fit | undefined => {
       const tuplet = grid === "16ths" ? undefined : tupletAt(grid, beat)
       if (grid !== "16ths" && tuplet === undefined) return undefined
       const { start, unit } = tuplet ?? { start: beat.start, unit: SLOT }
@@ -272,29 +295,18 @@ function chooseGrids(played: ReadonlyArray<Played>, beats: ReadonlyArray<Beat>, 
     })
   })
 
-  const overBar = GRIDS.map((grid) => grid !== "16ths" && grid.over === "bar")
-  const { path, through, total } = leastCostPath(costs, (from, to, b) => {
-    if (from === to) return 0
-    // Pulses over a bar start and end at bar lines.
-    const insideBar = b < beats.length && beats[b]!.index > 0
-    return insideBar && (overBar[from] || overBar[to]) ? Infinity : CHANGE_COST
-  })
+  const { path, total, before } = leastCostPath(costs, beats)
+  return { cost: total, chosen: path.map((g, b) => fits[g]![b]!), fits, costs, before }
+}
 
-  const chosen = path.map((g, b) => fits[g]![b]!)
-  const notes = chosen.flatMap((fit) => fit.notes)
-  const ticksOf = (fit: { readonly notes: ReadonlyArray<Snapped> }) => [...new Set(fit.notes.map((n) => n.tick))].join()
-  const unsure = beats.filter((_, b) =>
-    fits.some((ofGrid, g) => {
-      const other = ofGrid[b]
-      if (other === undefined || through[g]![b]! - total >= UNSURE_MARGIN) return false
-      return ticksOf(other) !== ticksOf(chosen[b]!)
-    }),
-  )
-  const tuplets = writtenTuplets(
-    chosen.flatMap((fit) => fit.tuplet ?? []),
-    notes,
-  )
-  return { cost: total, notes, tuplets, unsure }
+const OVER_BAR = GRIDS.map((grid) => grid !== "16ths" && grid.over === "bar")
+
+/** The cost of entering beat `b` on grid `to` after grid `from`; `b` is `beats.length` after the last beat. */
+function changeCost(beats: ReadonlyArray<Beat>, from: number, to: number, b: number): number {
+  if (from === to) return 0
+  // Pulses over a bar start and end at bar lines.
+  const insideBar = b < beats.length && beats[b]!.index > 0
+  return insideBar && (OVER_BAR[from] || OVER_BAR[to]) ? Infinity : CHANGE_COST
 }
 
 /**
@@ -316,61 +328,71 @@ function snap(played: ReadonlyArray<Played>, start: number, unit: number, msPerT
 }
 
 /**
- * The cheapest way through the steps, one choice at each (Viterbi's algorithm).
- * `costs[choice][step]` is a choice's own cost, and `change(from, to, step)`
- * the cost of entering `step` with `to` after `from`; the path starts from
- * choice 0 and returns to it after the last step. `through[choice][step]` is
- * the cost of the best path that makes that choice there.
+ * The cheapest way through the beats, one grid at each (Viterbi's algorithm).
+ * `costs[grid][beat]` is a beat's own cost on a grid. The path starts from
+ * 16ths and returns to them after the last beat.
  */
-function leastCostPath(
-  costs: ReadonlyArray<ReadonlyArray<number>>,
-  change: (from: number, to: number, step: number) => number,
-) {
-  const choices = costs.map((_, choice) => choice)
-  const steps = costs[0]!.length
-  // The cheapest cost to reach each choice at each step, and to go on from it to the end, its own cost left out.
+function leastCostPath(costs: Reading["costs"], beats: ReadonlyArray<Beat>) {
   const before = costs.map((): Array<number> => [])
-  const after = costs.map(() => Array<number>(steps).fill(0))
   const cameFrom: Array<ReadonlyArray<number>> = []
-  const enter = (to: number, step: number) => {
-    if (step === 0) return { cost: change(0, to, 0), from: 0 }
-    const ways = choices.map((from) => before[from]![step - 1]! + costs[from]![step - 1]! + change(from, to, step))
+  const enter = (to: number, b: number) => {
+    if (b === 0) return { cost: changeCost(beats, 0, to, 0), from: 0 }
+    const ways = costs.map((own, from) => before[from]![b - 1]! + own[b - 1]! + changeCost(beats, from, to, b))
     const cost = Math.min(...ways)
     return { cost, from: ways.indexOf(cost) }
   }
-  for (let step = 0; step < steps; step++) {
-    const entries = choices.map((to) => enter(to, step))
+  for (let b = 0; b < beats.length; b++) {
+    const entries = costs.map((_, to) => enter(to, b))
     entries.forEach((entry, to) => before[to]!.push(entry.cost))
     cameFrom.push(entries.map((entry) => entry.from))
   }
-  for (const from of choices) after[from]![steps - 1] = change(from, 0, steps)
-  for (let step = steps - 2; step >= 0; step--)
-    for (const from of choices)
-      after[from]![step] = Math.min(
-        ...choices.map((to) => change(from, to, step + 1) + costs[to]![step + 1]! + after[to]![step + 1]!),
-      )
-
-  const end = enter(0, steps)
-  const path = Array<number>(steps)
-  for (let step = steps - 1, choice = end.from; step >= 0; step--) {
-    path[step] = choice
-    choice = cameFrom[step]![choice]!
+  const end = enter(0, beats.length)
+  const path = Array<number>(beats.length)
+  for (let b = beats.length - 1, grid = end.from; b >= 0; b--) {
+    path[b] = grid
+    grid = cameFrom[b]![grid]!
   }
-  const through = costs.map((own, choice) =>
-    own.map((cost, step) => before[choice]![step]! + cost + after[choice]![step]!),
+  return { path, total: end.cost, before }
+}
+
+/** The beats where another grid, with the best path through it, puts the notes elsewhere for little more. */
+function unsureBeats({ cost, chosen, fits, costs, before }: Reading, beats: ReadonlyArray<Beat>): ReadonlyArray<Beat> {
+  // The cheapest cost to go on from each grid at each beat to the end, the beat's own cost left out.
+  const after = costs.map((_, from) => {
+    const toEnd = Array<number>(beats.length)
+    toEnd[beats.length - 1] = changeCost(beats, from, 0, beats.length)
+    return toEnd
+  })
+  for (let b = beats.length - 2; b >= 0; b--)
+    for (const [from, toEnd] of after.entries())
+      toEnd[b] = Math.min(
+        ...costs.map((own, to) => changeCost(beats, from, to, b + 1) + own[b + 1]! + after[to]![b + 1]!),
+      )
+  const ticksOf = (fit: Fit) => [...new Set(fit.notes.map((n) => n.tick))].join()
+  return beats.filter((_, b) =>
+    fits.some((ofGrid, g) => {
+      const other = ofGrid[b]
+      if (other === undefined) return false
+      if (before[g]![b]! + costs[g]![b]! + after[g]![b]! - cost >= UNSURE_MARGIN) return false
+      return ticksOf(other) !== ticksOf(chosen[b]!)
+    }),
   )
-  return { path, total: end.cost, through }
 }
 
 /**
  * The tuplets the score shows. A tuplet whose notes all sit on 16ths is written
  * plainly, and a sextuplet whose notes all sit on triplet 8ths as a triplet.
  */
-function writtenTuplets(tuplets: ReadonlyArray<Written>, notes: ReadonlyArray<Snapped>): ReadonlyArray<Written> {
-  // A tuplet over a bar comes once from each of the bar's beats.
-  const spans = new Map(tuplets.map((tuplet) => [tuplet.start, tuplet]))
-  return [...spans.values()].flatMap((tuplet): ReadonlyArray<Written> => {
-    const offsets = notes.map((n) => n.tick - tuplet.start).filter((offset) => offset > 0 && offset < tuplet.length)
+function writtenTuplets(chosen: Reading["chosen"]): ReadonlyArray<Written> {
+  // Only a tuplet's own beats put notes inside it; a tuplet over a bar has several.
+  const spans = new Map<number, { readonly tuplet: Written; readonly offsets: Array<number> }>()
+  for (const { tuplet, notes } of chosen) {
+    if (tuplet === undefined) continue
+    const span = spans.get(tuplet.start) ?? { tuplet, offsets: [] }
+    spans.set(tuplet.start, span)
+    for (const { tick } of notes) if (tick < tuplet.start + tuplet.length) span.offsets.push(tick - tuplet.start)
+  }
+  return [...spans.values()].flatMap(({ tuplet, offsets }): ReadonlyArray<Written> => {
     const allOn = (unit: number) => offsets.every((offset) => offset % unit === 0)
     if (allOn(SLOT)) return []
     const unit = 2 * tuplet.unit

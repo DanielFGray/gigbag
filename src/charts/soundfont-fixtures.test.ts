@@ -9,11 +9,12 @@ import { describe, expect, test } from "bun:test"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import type { model } from "@coderline/alphatab"
+import { rhythmOfScore } from "../../test/rhythm.ts"
 import { LEAD_SECONDS, listen, matchOnsets } from "../../scripts/onsets.ts"
 import { readWav, SAMPLE_RATE } from "../../scripts/soundfont.ts"
 import { readPhrase } from "./phrase.ts"
+import { barTimeSignature } from "./score-bars.ts"
 import { type ScoreOnset, scoreOnsets } from "./score-onsets.ts"
-import type { TimeSignature } from "../click/timing.ts"
 import { readTake } from "./take.ts"
 
 const DIR = join(import.meta.dir, "../../test/fixtures/soundfont")
@@ -25,6 +26,8 @@ type Fixture = {
   readonly score: model.Score
   readonly onsets: ReadonlyArray<ScoreOnset>
   readonly audio: Float32Array
+  /** The seconds after the lead where the listener hears a note in the clip. */
+  readonly heard: ReadonlyArray<number>
 }
 
 function load(name: string): Fixture {
@@ -33,7 +36,11 @@ function load(name: string): Fixture {
     throw new Error(`${name}: ${read.problems.map((p) => `${p.line}:${p.column} ${p.message}`).join("; ")}`)
   const score = read.score
   const onsets = scoreOnsets(score, { track: 0, bars: { first: 0, last: score.masterBars.length - 1 }, speed: 1 })
-  return { name, score, onsets, audio: readWav(readFileSync(join(DIR, `${name}.wav`))) }
+  const audio = readWav(readFileSync(join(DIR, `${name}.wav`)))
+  const heard = listen(audio, SAMPLE_RATE, 0).flatMap((placement) =>
+    placement.frame === undefined ? [] : [placement.frame / SAMPLE_RATE - LEAD_SECONDS],
+  )
+  return { name, score, onsets, audio, heard }
 }
 
 const fixtures = readdirSync(DIR)
@@ -45,14 +52,11 @@ const fixtures = readdirSync(DIR)
 describe("soundfont fixtures", () => {
   for (const fixture of fixtures) {
     test(`${fixture.name} pairs its clip with its alphaTex`, () => {
-      const { name, onsets, audio } = fixture
+      const { name, onsets, audio, heard } = fixture
       expect(onsets.length, name).toBeGreaterThan(0)
       const last = onsets.at(-1)!
       expect(audio.length / SAMPLE_RATE, `${name} clip covers its last written note`).toBeGreaterThanOrEqual(
         (last.atMs + last.durationMs) / 1000,
-      )
-      const heard = listen(audio, SAMPLE_RATE, 0).flatMap((placement) =>
-        placement.frame === undefined ? [] : [placement.frame / SAMPLE_RATE - LEAD_SECONDS],
       )
       const matched = matchOnsets(
         onsets.map((onset) => onset.atMs / 1000),
@@ -138,37 +142,25 @@ describe("soundfont fixtures", () => {
     expect(onsets.some((onset) => onset.pitches.length === 4)).toBe(true)
   })
 
-  const rhythmOf = (score: model.Score) =>
-    score.tracks[0]!.staves[0]!.bars.map((bar) =>
-      bar.voices[0]!.beats.map(
-        (b) =>
-          `${b.duration}${b.isRest ? "r" : ""}${".".repeat(b.dots)}${b.tupletNumerator > 0 ? `[${b.tupletNumerator}/${b.tupletDenominator}]` : ""}${b.notes.some((n) => n.isTieDestination) ? "~" : ""}`,
-      ).join(" "),
-    ).join(" | ")
-
-  for (const { name, meter } of [
-    { name: "straight-16ths", meter: { numerator: 4, denominator: 4 } },
-    { name: "triplets", meter: { numerator: 4, denominator: 4 } },
-    { name: "quintuplets", meter: { numerator: 4, denominator: 4 } },
-    { name: "five-over-four", meter: { numerator: 4, denominator: 4 } },
-    { name: "seven-eight", meter: { numerator: 7, denominator: 8 } },
-    { name: "fifteen-sixteen", meter: { numerator: 15, denominator: 16 } },
-  ] as ReadonlyArray<{ name: string; meter: TimeSignature }>) {
+  for (const name of [
+    "straight-16ths",
+    "triplets",
+    "quintuplets",
+    "five-over-four",
+    "seven-eight",
+    "fifteen-sixteen",
+  ]) {
     test(`${name} reads back with the rhythm of its alphaTex`, () => {
       const fixture = fixtures.find((f) => f.name === name)!
-      const heard = listen(fixture.audio, SAMPLE_RATE, 0).flatMap((p) =>
-        p.frame === undefined ? [] : [(p.frame / SAMPLE_RATE - LEAD_SECONDS) * 1000],
+      const [first, ...rest] = fixture.score.masterBars.map(barTimeSignature)
+      const reading = readTake(
+        fixture.heard.map((seconds) => seconds * 1000),
+        { bpm: fixture.score.tempo, meters: [first!, ...rest], expectedDelayMs: 0, shift: 0 },
       )
-      const reading = readTake(heard, {
-        bpm: fixture.score.tempo,
-        meters: [meter],
-        expectedDelayMs: 0,
-        shift: 0,
-      })
       expect(reading.tex).not.toBeNull()
       const read = readPhrase(reading.tex!, fixture.score.tempo)
       if (!("score" in read)) throw new Error(read.problems.map((p) => p.message).join("; "))
-      expect(rhythmOf(read.score)).toBe(rhythmOf(fixture.score))
+      expect(rhythmOfScore(read.score)).toBe(rhythmOfScore(fixture.score))
       const onsets = scoreOnsets(read.score, {
         track: 0,
         bars: { first: 0, last: read.score.masterBars.length - 1 },
