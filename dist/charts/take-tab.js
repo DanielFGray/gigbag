@@ -12,13 +12,24 @@ import { STANDARD_TUNING } from "./voicing.js";
  * Writes a reading as tab. `heard` is `onsetPitches` of the reading's
  * `onsetsMs`, and `tuning` the pitch of each open string of the track, lowest
  * string first. A note with no playable pitch is written as a dead note.
+ * `fixes` are a person's corrections, keyed by the note's time in `onsetsMs`.
  */
-export function takeTab({ staff, onsetsMs }, heard, tuning = STANDARD_TUNING) {
+export function takeTab({ staff, onsetsMs }, heard, tuning = STANDARD_TUNING, fixes = new Map()) {
     if (heard.length !== onsetsMs.length)
         throw new Error(`The take has ${onsetsMs.length} notes, and pitches for ${heard.length}.`);
     if (staff === null)
-        return { tex: null, leftOut: [] };
-    const shapes = fingering(heard.map((note) => note?.pitches ?? []), tuning);
+        return { tex: null, leftOut: [], shapes: [], chords: [] };
+    const fixed = onsetsMs.map((ms) => fixes.get(ms));
+    const fingered = fingering(heard.map((note) => note?.pitches ?? []), tuning);
+    const shapes = fingered.map((shape, i) => fixed[i]?.shape ?? shape);
+    const chords = shapes.map((shape, i) => {
+        const renamed = fixed[i]?.chord;
+        // alphaTex quotes the name.
+        if (renamed !== undefined)
+            return renamed?.replace(/["\\]/g, "") || null;
+        const pitches = fixed[i]?.shape ? shape.map((p) => tuning[p.string] + p.fret) : (heard[i]?.pitches ?? []);
+        return nameChord(pitches);
+    });
     // alphaTex counts strings from the highest, which is 1.
     const stringOf = (index) => tuning.length - index;
     const openStrings = tuning.toReversed().map((pitch) => model.Tuning.getTextForTuning(pitch, true));
@@ -31,12 +42,14 @@ export function takeTab({ staff, onsetsMs }, heard, tuning = STANDARD_TUNING) {
                 return `x.${stringOf(0)}${tie}`;
             return notes.length === 1 ? notes[0] : `(${notes.join(" ")})`;
         },
-        soundsMs: (i) => (shapes[i].length === 0 ? undefined : heard[i].soundsMs),
-        chords: heard.map((note) => note && nameChord(note.pitches)),
+        soundsMs: (i) => (shapes[i].length === 0 ? undefined : heard[i]?.soundsMs),
+        chords,
     });
     const leftOut = heard.flatMap((note, onset) => {
+        if (fixed[onset]?.shape)
+            return [];
         const played = new Set(shapes[onset].map((p) => tuning[p.string] + p.fret));
         return (note?.pitches ?? []).filter((pitch) => !played.has(pitch)).map((pitch) => ({ onset, pitch }));
     });
-    return { tex, leftOut };
+    return { tex, leftOut, shapes, chords };
 }

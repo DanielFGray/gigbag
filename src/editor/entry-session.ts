@@ -24,6 +24,7 @@ import {
   setDuration,
   setDynamics,
   setTuplet,
+  writeBar,
   writeFret,
   type BarCopy,
 } from "./commands.ts"
@@ -63,6 +64,8 @@ export type EntryAction =
   | { readonly type: "deleteBar" }
   | { readonly type: "copyBar" }
   | { readonly type: "pasteBar" }
+  /** Writes a copied bar over the bar at `bar`, as accepting a bar of a take does. */
+  | { readonly type: "writeBar"; readonly bar: number; readonly copy: BarCopy }
   | { readonly type: "delete" }
   | { readonly type: "insertBeat" }
   | { readonly type: "duration"; readonly duration: NoteValue }
@@ -243,6 +246,8 @@ export class EntrySession {
         const after = { ...cursor, bar: cursor.bar + 1, beat: 0 }
         return this.edit(pasteBar(this.staff, cursor.bar + 1, this.copied), after)
       }
+      case "writeBar":
+        return this.edit(writeBar(this.staff, action.bar, action.copy), { ...cursor, bar: action.bar, beat: 0 })
       case "delete":
         return this.remove()
       case "insertBeat":

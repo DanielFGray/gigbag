@@ -52,17 +52,30 @@ export function takeTex({ staff }, chords) {
  * Its delay is the one within half a slot of the expected delay that gives the
  * least-cost reading. Sounds during the count-in are not notes.
  */
-export function readTake(notesMs, { bpm, meters, expectedDelayMs, shift }) {
+export function readTake(notesMs, { bpm, meters, expectedDelayMs, shift, barCount, grids = [] }) {
     const msPerTick = 60_000 / bpm / TICKS_PER_QUARTER;
     // Positions in ticks from the first beat, moved by the shift, before the delay is taken off.
     const played = notesMs.filter((ms) => ms / msPerTick > -SLOT / 2);
     const moved = played.map((ms) => ms / msPerTick + shift * SLOT);
     const expected = expectedDelayMs / msPerTick;
-    const bars = barsOver(meters, (moved[0] ?? 0) - expected - SLOT, (moved.at(-1) ?? 0) - expected + SLOT);
+    const last = (moved.at(-1) ?? 0) - expected + SLOT;
+    const bars = barsOver(meters, (moved[0] ?? 0) - expected - SLOT, last, barCount ?? 0);
     if (played.length === 0)
-        return { tex: null, staff: null, onsetsMs: [], delayMs: expectedDelayMs, driftingBars: [], unsureBeats: [] };
+        return {
+            tex: null,
+            staff: null,
+            onsetsMs: [],
+            delayMs: expectedDelayMs,
+            driftingBars: [],
+            unsureBeats: [],
+            beats: [],
+            outside: 0,
+        };
     const beats = beatsOf(bars);
-    const readAt = (delay) => chooseGrids(moved.map((tick, i) => ({ at: tick - delay, gap: i === 0 ? Infinity : tick - moved[i - 1], ms: played[i] })), beats, msPerTick);
+    // The first bar after the count-in, which `barCount` and `grids` count from.
+    const opening = barIndexOf(bars, 0);
+    const forced = beats.map((beat) => grids.find((g) => g.bar === beat.bar - opening && g.beat === beat.index)?.grid);
+    const readAt = (delay) => chooseGrids(moved.map((tick, i) => ({ at: tick - delay, gap: i === 0 ? Infinity : tick - moved[i - 1], ms: played[i] })), beats, msPerTick, forced);
     let cheapest = readAt(expected);
     let delay = expected;
     for (const offset of DELAY_OFFSETS.slice(1)) {
@@ -82,19 +95,36 @@ export function readTake(notesMs, { bpm, meters, expectedDelayMs, shift }) {
     const firstAt = new Map();
     for (const { tick, ms } of notes)
         firstAt.set(tick, Math.min(ms, firstAt.get(tick) ?? ms));
-    const starts = [...firstAt.keys()].sort((a, b) => a - b);
-    const firstBar = barIndexOf(bars, starts[0]);
-    const staff = { starts, bars, tuplets: writtenTuplets(reading.chosen), msPerTick };
+    const snapped = [...firstAt.keys()].sort((a, b) => a - b);
+    const from = barCount === undefined ? barIndexOf(bars, snapped[0]) : opening;
+    const count = barCount ?? barIndexOf(bars, snapped.at(-1)) - from + 1;
+    const end = bars[from + count - 1].start + bars[from + count - 1].length;
+    const starts = snapped.filter((tick) => tick >= bars[from].start && tick < end);
+    const staff = { starts, bars, tuplets: writtenTuplets(reading.chosen), msPerTick, from, count };
+    const written = ({ bar }) => bar >= from && bar < from + count;
     return {
         tex: writeStaff(staff, SLASH_STAFF),
         staff,
         onsetsMs: starts.map((tick) => firstAt.get(tick)),
         delayMs: delay * msPerTick,
-        driftingBars: driftingBars(notes, bars, firstBar),
+        driftingBars: driftingBars(notes, bars, from).filter((b) => b.bar >= 0 && b.bar < count),
         // A first note just before a bar line can snap to it, and its own bar is not written.
         unsureBeats: unsureBeats(reading, beats)
-            .filter((b) => b.bar >= firstBar)
-            .map((b) => ({ bar: b.bar - firstBar, beat: b.index })),
+            .filter(written)
+            .map((b) => ({ bar: b.bar - from, beat: b.index })),
+        beats: beats.flatMap((beat, i) => written(beat)
+            ? [
+                {
+                    bar: beat.bar - from,
+                    beat: beat.index,
+                    start: beat.start - beat.barSpan.start,
+                    length: beat.length,
+                    grid: reading.grids[i],
+                    grids: beatGridsOf(beat),
+                },
+            ]
+            : []),
+        outside: snapped.length - starts.length,
     };
 }
 /** alphaTex puts a tie on the note, and a dot or a tuplet on the beat: `C4{t}.4{d}`. */
@@ -109,7 +139,7 @@ const SLASH_STAFF = {
  * snap to the end of its bar. A shift can move a note before the first beat;
  * the bars there have the first meter.
  */
-function barsOver(meters, first, last) {
+function barsOver(meters, first, last, count) {
     const barAt = (meter, start) => {
         const groups = beatGroups(meter);
         const slots = (meter.numerator * 16) / meter.denominator;
@@ -121,7 +151,7 @@ function barsOver(meters, first, last) {
     const before = Math.max(0, Math.ceil(-first / opening.length));
     const bars = Array.from({ length: before }, (_, i) => ({ ...opening, start: (i - before) * opening.length }));
     let start = 0;
-    for (let i = 0; bars.length === before || bars.at(-1).start <= last; i++) {
+    for (let i = 0; bars.length - before <= Math.max(0, count - 1) || bars.at(-1).start <= last; i++) {
         const bar = barAt(meters[Math.min(i, meters.length - 1)], start);
         bars.push(bar);
         start += bar.length;
@@ -169,6 +199,10 @@ const GRIDS = [
     { over: "bar", count: 3, inTimeOf: 2 },
     { over: "bar", count: 5, inTimeOf: 4 },
 ];
+const gridName = (grid) => grid === "16ths" ? grid : `${grid.over}-${grid.count}`;
+const beatGridsOf = (beat) => GRIDS.flatMap((grid) => grid === "16ths" || (grid.over === "beat" && tupletAt(grid, beat) !== undefined)
+    ? [gridName(grid)]
+    : []);
 /**
  * The tuplet written over the beat or its bar, or undefined where the grid does
  * not apply: the beat is not a quarter, or no undotted value writes the pulses
@@ -182,8 +216,11 @@ function tupletAt({ over, count, inTimeOf }, beat) {
     return value && { start, length, count, unit: length / count, value };
 }
 const notesOf = (reading) => reading.chosen.flatMap((fit) => fit.notes);
-/** The least-cost reading of the notes (sorted): one grid for each beat. */
-function chooseGrids(played, beats, msPerTick) {
+/**
+ * The least-cost reading of the notes (sorted): one grid for each beat, the
+ * `forced` one where a beat has one that applies to it.
+ */
+function chooseGrids(played, beats, msPerTick, forced) {
     const byBeat = beats.map(() => []);
     let current = 0;
     for (const note of played) {
@@ -201,10 +238,11 @@ function chooseGrids(played, beats, msPerTick) {
         const { start, unit } = tuplet ?? { start: beat.start, unit: SLOT };
         return { tuplet, ...snap(byBeat[b], start, unit, msPerTick) };
     }));
-    const costs = fits.map((ofGrid) => {
+    const applies = beats.map((beat, b) => (beatGridsOf(beat).includes(forced[b]) ? forced[b] : undefined));
+    const costs = fits.map((ofGrid, g) => {
         const sounded = new Set(ofGrid.flatMap((fit) => fit?.notes.map((n) => n.tick) ?? []));
         return ofGrid.map((fit, b) => {
-            if (fit === undefined)
+            if (fit === undefined || (applies[b] !== undefined && applies[b] !== gridName(GRIDS[g])))
                 return Infinity;
             if (fit.tuplet === undefined)
                 return fit.cost;
@@ -215,7 +253,14 @@ function chooseGrids(played, beats, msPerTick) {
         });
     });
     const { path, total, before } = leastCostPath(costs, beats);
-    return { cost: total, chosen: path.map((g, b) => fits[g][b]), fits, costs, before };
+    return {
+        cost: total,
+        chosen: path.map((g, b) => fits[g][b]),
+        grids: path.map((g) => gridName(GRIDS[g])),
+        fits,
+        costs,
+        before,
+    };
 }
 const OVER_BAR = GRIDS.map((grid) => grid !== "16ths" && grid.over === "bar");
 /** The cost of entering beat `b` on grid `to` after grid `from`; `b` is `beats.length` after the last beat. */
@@ -327,8 +372,8 @@ function writtenTuplets(chosen) {
  * chord name is written where it changes the chord sounding, the last one
  * written (`unchanged` in charts/spelling); a note with no name does not end it.
  */
-export function writeStaff({ starts, bars, tuplets, msPerTick }, { header, note, soundsMs, chords }) {
-    const written = bars.slice(barIndexOf(bars, starts[0]), barIndexOf(bars, starts.at(-1)) + 1);
+export function writeStaff({ starts, bars, tuplets, msPerTick, from, count }, { header, note, soundsMs, chords }) {
+    const written = bars.slice(from, from + count);
     const beats = written.map(() => []);
     // A note longer than one value continues as tied notes; a rest needs no tie.
     const write = (from, to, index, chord) => pieces(from, to, written, tuplets).forEach((piece, i) => {
@@ -341,9 +386,10 @@ export function writeStaff({ starts, bars, tuplets, msPerTick }, { header, note,
         const braces = effects.length > 0 ? `{${effects.join(" ")}}` : "";
         beats[piece.bar].push(`${head}.${piece.value.duration}${braces}`);
     });
-    if (starts[0] > written[0].start)
-        write(written[0].start, starts[0], null, null);
     const end = written.at(-1).start + written.at(-1).length;
+    const opening = starts[0] ?? end;
+    if (opening > written[0].start)
+        write(written[0].start, opening, null, null);
     let sounding = null;
     starts.forEach((start, i) => {
         const chord = chords[i] ?? null;
@@ -352,7 +398,10 @@ export function writeStaff({ starts, bars, tuplets, msPerTick }, { header, note,
             sounding = chord;
         const next = starts[i + 1] ?? end;
         const sounds = soundsMs(i);
-        const stops = sounds === undefined ? next : stopOf(start, start + sounds / msPerTick, next, tuplets);
+        // With no end heard, the last note holds to the end of its own bar and not of the bars asked for.
+        const bar = bars[barIndexOf(bars, start)];
+        const held = starts[i + 1] ?? bar.start + bar.length;
+        const stops = sounds === undefined ? held : stopOf(start, start + sounds / msPerTick, next, tuplets);
         write(start, stops, i, changes ? chord : null);
         if (stops < next)
             write(stops, next, null, null);

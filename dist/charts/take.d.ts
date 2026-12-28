@@ -21,6 +21,34 @@ export type TakeOptions = {
      * land, so a tuplet moved onto a beat reads as one.
      */
     readonly shift: number;
+    /**
+     * How many bars the take was played over, from the first beat after the
+     * count-in: exactly these are written, silent ones as rests, and a note that
+     * lands outside them is left out. Without it, the staff runs from the bar of
+     * the first note to the bar of the last.
+     */
+    readonly barCount?: number;
+    /** Beats to read on a grid of the player's choosing, by `bar` and `beat` as `TakeReading.beats` counts them. */
+    readonly grids?: ReadonlyArray<{
+        readonly bar: number;
+        readonly beat: number;
+        readonly grid: BeatGrid;
+    }>;
+};
+/** A grid one beat can be read on: 16ths, or a tuplet of 3, 5 or 6 over the beat. */
+export type BeatGrid = "16ths" | "beat-3" | "beat-5" | "beat-6";
+/** A beat's grid as read, which can be part of 3 or 5 pulses over its bar. */
+export type GridName = BeatGrid | "bar-3" | "bar-5";
+export type ReadBeat = {
+    readonly bar: number;
+    readonly beat: number;
+    /** Where the beat starts in its bar, and how long it is, in score ticks. */
+    readonly start: number;
+    readonly length: number;
+    /** The grid it was read on. */
+    readonly grid: GridName;
+    /** The grids it can be read on instead, its own included. */
+    readonly grids: ReadonlyArray<BeatGrid>;
 };
 export type TakeReading = {
     /** A slash staff, or null when no note was played after the count-in. */
@@ -50,6 +78,10 @@ export type TakeReading = {
         readonly bar: number;
         readonly beat: number;
     }>;
+    /** Every beat of the written bars, in order. `bar` and `beat` count as `unsureBeats` does. */
+    readonly beats: ReadonlyArray<ReadBeat>;
+    /** How many notes landed outside the `barCount` bars and were left out. */
+    readonly outside: number;
 };
 /** The notes of a take placed in bars: where each starts, in ticks from the first beat, and the tuplets they are written in. */
 export type TakeStaff = {
@@ -57,6 +89,9 @@ export type TakeStaff = {
     readonly bars: ReadonlyArray<Bar>;
     readonly tuplets: ReadonlyArray<Written>;
     readonly msPerTick: number;
+    /** The bars to write: `count` of `bars` from index `from`. */
+    readonly from: number;
+    readonly count: number;
 };
 /**
  * The staff of a reading with a chord name above each note that has one:
@@ -71,7 +106,7 @@ export declare function takeTex({ staff }: TakeReading, chords: ReadonlyArray<st
  * Its delay is the one within half a slot of the expected delay that gives the
  * least-cost reading. Sounds during the count-in are not notes.
  */
-export declare function readTake(notesMs: ReadonlyArray<number>, { bpm, meters, expectedDelayMs, shift }: TakeOptions): TakeReading;
+export declare function readTake(notesMs: ReadonlyArray<number>, { bpm, meters, expectedDelayMs, shift, barCount, grids }: TakeOptions): TakeReading;
 /** What a staff writes on the notes of a take. */
 export type StaffContent = {
     /** The alphaTex before the first bar. */
@@ -113,5 +148,5 @@ export type Written = Span & {
  * chord name is written where it changes the chord sounding, the last one
  * written (`unchanged` in charts/spelling); a note with no name does not end it.
  */
-export declare function writeStaff({ starts, bars, tuplets, msPerTick }: TakeStaff, { header, note, soundsMs, chords }: StaffContent): string;
+export declare function writeStaff({ starts, bars, tuplets, msPerTick, from, count }: TakeStaff, { header, note, soundsMs, chords }: StaffContent): string;
 export {};

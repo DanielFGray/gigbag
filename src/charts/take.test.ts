@@ -387,3 +387,24 @@ describe("readTake", () => {
     }
   })
 })
+
+describe("readTake over chosen bars", () => {
+  test("writes exactly the bars asked for, silent ones as rests", () => {
+    const reading = readTake([2400], options({ expectedDelayMs: 0, barCount: 3 }))
+
+    expect(reading.tex).toBe("\\staff {slash}\n\\ts 4 4 r.1 | C4.1 | r.1")
+    expect(reading.beats.length).toBe(12)
+  })
+
+  test("reads a beat on the grid it is told to", () => {
+    // Beat 2 of bar 1 played as three even notes.
+    const triplet = [600, 800, 1000]
+    const heard = readTake(triplet, options({ expectedDelayMs: 0 }))
+    expect(heard.beats[1]!.grid).toBe("beat-3")
+
+    const told = readTake(triplet, options({ expectedDelayMs: 0, grids: [{ bar: 0, beat: 1, grid: "16ths" }] }))
+
+    expect(told.beats[1]!.grid).toBe("16ths")
+    expect(told.tex).not.toContain("tu 3")
+  })
+})

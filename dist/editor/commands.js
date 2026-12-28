@@ -302,6 +302,62 @@ export function pasteBar(staff, index, copy) {
     };
 }
 /**
+ * The command that replaces the first voice of the bar at `index` of `staff`
+ * with a copied bar's, as accepting a bar of a take's draft does. The bar keeps
+ * its time signature, which must be the copy's, and its other voices. Chord
+ * names come with it. A note tied from the bar before is struck where that bar
+ * no longer ends on it, and a tie the copied score carries into its next bar is
+ * made again where the score's next bar begins with that note.
+ */
+export function writeBar(staff, index, copy) {
+    return {
+        label: "write bar",
+        apply(score) {
+            if (staff.track.score !== score)
+                throw new Error("the staff is not in the score");
+            checkIndex("bar", index, score.masterBars.length - 1);
+            const { numerator, denominator } = copy.timeSignature;
+            const master = score.masterBars[index];
+            if (master.timeSignatureNumerator !== numerator || master.timeSignatureDenominator !== denominator)
+                throw new Error("the bar has another time signature");
+            const read = model.JsonConverter.jsObjectToScore(copy.score, new Settings());
+            const from = read.tracks[copy.track].staves[copy.staff];
+            const bar = staff.bars[index];
+            const voice = bar.voices[0];
+            const source = from.bars[copy.bar].voices[0];
+            for (const beat of source.beats) {
+                const chord = beat.chordId === null ? undefined : from.chords?.get(beat.chordId);
+                if (chord)
+                    beat.chordId = adoptChord(staff, chord);
+            }
+            voice.beats = source.beats;
+            const before = staff.bars[index - 1]?.voices[0].beats.at(-1)?.notes ?? [];
+            for (const note of voice.beats[0].notes) {
+                if (note.isTieDestination && !before.some((n) => n.string === note.string && n.fret === note.fret))
+                    note.isTieDestination = false;
+            }
+            const tied = from.bars[copy.bar + 1]?.voices[0].beats[0].notes.filter((n) => n.isTieDestination) ?? [];
+            const next = staff.bars[index + 1]?.voices[0].beats[0].notes ?? [];
+            for (const { string, fret } of tied) {
+                const note = next.find((n) => n.string === string && n.fret === fret);
+                if (note)
+                    note.isTieDestination = true;
+            }
+        },
+    };
+}
+/** The id of the staff's chord of this name, adding `chord` to the staff when it has none. */
+function adoptChord(staff, chord) {
+    const known = [...(staff.chords ?? [])].find(([, held]) => held.name === chord.name);
+    if (known)
+        return known[0];
+    let id = chord.name;
+    for (let n = 2; staff.hasChord(id); n++)
+        id = `${chord.name} ${n}`;
+    staff.addChord(id, chord);
+    return id;
+}
+/**
  * The command that inserts a rest at `index` in a voice's beats, as a pick from a
  * rest palette does. Its length is a note value, or a whole rhythm.
  */

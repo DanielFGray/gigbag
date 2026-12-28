@@ -63,6 +63,32 @@ export type TakeOptions = {
    * land, so a tuplet moved onto a beat reads as one.
    */
   readonly shift: number
+  /**
+   * How many bars the take was played over, from the first beat after the
+   * count-in: exactly these are written, silent ones as rests, and a note that
+   * lands outside them is left out. Without it, the staff runs from the bar of
+   * the first note to the bar of the last.
+   */
+  readonly barCount?: number
+  /** Beats to read on a grid of the player's choosing, by `bar` and `beat` as `TakeReading.beats` counts them. */
+  readonly grids?: ReadonlyArray<{ readonly bar: number; readonly beat: number; readonly grid: BeatGrid }>
+}
+
+/** A grid one beat can be read on: 16ths, or a tuplet of 3, 5 or 6 over the beat. */
+export type BeatGrid = "16ths" | "beat-3" | "beat-5" | "beat-6"
+/** A beat's grid as read, which can be part of 3 or 5 pulses over its bar. */
+export type GridName = BeatGrid | "bar-3" | "bar-5"
+
+export type ReadBeat = {
+  readonly bar: number
+  readonly beat: number
+  /** Where the beat starts in its bar, and how long it is, in score ticks. */
+  readonly start: number
+  readonly length: number
+  /** The grid it was read on. */
+  readonly grid: GridName
+  /** The grids it can be read on instead, its own included. */
+  readonly grids: ReadonlyArray<BeatGrid>
 }
 
 export type TakeReading = {
@@ -87,6 +113,10 @@ export type TakeReading = {
    * fill is one beat.
    */
   readonly unsureBeats: ReadonlyArray<{ readonly bar: number; readonly beat: number }>
+  /** Every beat of the written bars, in order. `bar` and `beat` count as `unsureBeats` does. */
+  readonly beats: ReadonlyArray<ReadBeat>
+  /** How many notes landed outside the `barCount` bars and were left out. */
+  readonly outside: number
 }
 
 /** The notes of a take placed in bars: where each starts, in ticks from the first beat, and the tuplets they are written in. */
@@ -95,6 +125,9 @@ export type TakeStaff = {
   readonly bars: ReadonlyArray<Bar>
   readonly tuplets: ReadonlyArray<Written>
   readonly msPerTick: number
+  /** The bars to write: `count` of `bars` from index `from`. */
+  readonly from: number
+  readonly count: number
 }
 
 /**
@@ -115,23 +148,37 @@ export function takeTex({ staff }: TakeReading, chords: ReadonlyArray<string | n
  */
 export function readTake(
   notesMs: ReadonlyArray<number>,
-  { bpm, meters, expectedDelayMs, shift }: TakeOptions,
+  { bpm, meters, expectedDelayMs, shift, barCount, grids = [] }: TakeOptions,
 ): TakeReading {
   const msPerTick = 60_000 / bpm / TICKS_PER_QUARTER
   // Positions in ticks from the first beat, moved by the shift, before the delay is taken off.
   const played = notesMs.filter((ms) => ms / msPerTick > -SLOT / 2)
   const moved = played.map((ms) => ms / msPerTick + shift * SLOT)
   const expected = expectedDelayMs / msPerTick
-  const bars = barsOver(meters, (moved[0] ?? 0) - expected - SLOT, (moved.at(-1) ?? 0) - expected + SLOT)
+  const last = (moved.at(-1) ?? 0) - expected + SLOT
+  const bars = barsOver(meters, (moved[0] ?? 0) - expected - SLOT, last, barCount ?? 0)
   if (played.length === 0)
-    return { tex: null, staff: null, onsetsMs: [], delayMs: expectedDelayMs, driftingBars: [], unsureBeats: [] }
+    return {
+      tex: null,
+      staff: null,
+      onsetsMs: [],
+      delayMs: expectedDelayMs,
+      driftingBars: [],
+      unsureBeats: [],
+      beats: [],
+      outside: 0,
+    }
 
   const beats = beatsOf(bars)
+  // The first bar after the count-in, which `barCount` and `grids` count from.
+  const opening = barIndexOf(bars, 0)
+  const forced = beats.map((beat) => grids.find((g) => g.bar === beat.bar - opening && g.beat === beat.index)?.grid)
   const readAt = (delay: number) =>
     chooseGrids(
       moved.map((tick, i) => ({ at: tick - delay, gap: i === 0 ? Infinity : tick - moved[i - 1]!, ms: played[i]! })),
       beats,
       msPerTick,
+      forced,
     )
   let cheapest = readAt(expected)
   let delay = expected
@@ -152,19 +199,38 @@ export function readTake(
   // Two notes can snap to one point: the point is played when its first note is.
   const firstAt = new Map<number, number>()
   for (const { tick, ms } of notes) firstAt.set(tick, Math.min(ms, firstAt.get(tick) ?? ms))
-  const starts = [...firstAt.keys()].sort((a, b) => a - b)
-  const firstBar = barIndexOf(bars, starts[0]!)
-  const staff: TakeStaff = { starts, bars, tuplets: writtenTuplets(reading.chosen), msPerTick }
+  const snapped = [...firstAt.keys()].sort((a, b) => a - b)
+  const from = barCount === undefined ? barIndexOf(bars, snapped[0]!) : opening
+  const count = barCount ?? barIndexOf(bars, snapped.at(-1)!) - from + 1
+  const end = bars[from + count - 1]!.start + bars[from + count - 1]!.length
+  const starts = snapped.filter((tick) => tick >= bars[from]!.start && tick < end)
+  const staff: TakeStaff = { starts, bars, tuplets: writtenTuplets(reading.chosen), msPerTick, from, count }
+  const written = ({ bar }: { readonly bar: number }) => bar >= from && bar < from + count
   return {
     tex: writeStaff(staff, SLASH_STAFF),
     staff,
     onsetsMs: starts.map((tick) => firstAt.get(tick)!),
     delayMs: delay * msPerTick,
-    driftingBars: driftingBars(notes, bars, firstBar),
+    driftingBars: driftingBars(notes, bars, from).filter((b) => b.bar >= 0 && b.bar < count),
     // A first note just before a bar line can snap to it, and its own bar is not written.
     unsureBeats: unsureBeats(reading, beats)
-      .filter((b) => b.bar >= firstBar)
-      .map((b) => ({ bar: b.bar - firstBar, beat: b.index })),
+      .filter(written)
+      .map((b) => ({ bar: b.bar - from, beat: b.index })),
+    beats: beats.flatMap((beat, i) =>
+      written(beat)
+        ? [
+            {
+              bar: beat.bar - from,
+              beat: beat.index,
+              start: beat.start - beat.barSpan.start,
+              length: beat.length,
+              grid: reading.grids[i]!,
+              grids: beatGridsOf(beat),
+            },
+          ]
+        : [],
+    ),
+    outside: snapped.length - starts.length,
   }
 }
 
@@ -201,7 +267,7 @@ export type Bar = {
  * snap to the end of its bar. A shift can move a note before the first beat;
  * the bars there have the first meter.
  */
-function barsOver(meters: TakeOptions["meters"], first: number, last: number): ReadonlyArray<Bar> {
+function barsOver(meters: TakeOptions["meters"], first: number, last: number, count: number): ReadonlyArray<Bar> {
   const barAt = (meter: TimeSignature, start: number): Bar => {
     const groups = beatGroups(meter)
     const slots = (meter.numerator * 16) / meter.denominator
@@ -213,7 +279,7 @@ function barsOver(meters: TakeOptions["meters"], first: number, last: number): R
   const before = Math.max(0, Math.ceil(-first / opening.length))
   const bars = Array.from({ length: before }, (_, i) => ({ ...opening, start: (i - before) * opening.length }))
   let start = 0
-  for (let i = 0; bars.length === before || bars.at(-1)!.start <= last; i++) {
+  for (let i = 0; bars.length - before <= Math.max(0, count - 1) || bars.at(-1)!.start <= last; i++) {
     const bar = barAt(meters[Math.min(i, meters.length - 1)]!, start)
     bars.push(bar)
     start += bar.length
@@ -278,6 +344,16 @@ const GRIDS: ReadonlyArray<"16ths" | Tuplet> = [
   { over: "bar", count: 5, inTimeOf: 4 },
 ]
 
+const gridName = (grid: (typeof GRIDS)[number]): GridName =>
+  grid === "16ths" ? grid : (`${grid.over}-${grid.count}` as GridName)
+
+const beatGridsOf = (beat: Beat): ReadonlyArray<BeatGrid> =>
+  GRIDS.flatMap((grid) =>
+    grid === "16ths" || (grid.over === "beat" && tupletAt(grid, beat) !== undefined)
+      ? [gridName(grid) as BeatGrid]
+      : [],
+  )
+
 /** A tuplet written in the score: each of its units is `value` with alphaTex's `tu count`. */
 export type Written = Span & { readonly count: 3 | 5 | 6; readonly unit: number; readonly value: NoteValue }
 
@@ -306,6 +382,8 @@ type Reading = {
   readonly cost: number
   /** Each beat on its grid. */
   readonly chosen: ReadonlyArray<Fit>
+  /** The name of each beat's grid. */
+  readonly grids: ReadonlyArray<GridName>
   readonly fits: ReadonlyArray<ReadonlyArray<Fit | undefined>>
   readonly costs: ReadonlyArray<ReadonlyArray<number>>
   /** The cheapest cost to reach each grid at each beat, the beat's own cost left out. */
@@ -314,8 +392,16 @@ type Reading = {
 
 const notesOf = (reading: Reading): ReadonlyArray<Snapped> => reading.chosen.flatMap((fit) => fit.notes)
 
-/** The least-cost reading of the notes (sorted): one grid for each beat. */
-function chooseGrids(played: ReadonlyArray<Played>, beats: ReadonlyArray<Beat>, msPerTick: number): Reading {
+/**
+ * The least-cost reading of the notes (sorted): one grid for each beat, the
+ * `forced` one where a beat has one that applies to it.
+ */
+function chooseGrids(
+  played: ReadonlyArray<Played>,
+  beats: ReadonlyArray<Beat>,
+  msPerTick: number,
+  forced: ReadonlyArray<BeatGrid | undefined>,
+): Reading {
   const byBeat = beats.map((): Array<Played> => [])
   let current = 0
   for (const note of played) {
@@ -334,10 +420,11 @@ function chooseGrids(played: ReadonlyArray<Played>, beats: ReadonlyArray<Beat>, 
       return { tuplet, ...snap(byBeat[b]!, start, unit, msPerTick) }
     }),
   )
-  const costs = fits.map((ofGrid) => {
+  const applies = beats.map((beat, b) => (beatGridsOf(beat).includes(forced[b]!) ? forced[b] : undefined))
+  const costs = fits.map((ofGrid, g) => {
     const sounded = new Set(ofGrid.flatMap((fit) => fit?.notes.map((n) => n.tick) ?? []))
     return ofGrid.map((fit, b) => {
-      if (fit === undefined) return Infinity
+      if (fit === undefined || (applies[b] !== undefined && applies[b] !== gridName(GRIDS[g]!))) return Infinity
       if (fit.tuplet === undefined) return fit.cost
       const { start, unit, count } = fit.tuplet
       const beat = beats[b]!
@@ -349,7 +436,14 @@ function chooseGrids(played: ReadonlyArray<Played>, beats: ReadonlyArray<Beat>, 
   })
 
   const { path, total, before } = leastCostPath(costs, beats)
-  return { cost: total, chosen: path.map((g, b) => fits[g]![b]!), fits, costs, before }
+  return {
+    cost: total,
+    chosen: path.map((g, b) => fits[g]![b]!),
+    grids: path.map((g) => gridName(GRIDS[g]!)),
+    fits,
+    costs,
+    before,
+  }
 }
 
 const OVER_BAR = GRIDS.map((grid) => grid !== "16ths" && grid.over === "bar")
@@ -463,10 +557,10 @@ function writtenTuplets(chosen: Reading["chosen"]): ReadonlyArray<Written> {
  * written (`unchanged` in charts/spelling); a note with no name does not end it.
  */
 export function writeStaff(
-  { starts, bars, tuplets, msPerTick }: TakeStaff,
+  { starts, bars, tuplets, msPerTick, from, count }: TakeStaff,
   { header, note, soundsMs, chords }: StaffContent,
 ): string {
-  const written = bars.slice(barIndexOf(bars, starts[0]!), barIndexOf(bars, starts.at(-1)!) + 1)
+  const written = bars.slice(from, from + count)
   const beats: Array<Array<string>> = written.map(() => [])
   // A note longer than one value continues as tied notes; a rest needs no tie.
   const write = (from: number, to: number, index: number | null, chord: string | null) =>
@@ -480,8 +574,9 @@ export function writeStaff(
       const braces = effects.length > 0 ? `{${effects.join(" ")}}` : ""
       beats[piece.bar]!.push(`${head}.${piece.value.duration}${braces}`)
     })
-  if (starts[0]! > written[0]!.start) write(written[0]!.start, starts[0]!, null, null)
   const end = written.at(-1)!.start + written.at(-1)!.length
+  const opening = starts[0] ?? end
+  if (opening > written[0]!.start) write(written[0]!.start, opening, null, null)
   let sounding: string | null = null
   starts.forEach((start, i) => {
     const chord = chords[i] ?? null
@@ -489,7 +584,10 @@ export function writeStaff(
     if (changes) sounding = chord
     const next = starts[i + 1] ?? end
     const sounds = soundsMs(i)
-    const stops = sounds === undefined ? next : stopOf(start, start + sounds / msPerTick, next, tuplets)
+    // With no end heard, the last note holds to the end of its own bar and not of the bars asked for.
+    const bar = bars[barIndexOf(bars, start)]!
+    const held = starts[i + 1] ?? bar.start + bar.length
+    const stops = sounds === undefined ? held : stopOf(start, start + sounds / msPerTick, next, tuplets)
     write(start, stops, i, changes ? chord : null)
     if (stops < next) write(stops, next, null, null)
   })

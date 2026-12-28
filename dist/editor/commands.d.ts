@@ -91,6 +91,15 @@ export declare function copyBar(bar: model.Bar): BarCopy;
  * copied bar's time signature and, on `staff`, its beats. Other staves get a rest.
  */
 export declare function pasteBar(staff: model.Staff, index: number, copy: BarCopy): ScoreCommand;
+/**
+ * The command that replaces the first voice of the bar at `index` of `staff`
+ * with a copied bar's, as accepting a bar of a take's draft does. The bar keeps
+ * its time signature, which must be the copy's, and its other voices. Chord
+ * names come with it. A note tied from the bar before is struck where that bar
+ * no longer ends on it, and a tie the copied score carries into its next bar is
+ * made again where the score's next bar begins with that note.
+ */
+export declare function writeBar(staff: model.Staff, index: number, copy: BarCopy): ScoreCommand;
 /** How long a beat is: its note value, dots and tuplet. A beat is one of these. */
 export type Rhythm = Pick<model.Beat, "duration" | "dots" | "tupletNumerator" | "tupletDenominator">;
 /**
