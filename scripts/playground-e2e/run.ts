@@ -7,7 +7,7 @@
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { chromium, type Locator, type Page } from "playwright-core"
-import { openScore, type OpenScore } from "../../src/editor/score-io.ts"
+import { openScore, saveScore, type OpenScore } from "../../src/editor/score-io.ts"
 import { servePlayground } from "../playground/server.ts"
 
 const failures: Array<string> = []
@@ -136,6 +136,79 @@ try {
     ),
     [38],
   )
+
+  // A hit dragged along its line moves to another beat of the bar, and keeps its piece.
+  await press("Undock the pad")
+  await press("Close the pad")
+  const hit = await centre(page.locator("[data-part=cursor]"))
+  // The rests of this bar are about 48px apart, so two on is beat 3.
+  await swipe(hit, { x: hit.x + 96, y: hit.y })
+  await page.waitForFunction(() => document.querySelector("[data-part=status]")?.textContent?.includes("beat 3 of 4"))
+  check("dragged hit", await status(), "Bar 2, beat 3 of 4 · Snare · quarter · hit")
+
+  // A Guitar Pro file, opened through the page: a chord is written, its bar is copied, and it is saved as .gp.
+  const source = openScore("chord.alphatex", new TextEncoder().encode('\\track "Bass" \\staff {tabs} 3.3.1 | r.1'))
+  const file = saveScore(source.score, "gp7", "chord.gp")
+  await page.setInputFiles("input[type=file]", {
+    name: file.name,
+    mimeType: "application/octet-stream",
+    buffer: Buffer.from(file.bytes),
+  })
+  await page.getByRole("button", { name: "Save .gp" }).waitFor()
+  await drawn("3").first().waitFor()
+  const bass = await centre(drawn("3").first())
+  await page.touchscreen.tap(bass.x, bass.y)
+  await press("Higher string")
+  await press("Fret 5")
+  await press("Close the pad")
+  await page.getByRole("button", { name: "Copy the bar" }).tap()
+  await page.getByRole("button", { name: "Paste the bar" }).tap()
+  await page.getByRole("button", { name: "Add a bar" }).tap()
+  const copied = await saved(page)
+  check("saved name and format", copied.format, "gp7")
+  check(
+    "saved bars",
+    copied.score.tracks[0]!.staves[0]!.bars.map((bar) =>
+      bar.voices[0]!.beats.flatMap((beat) => beat.notes.map((note) => note.fret)).sort(),
+    ),
+    [[3, 5], [3, 5], [], []],
+  )
+
+  // With the pad docked, the cursor walks down the score and the page follows it, so the pad never covers it.
+  await page.setInputFiles("input[type=file]", {
+    name: "long.alphatex",
+    mimeType: "text/plain",
+    buffer: Buffer.from(`\\staff {tabs} ${Array(24).fill("3.6.1").join(" | ")}`),
+  })
+  await page.getByRole("button", { name: "Save .alphatex" }).waitFor()
+  await drawn("3").first().waitFor()
+  const top = await centre(drawn("3").first())
+  await page.touchscreen.tap(top.x, top.y)
+  await press("Dock the pad")
+  for (let bar = 1; bar < 20; bar++) await press("Next beat")
+  await statusIs("Bar 20, beat 1 of 1 · string 6 (E2) · whole · fret 3")
+  await page
+    .waitForFunction(
+      () => {
+        const box = (part: string) => document.querySelector(`[data-part=${part}]`)!.getBoundingClientRect()
+        return box("cursor").top >= 0 && box("cursor").bottom <= box("pad").top
+      },
+      null,
+      { timeout: 5000 },
+    )
+    .catch(() => failures.push("the cursor went behind the docked pad"))
+  // Back by the note, the pad opens under a bar at the foot of the window, and the page brings it into view.
+  await press("Undock the pad")
+  await page
+    .waitForFunction(
+      () => {
+        const pad = document.querySelector("[data-part=pad][data-placement=note]")?.getBoundingClientRect()
+        return pad !== undefined && pad.top >= 0 && pad.bottom <= window.innerHeight
+      },
+      null,
+      { timeout: 5000 },
+    )
+    .catch(() => failures.push("the pad by the note is off the screen"))
 } finally {
   await browser.close()
   void server.stop()

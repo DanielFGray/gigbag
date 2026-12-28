@@ -77,6 +77,7 @@ The techniques a key toggles are one table (`tab-techniques.ts`) that the key ma
 Both draw with `use-score-surface.ts`, which finds the slot under a point with `hitScore` and places the cursor from the staff lines. `TabEditor` takes alphaTex and hands alphaTex back. `NotationEditor` takes the score object, because alphaTex does not keep all of a Guitar Pro file.
 
 - The pad has two placements, by the note or docked under the score (the touch prototype's result). By the note it goes beside the cursor where it fits and under the bar where it does not.
+- After each action the page scrolls, only as far as needed, to show the cursor above the docked pad, or the whole pad where it floats.
 - A tap acts when the finger lifts, so a swipe scrolls the page. A press on a placed note holds the page still, and the move becomes a drag.
 - A drum drag changes the beat only: drum lines are 5 to 9 pixels apart, too close for a finger to choose a piece by height. A tap takes the piece from the note head it hits, else from the line.
 - A drum piece's row comes from the kit, and from the staff itself for any other articulation a file uses, so every hit can be reached.

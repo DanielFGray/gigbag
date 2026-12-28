@@ -124,6 +124,7 @@ function NotationEditorBody({
   const host = useRef<HTMLDivElement>(null)
   const frame = useRef<HTMLDivElement>(null)
   const pad = useRef<HTMLDivElement>(null)
+  const mark = useRef<HTMLDivElement>(null)
   const press = useRef<Press | null>(null)
   const [session] = useState(() => new EntrySession(score, track))
   /** The session changes in place: this counts the actions taken, and `edits` those that changed the score. */
@@ -185,6 +186,16 @@ function NotationEditorBody({
         : { left: beside, top: Math.max(0, box.cell.y - 40) },
     )
   }, [floating, box])
+
+  // The page follows the cursor, so that neither the docked pad nor the window's edge hides what is being edited.
+  useEffect(() => {
+    const element = floating ? pad.current : mark.current
+    if (actions === 0 || !element) return
+    if (!floating)
+      element.style.scrollMarginBottom = `${placement === "dock" ? (pad.current?.offsetHeight ?? 0) + 8 : 0}px`
+    // A block body: newer browsers return a promise here, which React would take for a cleanup.
+    element.scrollIntoView({ block: "nearest" })
+  }, [box?.cell.x, box?.cell.y, placement, spot])
 
   // A press on a placed note starts a drag, so the page must not scroll under it. React's touch listeners cannot say so.
   const slotAt = useRef(surface.slotAt)
@@ -336,7 +347,6 @@ function NotationEditorBody({
         tabIndex={0}
         role="application"
         aria-label={label}
-        // alphaTab's own layers have a z-index of 1000, which must stay under the pad.
         style={{ position: "relative" }}
         onPointerDownCapture={pointerDown}
         onPointerMoveCapture={pointerMove}
@@ -350,11 +360,12 @@ function NotationEditorBody({
           act(action)
         }}
       >
+        {/* alphaTab's own layers have a z-index of 1000, which must stay under the pad. */}
         <div {...partProps(parts, "score")} ref={host} style={{ isolation: "isolate" }} />
         {box === null ? null : (
           <>
             <div {...partProps(parts, "column")} aria-hidden style={{ ...placed(box.column), zIndex: 0 }} />
-            <div {...partProps(parts, "cursor")} aria-hidden style={placed(box.cell)} />
+            <div {...partProps(parts, "cursor")} ref={mark} aria-hidden style={placed(box.cell)} />
           </>
         )}
         {target === null ? null : <div {...partProps(parts, "target")} aria-hidden style={placed(target.box.cell)} />}

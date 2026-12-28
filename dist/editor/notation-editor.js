@@ -51,6 +51,7 @@ function NotationEditorBody({ score, track = 0, onEdit, configure, label = "Nota
     const host = useRef(null);
     const frame = useRef(null);
     const pad = useRef(null);
+    const mark = useRef(null);
     const press = useRef(null);
     const [session] = useState(() => new EntrySession(score, track));
     /** The session changes in place: this counts the actions taken, and `edits` those that changed the score. */
@@ -110,6 +111,16 @@ function NotationEditorBody({ score, track = 0, onEdit, configure, label = "Nota
             }
             : { left: beside, top: Math.max(0, box.cell.y - 40) });
     }, [floating, box]);
+    // The page follows the cursor, so that neither the docked pad nor the window's edge hides what is being edited.
+    useEffect(() => {
+        const element = floating ? pad.current : mark.current;
+        if (actions === 0 || !element)
+            return;
+        if (!floating)
+            element.style.scrollMarginBottom = `${placement === "dock" ? (pad.current?.offsetHeight ?? 0) + 8 : 0}px`;
+        // A block body: newer browsers return a promise here, which React would take for a cleanup.
+        element.scrollIntoView({ block: "nearest" });
+    }, [box?.cell.x, box?.cell.y, placement, spot]);
     // A press on a placed note starts a drag, so the page must not scroll under it. React's touch listeners cannot say so.
     const slotAt = useRef(surface.slotAt);
     slotAt.current = surface.slotAt;
@@ -205,14 +216,12 @@ function NotationEditorBody({ score, track = 0, onEdit, configure, label = "Nota
             setOpen(true);
             frame.current?.focus({ preventScroll: true });
         }, onClose: () => setOpen(false), style: style, padRef: pad, parts: parts }));
-    return (_jsxs("div", { ...partProps(parts, "root"), children: [_jsxs("div", { ...partProps(parts, "toolbar"), role: "toolbar", "aria-label": "Score tools", children: [tool("Undo", { type: "undo" }, "Undo"), tool("Redo", { type: "redo" }, "Redo"), tool("Add a bar", { type: "insertBar" }, "+ Bar"), tool("Delete the bar", { type: "deleteBar" }, "− Bar"), tool("Copy the bar", { type: "copyBar" }, "Copy bar"), tool("Paste the bar", { type: "pasteBar" }, "Paste bar", !position.canPaste)] }), _jsx("p", { ...partProps(parts, "status"), "aria-live": "polite", children: describe(position, session.drums) }), hint === null ? null : (_jsx("p", { ...partProps(parts, "hint"), role: "status", children: hint })), offLength.length === 0 ? null : (_jsx("ul", { ...partProps(parts, "warnings"), children: offLength.map((length) => (_jsx("li", { children: barWarning(length) }, length.bar))) })), _jsxs("div", { ...partProps(parts, "frame"), ref: frame, tabIndex: 0, role: "application", "aria-label": label, 
-                // alphaTab's own layers have a z-index of 1000, which must stay under the pad.
-                style: { position: "relative" }, onPointerDownCapture: pointerDown, onPointerMoveCapture: pointerMove, onPointerUpCapture: pointerUp, onPointerCancelCapture: cancel, onKeyDown: (event) => {
+    return (_jsxs("div", { ...partProps(parts, "root"), children: [_jsxs("div", { ...partProps(parts, "toolbar"), role: "toolbar", "aria-label": "Score tools", children: [tool("Undo", { type: "undo" }, "Undo"), tool("Redo", { type: "redo" }, "Redo"), tool("Add a bar", { type: "insertBar" }, "+ Bar"), tool("Delete the bar", { type: "deleteBar" }, "− Bar"), tool("Copy the bar", { type: "copyBar" }, "Copy bar"), tool("Paste the bar", { type: "pasteBar" }, "Paste bar", !position.canPaste)] }), _jsx("p", { ...partProps(parts, "status"), "aria-live": "polite", children: describe(position, session.drums) }), hint === null ? null : (_jsx("p", { ...partProps(parts, "hint"), role: "status", children: hint })), offLength.length === 0 ? null : (_jsx("ul", { ...partProps(parts, "warnings"), children: offLength.map((length) => (_jsx("li", { children: barWarning(length) }, length.bar))) })), _jsxs("div", { ...partProps(parts, "frame"), ref: frame, tabIndex: 0, role: "application", "aria-label": label, style: { position: "relative" }, onPointerDownCapture: pointerDown, onPointerMoveCapture: pointerMove, onPointerUpCapture: pointerUp, onPointerCancelCapture: cancel, onKeyDown: (event) => {
                     const action = actionForKey(event.nativeEvent, event.timeStamp);
                     if (action === null)
                         return;
                     event.preventDefault();
                     event.stopPropagation();
                     act(action);
-                }, children: [_jsx("div", { ...partProps(parts, "score"), ref: host, style: { isolation: "isolate" } }), box === null ? null : (_jsxs(_Fragment, { children: [_jsx("div", { ...partProps(parts, "column"), "aria-hidden": true, style: { ...placed(box.column), zIndex: 0 } }), _jsx("div", { ...partProps(parts, "cursor"), "aria-hidden": true, style: placed(box.cell) })] })), target === null ? null : _jsx("div", { ...partProps(parts, "target"), "aria-hidden": true, style: placed(target.box.cell) }), floating ? entryPad(floated) : null] }), placement === "dock" ? entryPad(docked) : null] }));
+                }, children: [_jsx("div", { ...partProps(parts, "score"), ref: host, style: { isolation: "isolate" } }), box === null ? null : (_jsxs(_Fragment, { children: [_jsx("div", { ...partProps(parts, "column"), "aria-hidden": true, style: { ...placed(box.column), zIndex: 0 } }), _jsx("div", { ...partProps(parts, "cursor"), ref: mark, "aria-hidden": true, style: placed(box.cell) })] })), target === null ? null : _jsx("div", { ...partProps(parts, "target"), "aria-hidden": true, style: placed(target.box.cell) }), floating ? entryPad(floated) : null] }), placement === "dock" ? entryPad(docked) : null] }));
 }
