@@ -25,6 +25,8 @@ Apps install the kit as a git dependency on a tag (`"gigbag.js": "git+…#vX.Y.Z
 
 `useScorePlayer` returns `state` without the playback position, and the position apart from it as `position`. alphaTab reports the position about every 10 ms while a score plays, so read it only in the component that shows it: pass `position` to `SeekBar`, or call `usePositionMs(position)` (`gigbag.js/player/position`). The component that calls the hook then renders only when the rest of the state changes. `bun run e2e:player` checks this in Chromium with real playback.
 
+`useClickTrack` returns the live pitch apart from the take in the same way, as `pitch`: pass it to `Tuner` (`gigbag.js/click/tuner`) and `PitchTrace` (`gigbag.js/click/pitch-trace`), which draws it against written notes such as `scoreOnsets`.
+
 A mouse selects by dragging. On a touch screen a drag scrolls the page, so pass `selectByTap: true`: tapping a bar selects it, and tapping another extends the selection to it.
 
 ## Recording takes

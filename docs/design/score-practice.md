@@ -69,7 +69,7 @@ The rest is the app's. These are dfg.rocks' rules.
 - A pitch is **tracked**, not checked. basic-pitch runs in a worker on the finished take, and gives notes, chords and pitch contours. Each written onset gets: right or wrong pitch (for a chord, which of its notes sounded), whether a bend or slide reached its target, vibrato width, and cents sharp or flat. The expected pitches filter out basic-pitch's overtone false notes (+12, +19, +24, +28 semitones).
 - The release covers guitar (single notes, chords, bends, slides, vibrato), piano and voice. Bass is a best effort. Drum tracks are graded for timing only.
 - Pitch evidence is an extra match cost in the alignment, which helps in repetitive passages.
-- **Live:** a small instant tracker (YIN-style, single notes) draws a pitch trace while the student plays, and powers the tuner. It is feedback only: the grade always comes from basic-pitch.
+- **Live:** a small instant tracker (YIN-style, single notes) draws a pitch trace while the student plays, and powers the tuner. It is feedback only: the grade always comes from basic-pitch. It answers at most 65 ms after a string starts. It runs only while a part shows its readings (up to 100 a second); they stay out of the take, and only the newest 30 seconds are kept, so a long session costs no more than a short one.
 
 ## Report
 
