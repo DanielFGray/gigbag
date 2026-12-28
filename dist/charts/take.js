@@ -45,14 +45,14 @@ const DELAY_OFFSETS = Array.from({ length: 21 }, (_, i) => ((i % 2 === 0 ? 1 : -
 export function readTake(notesMs, { bpm, meters, expectedDelayMs, shift }) {
     const msPerTick = 60_000 / bpm / TICKS_PER_QUARTER;
     // Positions in ticks from the first beat, moved by the shift, before the delay is taken off.
-    const played = notesMs.map((ms) => ms / msPerTick).filter((tick) => tick > -SLOT / 2);
-    const moved = played.map((tick) => tick + shift * SLOT);
+    const played = notesMs.filter((ms) => ms / msPerTick > -SLOT / 2);
+    const moved = played.map((ms) => ms / msPerTick + shift * SLOT);
     const expected = expectedDelayMs / msPerTick;
     const bars = barsOver(meters, (moved[0] ?? 0) - expected - SLOT, (moved.at(-1) ?? 0) - expected + SLOT);
     if (played.length === 0)
-        return { tex: null, delayMs: expectedDelayMs, driftingBars: [], unsureBeats: [] };
+        return { tex: null, onsetsMs: [], delayMs: expectedDelayMs, driftingBars: [], unsureBeats: [] };
     const beats = beatsOf(bars);
-    const readAt = (delay) => chooseGrids(moved.map((tick, i) => ({ at: tick - delay, gap: i === 0 ? Infinity : tick - moved[i - 1] })), beats, msPerTick);
+    const readAt = (delay) => chooseGrids(moved.map((tick, i) => ({ at: tick - delay, gap: i === 0 ? Infinity : tick - moved[i - 1], ms: played[i] })), beats, msPerTick);
     let cheapest = readAt(expected);
     let delay = expected;
     for (const offset of DELAY_OFFSETS.slice(1)) {
@@ -68,11 +68,15 @@ export function readTake(notesMs, { bpm, meters, expectedDelayMs, shift }) {
     delay = Math.min(expected + SLOT / 2, Math.max(expected - SLOT / 2, refined));
     const reading = readAt(delay);
     const notes = notesOf(reading);
-    // Two notes can snap to one point.
-    const starts = [...new Set(notes.map((n) => n.tick))].sort((a, b) => a - b);
+    // Two notes can snap to one point: the point is played when its first note is.
+    const firstAt = new Map();
+    for (const { tick, ms } of notes)
+        firstAt.set(tick, Math.min(ms, firstAt.get(tick) ?? ms));
+    const starts = [...firstAt.keys()].sort((a, b) => a - b);
     const firstBar = barIndexOf(bars, starts[0]);
     return {
         tex: slashStaff(starts, bars, writtenTuplets(reading.chosen)),
+        onsetsMs: starts.map((tick) => firstAt.get(tick)),
         delayMs: delay * msPerTick,
         driftingBars: driftingBars(notes, bars, firstBar),
         // A first note just before a bar line can snap to it, and its own bar is not written.
@@ -211,13 +215,13 @@ function changeCost(beats, from, to, b) {
 function snap(played, start, unit, msPerTick) {
     const notes = [];
     let cost = 0;
-    for (const { at, gap } of played) {
+    for (const { at, gap, ms } of played) {
         const tick = start + Math.round((at - start) / unit) * unit;
         const own = Math.min(MAX_NOTE_COST, (((at - tick) * msPerTick) / TIMING_SPREAD_MS) ** 2 / 2);
         const strummed = ((gap * msPerTick) / STRUM_SPREAD_MS) ** 2 / 2;
         cost += Math.min(own, strummed);
         if (own <= strummed)
-            notes.push({ at, tick });
+            notes.push({ at, tick, ms });
     }
     return { cost, notes };
 }

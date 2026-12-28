@@ -1,0 +1,38 @@
+import { describe, expect, test } from "bun:test"
+import { onsetPitches } from "./onset-pitches.ts"
+import type { PitchNote } from "./pitch-notes.ts"
+
+const note = (atMs: number, pitch: number, amplitude: number): PitchNote => ({
+  atMs,
+  durationMs: 200,
+  pitch,
+  amplitude,
+  contourCents: [],
+})
+
+describe("onsetPitches", () => {
+  test("classes each onset by how many notes were played, and gives null where none was heard", () => {
+    // A low E under its own overtones; then a power chord with the octave played; then silence.
+    const notes = [
+      note(0, 40, 0.6),
+      note(0, 52, 0.4),
+      note(0, 59, 0.55),
+      note(500, 40, 0.6),
+      note(500, 47, 0.6),
+      note(1000, 40, 0.6),
+      note(1000, 47, 0.6),
+      note(1000, 52, 0.55),
+    ]
+    expect(onsetPitches([0, 500, 1000, 2000], notes, { singleLine: false })).toEqual([
+      { pitches: [40], shape: "single" },
+      { pitches: [40, 47], shape: "two-note" },
+      { pitches: [40, 47, 52], shape: "chord" },
+      null,
+    ])
+  })
+
+  test("a single-line instrument keeps the loudest note, which need not be the lowest", () => {
+    const notes = [note(0, 28, 0.35), note(0, 40, 0.7), note(0, 47, 0.6)]
+    expect(onsetPitches([0], notes, { singleLine: true })).toEqual([{ pitches: [40], shape: "single" }])
+  })
+})

@@ -27,6 +27,10 @@ export interface OnsetPitch {
      */
     readonly targetReached: boolean | null;
 }
+/** Overtone false notes basic-pitch reports above a low note, in semitones: the 2nd to the 8th harmonic. */
+export declare const OVERTONE_SEMITONES: ReadonlyArray<number>;
+/** A note that still sounds this long after an onset sounds through it, rather than ends at it. */
+export declare const SOUNDS_THROUGH_MS = 40;
 /** What a pair whose heard pitch disagrees with its written pitch costs in the alignment, in ms of offset change. */
 export declare const PITCH_MISMATCH_COST_MS = 120;
 /** Drops basic-pitch's overtone false notes: heard pitches an overtone above a written pitch and not written themselves. */
@@ -38,6 +42,13 @@ export declare const dropOvertones: (heard: ReadonlyArray<number>, expected: Rea
  * may sound like is prepared once here for the returned matcher.
  */
 export declare function pitchMatcher(onsets: ReadonlyArray<ScoreOnset>): (heard: ReadonlyArray<number> | undefined) => number;
+/**
+ * Ties each transcribed note to the played note it starts nearest, within
+ * `NOTE_WINDOW_MS`, so a chord's notes or a low note's overtones join the one
+ * played note. `notes` and `playedMs` must be on the same clock. This is the
+ * one owner of that assignment for alignment, grading and `onsetPitches`.
+ */
+export declare function notesByPlayed(playedMs: ReadonlyArray<number>, notes: ReadonlyArray<PitchNote>): Array<Array<PitchNote>>;
 /** Attaches the pitches heard at each played note, for `alignTake`'s pitch evidence. */
 export declare function attachPitches(playedMs: ReadonlyArray<number>, notes: ReadonlyArray<PitchNote>): ReadonlyArray<PlayedNote>;
 /**

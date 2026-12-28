@@ -1,6 +1,6 @@
 # Take rhythm
 
-`readTake` (charts/take) turns the note times of a recording played to the click into a rhythm: a slash staff in alphaTex, in the meters of the bars played. The notes say when; the reading decides which grid each beat was played on.
+`readTake` (charts/take) turns the note times of a recording played to the click into a rhythm: a slash staff in alphaTex, in the meters of the bars played. The notes say when; the reading decides which grid each beat was played on. Each written note then gets its pitches (see Pitches).
 
 ## Beats and grids
 
@@ -26,6 +26,26 @@ The delay is found with the same costs: of the delays within half a 16th of the 
 ## Unsure beats
 
 A beat is unsure when a reading that puts its notes elsewhere costs little more than the chosen one. `readTake` reports these beats in `unsureBeats`, for an app to show. Nothing in the kit shows them yet.
+
+## Pitches
+
+`onsetPitches` (charts/onset-pitches) gives each written note its pitches: a single note, a two-note shape or a chord of three or more. It takes the note times `readTake` reports (`onsetsMs`) and the notes basic-pitch transcribed from the take's audio (`transcribeTake`, the worker score practice uses), both on the same clock: `transcribeTake` removes the measured latency, so the caller removes it from `onsetsMs`.
+
+basic-pitch also reports overtones of the notes played, as notes of their own:
+
+- On a single-line instrument (bass, voice) each onset keeps its loudest note.
+- Otherwise a note an overtone above a kept one is dropped when it is quiet enough. An octave is dropped under 0.72 of the lower note's loudness, because played octaves are common and mostly louder than that. The other overtones are dropped whenever they are quieter than the lower note: they reach nearly its loudness, and each would change the chord's name.
+- A note under 0.55 of the onset's loudest is dropped.
+
+The model writes a semitone step, a slur or a repeated note as one note going on. An onset with no note starting at it takes the notes sounding through it, at the pitch their contour has there.
+
+Limits, measured on SoundFont renders (the thresholds await the real-take set):
+
+- A quiet played octave reads as an overtone, and a loud octave overtone as a played note: the two overlap, and neither loudness nor length tells them apart.
+- In a chord of five or six notes the model often reports nothing for the upper strings.
+- The release of the note before can be heard as a new note.
+
+Drum takes need a model that tells the drums apart; there is none here.
 
 ## Limits
 
