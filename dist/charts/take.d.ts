@@ -25,6 +25,12 @@ export type TakeOptions = {
 export type TakeReading = {
     /** A slash staff, or null when no note was played after the count-in. */
     readonly tex: string | null;
+    /**
+     * When each note of the staff was played, in the staff's order (a tied note
+     * is not another note): its first string's time, one of the `notesMs` read.
+     * `onsetPitches` (charts/onset-pitches) gives each of them its pitches.
+     */
+    readonly onsetsMs: ReadonlyArray<number>;
     /** The delay the take's notes show, in ms. */
     readonly delayMs: number;
     /** Bars (0 is the phrase's first) whose notes sit between grid points: `drift` is their mean distance from their points, in slots, late positive. */

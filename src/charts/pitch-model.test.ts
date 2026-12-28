@@ -2,21 +2,25 @@ import { describe, expect, test } from "bun:test"
 import { BasicPitch } from "@spotify/basic-pitch"
 import * as tf from "@tensorflow/tfjs"
 import { setWasmPaths } from "@tensorflow/tfjs-backend-wasm"
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { LEAD_SECONDS, listen } from "../../scripts/onsets.ts"
 import { readWav, SAMPLE_RATE } from "../../scripts/soundfont.ts"
 import { SUNG_TAKES } from "../../scripts/sungTake.ts"
 import { chordPractice, followChords, timeChords } from "./chord-practice.ts"
 import { renderLyrics } from "./lyrics.ts"
+import { onsetPitches } from "./onset-pitches.ts"
 import { readPhrase } from "./phrase.ts"
 import type { PitchNote } from "./pitch-notes.ts"
 import { transcribePitch } from "./pitch-notes.ts"
 import { alignTake } from "./score-align.ts"
+import { barTimeSignature } from "./score-bars.ts"
 import { scoreOnsets } from "./score-onsets.ts"
 import { attachPitches, gradePitch } from "./score-pitch.ts"
 import { notesOnTakeClock } from "./take-pitch.ts"
+import { readTake } from "./take.ts"
 
 const require = createRequire(import.meta.url)
 const packageDir = (name: string) => join(require.resolve(`${name}/package.json`), "..")
@@ -133,4 +137,37 @@ describe("basic-pitch on rendered takes", () => {
     const other = chordPractice(renderLyrics("[|] [C] [|] [G] [|] [C] [|] [F] [|]"), 4)
     expect(followChords(other.changes, notes).map((atMs) => atMs !== null)).toEqual([true, true, false, true])
   }, 120_000)
+})
+
+/**
+ * Where the pitches read from a soundfont clip differ from its alphaTex, by
+ * onset (0 first): the third note of the 7/8 riff also hears the second one's
+ * release as a new note.
+ */
+const KNOWN_DIFFERENCES: Record<string, Record<number, ReadonlyArray<number>>> = { "seven-eight": { 2: [42, 47] } }
+
+describe("the pitches of a take's rhythm, on the soundfont fixtures", () => {
+  const dir = join(import.meta.dir, "../../test/fixtures/soundfont")
+  for (const file of readdirSync(dir).filter((file) => file.endsWith(".atex"))) {
+    const name = file.slice(0, -".atex".length)
+    test(`${name} gets the pitches of its alphaTex`, async () => {
+      const read = readPhrase(readFileSync(join(dir, file), "utf8"), null)
+      if (!("score" in read)) throw new Error(read.problems.map((p) => p.message).join("; "))
+      const { score } = read
+      const written = scoreOnsets(score, { track: 0, bars: { first: 0, last: score.masterBars.length - 1 }, speed: 1 })
+      const audio = readWav(readFileSync(join(dir, `${name}.wav`)))
+      const heard = listen(audio, SAMPLE_RATE, 0).flatMap((placement) =>
+        placement.frame === undefined ? [] : [(placement.frame / SAMPLE_RATE - LEAD_SECONDS) * 1000],
+      )
+      const [first, ...rest] = score.masterBars.map(barTimeSignature)
+      const rhythm = readTake(heard, { bpm: score.tempo, meters: [first!, ...rest], expectedDelayMs: 0, shift: 0 })
+      const notes = await transcribe(audio, SAMPLE_RATE)
+      const pitches = (singleLine: boolean) =>
+        onsetPitches(rhythm.onsetsMs, notes, { singleLine }).map((set) => set?.pitches ?? [])
+      expect(pitches(false)).toEqual(written.map((onset, i) => KNOWN_DIFFERENCES[name]?.[i] ?? onset.pitches))
+      // A riff read as a single-line instrument has none of the differences.
+      if (written.every((onset) => onset.pitches.length === 1))
+        expect(pitches(true)).toEqual(written.map((onset) => onset.pitches))
+    }, 120_000)
+  }
 })

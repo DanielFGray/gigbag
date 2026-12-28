@@ -67,6 +67,12 @@ export type TakeOptions = {
 export type TakeReading = {
   /** A slash staff, or null when no note was played after the count-in. */
   readonly tex: string | null
+  /**
+   * When each note of the staff was played, in the staff's order (a tied note
+   * is not another note): its first string's time, one of the `notesMs` read.
+   * `onsetPitches` (charts/onset-pitches) gives each of them its pitches.
+   */
+  readonly onsetsMs: ReadonlyArray<number>
   /** The delay the take's notes show, in ms. */
   readonly delayMs: number
   /** Bars (0 is the phrase's first) whose notes sit between grid points: `drift` is their mean distance from their points, in slots, late positive. */
@@ -92,16 +98,17 @@ export function readTake(
 ): TakeReading {
   const msPerTick = 60_000 / bpm / TICKS_PER_QUARTER
   // Positions in ticks from the first beat, moved by the shift, before the delay is taken off.
-  const played = notesMs.map((ms) => ms / msPerTick).filter((tick) => tick > -SLOT / 2)
-  const moved = played.map((tick) => tick + shift * SLOT)
+  const played = notesMs.filter((ms) => ms / msPerTick > -SLOT / 2)
+  const moved = played.map((ms) => ms / msPerTick + shift * SLOT)
   const expected = expectedDelayMs / msPerTick
   const bars = barsOver(meters, (moved[0] ?? 0) - expected - SLOT, (moved.at(-1) ?? 0) - expected + SLOT)
-  if (played.length === 0) return { tex: null, delayMs: expectedDelayMs, driftingBars: [], unsureBeats: [] }
+  if (played.length === 0)
+    return { tex: null, onsetsMs: [], delayMs: expectedDelayMs, driftingBars: [], unsureBeats: [] }
 
   const beats = beatsOf(bars)
   const readAt = (delay: number) =>
     chooseGrids(
-      moved.map((tick, i) => ({ at: tick - delay, gap: i === 0 ? Infinity : tick - moved[i - 1]! })),
+      moved.map((tick, i) => ({ at: tick - delay, gap: i === 0 ? Infinity : tick - moved[i - 1]!, ms: played[i]! })),
       beats,
       msPerTick,
     )
@@ -121,11 +128,14 @@ export function readTake(
   const reading = readAt(delay)
   const notes = notesOf(reading)
 
-  // Two notes can snap to one point.
-  const starts = [...new Set(notes.map((n) => n.tick))].sort((a, b) => a - b)
+  // Two notes can snap to one point: the point is played when its first note is.
+  const firstAt = new Map<number, number>()
+  for (const { tick, ms } of notes) firstAt.set(tick, Math.min(ms, firstAt.get(tick) ?? ms))
+  const starts = [...firstAt.keys()].sort((a, b) => a - b)
   const firstBar = barIndexOf(bars, starts[0]!)
   return {
     tex: slashStaff(starts, bars, writtenTuplets(reading.chosen)),
+    onsetsMs: starts.map((tick) => firstAt.get(tick)!),
     delayMs: delay * msPerTick,
     driftingBars: driftingBars(notes, bars, firstBar),
     // A first note just before a bar line can snap to it, and its own bar is not written.
@@ -240,10 +250,10 @@ function tupletAt({ over, count, inTimeOf }: Tuplet, beat: Beat): Written | unde
   return value && { start, length, count, unit: length / count, value }
 }
 
-/** A note's position without the delay, and the gap from the note before it, in ticks. */
-type Played = { readonly at: number; readonly gap: number }
+/** A note's position without the delay, the gap from the note before it, both in ticks, and its time as given. */
+type Played = { readonly at: number; readonly gap: number; readonly ms: number }
 /** A note and the grid point it snaps to. */
-type Snapped = { readonly at: number; readonly tick: number }
+type Snapped = { readonly at: number; readonly tick: number; readonly ms: number }
 
 /** A beat read on one grid: its notes, what they cost there, and the tuplet when the grid is one. */
 type Fit = { readonly tuplet: Written | undefined; readonly cost: number; readonly notes: ReadonlyArray<Snapped> }
@@ -317,12 +327,12 @@ function changeCost(beats: ReadonlyArray<Beat>, from: number, to: number, b: num
 function snap(played: ReadonlyArray<Played>, start: number, unit: number, msPerTick: number) {
   const notes: Array<Snapped> = []
   let cost = 0
-  for (const { at, gap } of played) {
+  for (const { at, gap, ms } of played) {
     const tick = start + Math.round((at - start) / unit) * unit
     const own = Math.min(MAX_NOTE_COST, (((at - tick) * msPerTick) / TIMING_SPREAD_MS) ** 2 / 2)
     const strummed = ((gap * msPerTick) / STRUM_SPREAD_MS) ** 2 / 2
     cost += Math.min(own, strummed)
-    if (own <= strummed) notes.push({ at, tick })
+    if (own <= strummed) notes.push({ at, tick, ms })
   }
   return { cost, notes }
 }
