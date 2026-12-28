@@ -37,6 +37,7 @@ dfg.rocks and setlist both accept this condition.
 
 ## Research
 
+- **de Cheveigné, A. and Kawahara, H.** (2002). "YIN, a fundamental frequency estimator for speech and music." _The Journal of the Acoustical Society of America_ 111(4), 1917–1930. The live pitch tracker (`src/click/pitch.ts`) uses its cumulative mean normalised difference function, thresholded first dip and parabolic interpolation. <https://doi.org/10.1121/1.1458024>
 - **Krumhansl, C. L.** (1990). _Cognitive Foundations of Musical Pitch_. Oxford University Press. The key profiles and the correlation method in `guessKey` (`src/charts/lyrics.ts`). <https://global.oup.com/academic/product/cognitive-foundations-of-musical-pitch-9780195054663>
 - **Fisher, N. I.** (1993). _Statistical Analysis of Circular Data_. Cambridge University Press. The circular mean that `readTake` in `src/charts/take.ts` uses to find a take's offset from the grid, where a note just before a slot and one just after it pull the same way. <https://doi.org/10.1017/CBO9780511564345>
 

@@ -258,6 +258,8 @@ function gather(gathered: Gathered, event: ClickEvent) {
     case "Note":
       gathered.notesMs.push(event.atMs)
       return
+    case "Pitch":
+      return
     case "Dropout":
       gathered.dropouts++
       return

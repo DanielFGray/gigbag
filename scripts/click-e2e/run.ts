@@ -5,10 +5,11 @@
  * its file, the mic opened by its deviceId, and the hook folding the engine's events.
  *
  * The fake microphone plays a WAV file: clicks at 100 BPM, as speakers would
- * put them into the mic, and from the 8th second drum hits at known offsets
- * from the clicks. The page's own clicks do not reach the fake mic, so the
- * file's clicks stand in for them; the session measures their phase as the
- * latency. Run with `bun run e2e`; it needs /usr/bin/chromium, or CHROMIUM=<path>.
+ * put them into the mic, from the 8th second drum hits at known offsets from
+ * the clicks, and later a clean A2 tone for the tuner and pitch trace. The
+ * page's own clicks do not reach the fake mic, so the file's clicks stand in
+ * for them; the session measures their phase as the latency. Run with
+ * `bun run e2e`; it needs /usr/bin/chromium, or CHROMIUM=<path>.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -23,6 +24,9 @@ const PATTERN_MS = [-20, -10, 0, 10, 20, 5, -5, 0]
 const SECONDS = 40
 const FIRST_HIT_SECONDS = 8
 const LISTEN_MS = 16_000
+/** After the drum take, a sustained A2 tone for the tuner and pitch trace. */
+const TONE_SECONDS = 22
+const TONE_LENGTH_SECONDS = 5
 /** Pocket's bar: the worst note may be this far from what was played. */
 const TOLERANCE_MS = 1.5
 
@@ -105,6 +109,29 @@ try {
     console.log(`worst error against the played pattern: ${worst.toFixed(2)} ms over ${offsets.length} notes`)
     if (offsets.length < 10) failures.push(`heard only ${offsets.length} notes`)
     if (!(worst <= TOLERANCE_MS)) failures.push(`worst note ${worst.toFixed(2)} ms off, over ${TOLERANCE_MS} ms`)
+
+    // Later in the same take a clean A2 tone plays: the tracker, tuner and trace should hear it.
+    const tuned = await page
+      .waitForFunction(
+        () =>
+          document.querySelector("[data-test=tuner-note]")?.textContent === "A2" &&
+          document.querySelector("[data-test=tuner-status]")?.textContent === "in tune",
+        null,
+        { timeout: 20_000 },
+      )
+      .then(() => true)
+      .catch(() => false)
+    const tracePoints = await page.$$eval("[data-test=pitch-trace] [data-part=trace]", (paths) =>
+      paths.reduce((sum, path) => sum + Number((path as SVGElement).dataset.points ?? 0), 0),
+    )
+    console.log(
+      `tuner: ${await text(page, "tuner-note")} (${await text(page, "tuner-status")}); pitch trace: ${tracePoints} points`,
+    )
+    if (!tuned)
+      failures.push(
+        `the tuner never showed A2 in tune: ${await text(page, "tuner-note")} (${await text(page, "tuner-status")})`,
+      )
+    if (tracePoints < 2) failures.push("the pitch trace drew no live readings")
   } finally {
     await browser.close()
     void server.stop(true)
@@ -119,7 +146,10 @@ async function text(page: Page, test: string): Promise<string> {
   return (await page.textContent(`[data-test=${test}]`)) ?? ""
 }
 
-/** Clicks at BPM from the start, and drum hits at PATTERN_MS from each click after FIRST_HIT_SECONDS. */
+/**
+ * Clicks at BPM from the start, drum hits at PATTERN_MS from each click after
+ * FIRST_HIT_SECONDS until TONE_SECONDS, then a sustained A2 tone for the tuner.
+ */
 function syntheticTake(): Float32Array {
   const framesPerBeat = (60 / BPM) * SAMPLE_RATE
   const signal = noise(SECONDS * SAMPLE_RATE, 0.001, 11)
@@ -127,8 +157,15 @@ function syntheticTake(): Float32Array {
     const at = Math.round(beat * framesPerBeat)
     mixClick(signal, at, 0.5 * (beat % 4 === 0 ? ACCENT_GAIN : BEAT_GAIN))
     const offsetMs = PATTERN_MS[beat % PATTERN_MS.length]!
-    if (at >= FIRST_HIT_SECONDS * SAMPLE_RATE)
+    if (at >= FIRST_HIT_SECONDS * SAMPLE_RATE && at < TONE_SECONDS * SAMPLE_RATE)
       mix(signal, drum(SAMPLE_RATE, beat), Math.round(at + (offsetMs / 1000) * SAMPLE_RATE))
+  }
+  const start = Math.round(TONE_SECONDS * SAMPLE_RATE)
+  const end = Math.round((TONE_SECONDS + TONE_LENGTH_SECONDS) * SAMPLE_RATE)
+  for (let i = start; i < end; i++) {
+    const seconds = (i - start) / SAMPLE_RATE
+    const fade = Math.min(1, seconds / 0.02, (end - i) / SAMPLE_RATE / 0.02)
+    signal[i]! += 0.25 * fade * Math.sin(2 * Math.PI * 110 * seconds)
   }
   return signal
 }

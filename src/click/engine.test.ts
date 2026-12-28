@@ -148,6 +148,63 @@ describe("clickTrack", () => {
     expect(context.closed).toBe(true)
   })
 
+  it("emits a live pitch event from the captured mic blocks", async () => {
+    const context = makeFakeAudioContext()
+    const port: { onmessage: ((event: { data: unknown }) => void) | null } = { onmessage: null }
+    const captureReady = Deferred.makeUnsafe<void>()
+    Object.assign(context, {
+      audioWorklet: { addModule: () => Promise.resolve() },
+      createMediaStreamSource: () => ({
+        connect: () => Deferred.doneUnsafe(captureReady, Effect.void),
+      }),
+    })
+    globalThis.AudioContext = class {
+      constructor() {
+        return context
+      }
+    } as unknown as typeof AudioContext
+    globalThis.AudioWorkletNode = class {
+      port = port
+      connect() {}
+      disconnect() {}
+    } as unknown as typeof AudioWorkletNode
+    const track = { label: "fake mic", getSettings: () => ({}), stop: () => {} }
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia: () => Promise.resolve({ getTracks: () => [track], getAudioTracks: () => [track] }) },
+    })
+
+    const started = Deferred.makeUnsafe<{ readonly startFrame: number; readonly sampleRate: number }>()
+    const heard = Deferred.makeUnsafe<{ readonly atMs: number; readonly hz: number; readonly midi: number }>()
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* clickTrack({ clicks: finiteClicks(2, 0.01), listen: true }).pipe(
+          Stream.runForEach((event) => {
+            if (event._tag === "Started") return Deferred.succeed(started, event.plan)
+            if (event._tag === "Pitch") return Deferred.succeed(heard, event.pitch)
+            return Effect.void
+          }),
+          Effect.forkScoped,
+        )
+        const plan = yield* Deferred.await(started)
+        yield* Deferred.await(captureReady)
+        for (let block = 0; block < 3; block++) {
+          const samples = Float32Array.from(
+            { length: 1024 },
+            (_, i) => 0.2 * Math.sin((2 * Math.PI * 440 * (block * 1024 + i)) / 48000),
+          )
+          port.onmessage!({ data: { start: plan.startFrame + block * 1024, samples } })
+        }
+        const pitch = yield* Deferred.await(heard)
+        expect(pitch.atMs).toBeGreaterThan(0)
+        expect(pitch.atMs).toBeLessThan(100)
+        expect(pitch.hz).toBeCloseTo(440, 0)
+        expect(pitch.midi).toBeCloseTo(69, 1)
+        yield* Fiber.interrupt(fiber)
+      }).pipe(Effect.scoped),
+    )
+  })
+
   it("clears pending beat timers when interrupted", async () => {
     const context = makeFakeAudioContext()
     globalThis.AudioContext = class {

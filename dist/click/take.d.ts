@@ -1,4 +1,5 @@
 import type { ClickEvent } from "./engine.ts";
+import type { PitchPoint } from "./pitch.ts";
 import { type Hit, type Subdivision } from "./timing.ts";
 /**
  * What one run of the click with the mic has heard so far, folded from the
@@ -19,6 +20,8 @@ export interface Take {
     readonly missedClick: boolean;
     /** Each note's `atMs` (the Note event). */
     readonly notesMs: ReadonlyArray<number>;
+    /** Live pitch readings from the tracker (the Pitch event), for feedback only; never graded. */
+    readonly pitch: ReadonlyArray<PitchPoint>;
     readonly dropouts: number;
     /** Why the engine stopped, in words for the player. */
     readonly failure: string | null;
@@ -28,6 +31,7 @@ export declare const takeStep: (take: Take, event: ClickEvent) => Take;
 /**
  * The take's notes against the click the player heard. Only the measured
  * delay places a note to the millisecond; the browser's estimate is too rough
- * to score with, so a take without a measured delay has no hits.
+ * to score with, so a take without a measured delay has no hits. Live pitch
+ * (`take.pitch`) is never read here: the saved grade comes from basic-pitch.
  */
 export declare const takeHits: (take: Pick<Take, "notesMs" | "latencyMs">, bpm: number, subdivision: Subdivision) => ReadonlyArray<Hit>;

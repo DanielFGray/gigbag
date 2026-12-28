@@ -13,6 +13,8 @@ Browser music tools shared by dfg.codes, dfg.rocks and setlist.
 | `gigbag.js/click/*`                    | a click track that listens on the mic and scores how far each note lands from the beat: the `useClickTrack` hook, its controls (`controls`) and readouts (`readouts`), and `pairing`, which scores a take against written notes such as `charts/score-onsets` |
 | `bunx gigbag patch`                    | writes the shared alphaTab patch into an app (see AGENTS.md)                                                                                                                                                                                                  |
 
+`gigbag.js/click/*` also holds the live single-note pitch tracker (`pitch`), the pitch trace against written notes (`pitch-trace`), and the guitar/chromatic tuner (`tuner`, `tuning`).
+
 Score practice (a take graded against a score for timing and pitch) is designed in [docs/design/score-practice.md](docs/design/score-practice.md).
 
 ## Install

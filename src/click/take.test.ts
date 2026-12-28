@@ -39,4 +39,19 @@ describe("a take", () => {
     expect(take.reportedLatencyMs).toBe(20)
     expect(takeHits(take, 100, 1)).toEqual([])
   })
+
+  test("keeps live pitch for feedback, and the grade never reads it", () => {
+    const pitch = { atMs: 510, hz: 440, midi: 69, clarity: 0.98 }
+    const notes: Array<ClickEvent> = [
+      ...opened,
+      { _tag: "MeasuredLatency", latencyMs: 80, clickLeak: 0 },
+      { _tag: "Note", atMs: 500 },
+      { _tag: "Note", atMs: 1000 },
+    ]
+    const without = fold(notes)
+    const withPitch = fold([...notes.slice(0, 4), { _tag: "Pitch", pitch }, notes[4]!])
+    expect(withPitch.pitch).toEqual([pitch])
+    expect(withPitch.notesMs).toEqual(without.notesMs)
+    expect(takeHits(withPitch, 120, 1)).toEqual(takeHits(without, 120, 1))
+  })
 })

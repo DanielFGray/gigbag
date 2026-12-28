@@ -19,7 +19,7 @@ export interface UseClickTrackOptions {
     readonly micId: string | null;
 }
 export interface UseClickTrack {
-    /** The current take, or the last one after the click stops, until the next starts. */
+    /** The current take, or the last one after the click stops, until the next starts; live pitch is in `take.pitch`. */
     readonly take: Take;
     /** The take's notes against the click, once the count-in has measured the delay. */
     readonly hits: ReadonlyArray<Hit>;

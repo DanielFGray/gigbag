@@ -1,6 +1,7 @@
 import { Duration, Effect, Queue, Schema, Stream } from "effect";
 import { ACCENT_GAIN, BEAT_GAIN, CLICK_ONSET_SECONDS, clickWaveform } from "./click.js";
 import { playOrder } from "./clicks.js";
+import { PitchTracker } from "./pitch.js";
 import { Session } from "./session.js";
 import { CAPTURE_PROCESSOR_NAME, CAPTURE_WORKLET_PATH } from "./capture-worklet.js";
 /**
@@ -103,6 +104,7 @@ const hearMic = (context, plan, micId, emit) => Effect.gen(function* () {
     });
     yield* attempt("The browser could not load the audio processor.", () => context.audioWorklet.addModule(CAPTURE_WORKLET_PATH));
     const session = new Session(plan);
+    const pitches = new PitchTracker(plan.sampleRate);
     // The capture node outputs silence; its link to the destination keeps the browser running it.
     const capture = new AudioWorkletNode(context, CAPTURE_PROCESSOR_NAME, { numberOfInputs: 1, numberOfOutputs: 1 });
     let peak = 0;
@@ -121,6 +123,17 @@ const hearMic = (context, plan, micId, emit) => Effect.gen(function* () {
         try {
             for (const heard of session.hear(event.data.samples, event.data.start))
                 emit(heard);
+            for (const reading of pitches.push(event.data.samples, event.data.start)) {
+                emit({
+                    _tag: "Pitch",
+                    pitch: {
+                        atMs: ((reading.frame - plan.startFrame) / plan.sampleRate) * 1000,
+                        hz: reading.hz,
+                        midi: reading.midi,
+                        clarity: reading.clarity,
+                    },
+                });
+            }
         }
         catch (cause) {
             // A fault in the analysis ends the take where the player can see it, not in silence.

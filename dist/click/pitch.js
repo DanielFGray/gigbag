@@ -1,0 +1,156 @@
+/**
+ * Live single-note pitch tracking for the capture worklet's mic blocks.
+ *
+ * The saved take is graded from basic-pitch; this tracker exists only for
+ * feedback while the player plays: the pitch trace and the tuner. It never
+ * feeds the timing session or the grade.
+ *
+ * The tracker is YIN (de Cheveigné & Kawahara, JASA 2002): the squared
+ * difference of the newest window against itself at each lag, normalised by
+ * its running mean (the cumulative mean normalised difference function), and
+ * the first lag under the threshold, refined by parabolic interpolation.
+ * The signal is boxcar-averaged down to about 24 kHz first, which cuts the
+ * work while keeping guitar pitch well below Nyquist. A reading is computed at
+ * most every 10 ms once the 37 ms history buffer has filled, so a new note is
+ * answered within about 50 ms.
+ */
+/** Fractional MIDI note number of `hz`, with A4 (69) at 440 Hz. */
+export const midiOfHz = (hz) => 69 + 12 * Math.log2(hz / 440);
+/** At least 65 Hz (C2): below the lowest note of standard guitar tuning with margin. */
+const MIN_HZ = 65;
+/** Guitar's high E6 is 1318.5 Hz; the click's 2 kHz tone stays above this and is ignored. */
+const MAX_HZ = 1500;
+/** Boxcar-averaged analysis rate. */
+const ANALYSIS_RATE_HZ = 24_000;
+/** The integration window, about one and three-quarter periods of a low E. */
+const WINDOW_SECONDS = 0.0213;
+/** The most often a reading is computed. */
+const HOP_SECONDS = 0.01;
+/** YIN's threshold on the normalised difference; 0.2 accepts a plucked attack and rejects noise. */
+const THRESHOLD = 0.2;
+export class PitchTracker {
+    sampleRate;
+    analysisRate;
+    decimation;
+    windowSize;
+    maxLag;
+    minLag;
+    hop;
+    bufferSize;
+    ring;
+    /** Chronological copy of the ring for analysis, oldest first. */
+    window;
+    difference;
+    normalised;
+    position = 0;
+    filled = 0;
+    decimationCount = 0;
+    decimationSum = 0;
+    untilAnalysis;
+    nextFrame = Number.NaN;
+    constructor(sampleRate) {
+        if (!Number.isFinite(sampleRate) || sampleRate <= 0)
+            throw new RangeError(`sample rate ${sampleRate} is invalid`);
+        this.sampleRate = sampleRate;
+        this.decimation = Math.max(1, Math.round(sampleRate / ANALYSIS_RATE_HZ));
+        this.analysisRate = sampleRate / this.decimation;
+        this.windowSize = Math.max(2, Math.round(this.analysisRate * WINDOW_SECONDS));
+        this.maxLag = Math.max(2, Math.round(this.analysisRate / MIN_HZ));
+        this.minLag = Math.max(1, Math.floor(this.analysisRate / MAX_HZ));
+        this.hop = Math.max(1, Math.round(this.analysisRate * HOP_SECONDS));
+        this.bufferSize = this.windowSize + this.maxLag;
+        this.ring = new Float32Array(this.bufferSize);
+        this.window = new Float64Array(this.bufferSize);
+        this.difference = new Float64Array(this.maxLag + 1);
+        this.normalised = new Float64Array(this.maxLag + 1);
+        this.untilAnalysis = this.hop;
+    }
+    /**
+     * Adds the next block of mic samples, starting at context frame `start`,
+     * and returns the pitch readings completed in the block. A gap in the stream
+     * starts the analysis afresh rather than joining the two sides of the gap.
+     */
+    push(samples, start) {
+        if (Number.isNaN(this.nextFrame))
+            this.nextFrame = start;
+        else if (start !== this.nextFrame)
+            this.reset();
+        this.nextFrame = start + samples.length;
+        const readings = [];
+        for (let i = 0; i < samples.length; i++) {
+            this.decimationSum += samples[i];
+            this.decimationCount++;
+            if (this.decimationCount < this.decimation)
+                continue;
+            const sample = this.decimationSum / this.decimation;
+            this.decimationSum = 0;
+            this.decimationCount = 0;
+            this.ring[this.position] = sample;
+            this.position = (this.position + 1) % this.bufferSize;
+            if (this.filled < this.bufferSize)
+                this.filled++;
+            this.untilAnalysis--;
+            if (this.filled < this.bufferSize || this.untilAnalysis > 0)
+                continue;
+            this.untilAnalysis = this.hop;
+            const reading = this.analyse(start + i + 1);
+            if (reading !== undefined)
+                readings.push(reading);
+        }
+        return readings;
+    }
+    analyse(frame) {
+        const { ring, position, bufferSize, window, windowSize, maxLag, difference, normalised } = this;
+        for (let i = 0; i < bufferSize; i++)
+            window[i] = ring[(position + i) % bufferSize];
+        const first = maxLag;
+        const end = maxLag + windowSize;
+        for (let lag = 1; lag <= maxLag; lag++) {
+            let sum = 0;
+            for (let i = first; i < end; i++) {
+                const delta = window[i] - window[i - lag];
+                sum += delta * delta;
+            }
+            difference[lag] = sum;
+        }
+        normalised[0] = 1;
+        let cumulative = 0;
+        for (let lag = 1; lag <= maxLag; lag++) {
+            cumulative += difference[lag];
+            normalised[lag] = cumulative > 0 ? (difference[lag] * lag) / cumulative : 1;
+        }
+        for (let lag = 1; lag <= maxLag; lag++) {
+            if (normalised[lag] >= THRESHOLD)
+                continue;
+            while (lag < maxLag && normalised[lag + 1] < normalised[lag])
+                lag++;
+            // A dip before minLag is a pitch above MAX_HZ (such as the click's
+            // 2 kHz tone). Reject the note rather than taking its octave below.
+            if (lag < this.minLag)
+                return undefined;
+            const before = difference[lag > 1 ? lag - 1 : lag];
+            const at = difference[lag];
+            const after = difference[lag < maxLag ? lag + 1 : lag];
+            const curvature = before - 2 * at + after;
+            let shift = curvature !== 0 ? (0.5 * (before - after)) / curvature : 0;
+            if (!(shift >= -1 && shift <= 1))
+                shift = 0;
+            const hz = this.analysisRate / (lag + shift);
+            return {
+                frame,
+                hz,
+                midi: midiOfHz(hz),
+                clarity: Math.max(0, Math.min(1, 1 - normalised[lag])),
+            };
+        }
+        return undefined;
+    }
+    reset() {
+        this.ring.fill(0);
+        this.position = 0;
+        this.filled = 0;
+        this.decimationCount = 0;
+        this.decimationSum = 0;
+        this.untilAnalysis = this.hop;
+    }
+}
