@@ -1,5 +1,5 @@
 import type { KeyPress } from "../player/keyboard.ts"
-import type { TabAction } from "./tab-session.ts"
+import type { EntryAction } from "./entry-session.ts"
 import { TECHNIQUE_NAMES, TECHNIQUES } from "./tab-techniques.ts"
 
 /** Every key the editor takes, for its help. */
@@ -22,7 +22,7 @@ export const KEY_HELP: ReadonlyArray<readonly [string, string]> = [
  * With Ctrl, Alt or Cmd held, only undo and redo are taken, so the browser's
  * own shortcuts keep working. `atMs` times a digit, so two quick digits join.
  */
-export function actionForKey(press: KeyPress, atMs: number): TabAction | null {
+export function actionForKey(press: KeyPress, atMs: number): EntryAction | null {
   const key = press.key.toLowerCase()
   if (press.ctrlKey || press.metaKey) {
     if (key === "z") return { type: press.shiftKey ? "redo" : "undo" }
@@ -36,9 +36,9 @@ export function actionForKey(press: KeyPress, atMs: number): TabAction | null {
     case "ArrowRight":
       return { type: "move", by: 1 }
     case "ArrowUp":
-      return { type: "string", by: -1 }
+      return { type: "row", by: -1 }
     case "ArrowDown":
-      return { type: "string", by: 1 }
+      return { type: "row", by: 1 }
     case "Backspace":
     case "Delete":
       return { type: "delete" }

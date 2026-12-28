@@ -24,7 +24,7 @@ describe("keys", () => {
 
   test("arrows move between beats and strings", () => {
     expect(actionForKey(press("ArrowRight"), 0)).toEqual({ type: "move", by: 1 })
-    expect(actionForKey(press("ArrowUp"), 0)).toEqual({ type: "string", by: -1 })
+    expect(actionForKey(press("ArrowUp"), 0)).toEqual({ type: "row", by: -1 })
   })
 
   test("letters name techniques, in either case", () => {

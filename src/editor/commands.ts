@@ -3,8 +3,9 @@
  * properties, rests and bars. A command checks its target against the score it is
  * applied to, so a note or beat that an earlier edit took out is refused.
  */
-import { model } from "@coderline/alphatab"
+import { model, Settings } from "@coderline/alphatab"
 import type { ScoreCommand } from "./change.ts"
+import { articulationOf } from "./rows.ts"
 import { holdsBeat, holdsNote, holdsVoice, isPlaced } from "./settle.ts"
 
 /** The command that puts a built note into a beat: tab and drum entry over a chosen beat. */
@@ -16,6 +17,47 @@ export function addNote(beat: model.Beat, note: model.Note): ScoreCommand {
       if (isPlaced(note)) throw new Error("the note already belongs to a beat")
       beat.notes.push(note)
       // A voice with nothing in it holds one beat marked empty, which alphaTab does not draw or play.
+      beat.isEmpty = false
+    },
+  }
+}
+
+/** The command that hits a drum piece on a beat. */
+export function addHit(beat: model.Beat, articulation: model.InstrumentArticulation): ScoreCommand {
+  return {
+    label: `hit ${articulation.elementType}`,
+    apply(score) {
+      checkBeat(score, beat)
+      const note = new model.Note()
+      note.percussionArticulation = beat.voice.bar.staff.track.getOrRegisterPercussionArticulation(articulation)
+      beat.notes.push(note)
+      beat.isEmpty = false
+    },
+  }
+}
+
+/**
+ * The command that moves a note to a beat of the same staff and, on a stringed
+ * staff, to a string there. It keeps its fret and takes the place of a note
+ * already on that string, or playing the same drum piece. Its ties, slides and
+ * slurs do not move with it.
+ */
+export function moveNote(note: model.Note, beat: model.Beat, string = note.string): ScoreCommand {
+  return {
+    label: "move note",
+    apply(score) {
+      checkNote(score, note)
+      checkBeat(score, beat)
+      if (beat.voice.bar.staff !== note.beat.voice.bar.staff) throw new Error("a note stays on its staff")
+      if (beat === note.beat && Object.is(string, note.string)) return
+      const sameRow = note.isStringed
+        ? (held: model.Note) => held.string === string
+        : (held: model.Note) => articulationOf(held) === articulationOf(note)
+      unlink(note)
+      note.beat.notes.splice(note.index, 1)
+      note.string = string
+      const kept = beat.notes.filter((held) => held !== note && !sameRow(held))
+      beat.notes = [...kept, note]
       beat.isEmpty = false
     },
   }
@@ -237,6 +279,59 @@ export interface Tuplet {
   readonly denominator: number
 }
 
+/** The content of one bar of one staff, as it was when copied. */
+export interface BarCopy {
+  /** The score as it was, in alphaTab's plain form; each paste reads new objects from it. */
+  readonly score: unknown
+  readonly track: number
+  readonly staff: number
+  readonly bar: number
+  readonly timeSignature: { readonly numerator: number; readonly denominator: number }
+}
+
+/** Takes a copy of a bar, for {@link pasteBar}. */
+export function copyBar(bar: model.Bar): BarCopy {
+  const { staff, masterBar } = bar
+  return {
+    score: model.JsonConverter.scoreToJsObject(staff.track.score),
+    track: staff.track.index,
+    staff: staff.index,
+    bar: bar.index,
+    timeSignature: { numerator: masterBar.timeSignatureNumerator, denominator: masterBar.timeSignatureDenominator },
+  }
+}
+
+/**
+ * The command that inserts a bar at `index`, as {@link insertBar} does, with a
+ * copied bar's time signature and, on `staff`, its beats. Other staves get a rest.
+ */
+export function pasteBar(staff: model.Staff, index: number, copy: BarCopy): ScoreCommand {
+  return {
+    label: "paste bar",
+    apply(score) {
+      if (staff.track.score !== score) throw new Error("the staff is not in the score")
+      const read = model.JsonConverter.jsObjectToScore(copy.score, new Settings())
+      const from = read.tracks[copy.track]!.staves[copy.staff]!.bars[copy.bar]!
+      const { numerator, denominator } = copy.timeSignature
+      const near = score.masterBars[Math.max(index - 1, 0)]!
+      const same = near.timeSignatureNumerator === numerator && near.timeSignatureDenominator === denominator
+      insertBar(index, same ? undefined : copy.timeSignature).apply(score)
+      const bar = staff.bars[index]!
+      from.voices.forEach((source, i) => {
+        for (const note of source.beats.flatMap((beat) => beat.notes)) {
+          if (!note.isPercussion) continue
+          // The track's list can have changed since the copy, so the note names its piece again.
+          const articulation = read.tracks[copy.track]!.percussionArticulations[note.percussionArticulation]
+          if (articulation) note.percussionArticulation = staff.track.getOrRegisterPercussionArticulation(articulation)
+        }
+        const voice = bar.voices[i] ?? new model.Voice()
+        bar.voices[i] = voice
+        voice.beats = source.beats
+      })
+    },
+  }
+}
+
 /** How long a beat is: its note value, dots and tuplet. A beat is one of these. */
 export type Rhythm = Pick<model.Beat, "duration" | "dots" | "tupletNumerator" | "tupletDenominator">
 
@@ -381,6 +476,26 @@ function untie(note: model.Note): void {
   if (note.tieOrigin) note.tieOrigin.tieDestination = null
   note.tieOrigin = null
   note.isTieDestination = false
+}
+
+/**
+ * Frees a note from the notes it is tied, slid and slurred with, at both ends.
+ * The marks a person wrote stay, so `finish` joins a note again where one still
+ * can: a tie or a slide to another note on the same string.
+ */
+function unlink(note: model.Note): void {
+  untie(note)
+  if (note.tieDestination) note.tieDestination.tieOrigin = null
+  if (note.slideOrigin) note.slideOrigin.slideTarget = null
+  note.slideTarget = null
+  if (note.slurOrigin) note.slurOrigin.slurDestination = null
+  if (note.slurDestination) {
+    note.slurDestination.slurOrigin = null
+    note.slurDestination.isSlurDestination = false
+  }
+  note.slurOrigin = null
+  note.slurDestination = null
+  note.isSlurDestination = false
 }
 
 /** Gives a natural harmonic the node of its fret, which alphaTab works out only when it reads a file. */

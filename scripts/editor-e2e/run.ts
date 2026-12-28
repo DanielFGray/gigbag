@@ -5,7 +5,7 @@
  */
 import { join } from "node:path"
 import { chromium, type Page } from "playwright-core"
-import { read, tabStaff } from "../../src/editor/tab-session.ts"
+import { read, tabStaff } from "../../src/editor/entry-session.ts"
 
 /** A key's new drawing must be done within this, at the median. */
 const MAX_MEDIAN_RENDER_MS = 150

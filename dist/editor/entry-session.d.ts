@@ -1,43 +1,67 @@
 /**
- * Tab entry on the editor engine: a cursor over one stringed track of a score,
- * and what each key does there. Every change is an engine command, so the
- * engine's history is the only undo (docs/design/score-editor.md). The score
- * comes from alphaTex and is written back as alphaTex.
+ * Note entry on the editor engine: a cursor over one tab or drum staff of a score,
+ * and what each key or pad button does there. Every change is an engine command,
+ * so the engine's history is the only undo (docs/design/score-editor.md).
  *
- * The cursor sits on one beat of the first voice of the track's tab staff, and
- * on one string. Strings are counted as alphaTex and tab readers count them: 1
- * is the highest-sounding string. (alphaTab's model counts from the lowest.)
+ * The cursor sits on one beat of the first voice of the staff, and on one row: a
+ * string, or a drum piece (`rows.ts`). Row 1 is the top one.
  */
 import { model } from "@coderline/alphatab";
+import { type Row } from "./rows.ts";
 import { type Technique } from "./tab-techniques.ts";
-export interface TabCursor {
+export interface EntryCursor {
     /** The track, as an index into the score's tracks. */
     readonly track: number;
     /** The bar, from 0. */
     readonly bar: number;
     /** The beat within the bar's first voice, from 0. */
     readonly beat: number;
-    /** The string: 1 is the highest-sounding. */
-    readonly string: number;
+    /** The row: 1 is the top one, the highest-sounding string or the highest drum piece. */
+    readonly row: number;
 }
+/** A beat of the staff and a row on it. */
+export type Slot = Pick<EntryCursor, "bar" | "beat" | "row">;
 /** Everything a key or button does in the editor. */
-export type TabAction = {
+export type EntryAction = {
     readonly type: "move";
     readonly by: -1 | 1;
 } | {
-    readonly type: "string";
+    readonly type: "row";
     readonly by: -1 | 1;
-} | {
+} | ({
     readonly type: "select";
-    readonly bar: number;
-    readonly beat: number;
-    readonly string: number;
-}
+} & Slot)
 /** A typed digit, at `atMs` on any clock that only moves forward. */
  | {
     readonly type: "digit";
     readonly digit: number;
     readonly atMs: number;
+}
+/** A fret picked from a pad, on the cursor's string. */
+ | {
+    readonly type: "fret";
+    readonly fret: number;
+}
+/** A drum piece picked from a pad: the hit goes on the cursor's beat, or comes off it. */
+ | {
+    readonly type: "hit";
+    readonly row: number;
+}
+/** Moves the note under the cursor to another beat or string. */
+ | {
+    readonly type: "moveNote";
+    readonly to: Slot;
+} | {
+    readonly type: "dynamics";
+    readonly dynamics: model.DynamicValue;
+} | {
+    readonly type: "insertBar";
+} | {
+    readonly type: "deleteBar";
+} | {
+    readonly type: "copyBar";
+} | {
+    readonly type: "pasteBar";
 } | {
     readonly type: "delete";
 } | {
@@ -77,22 +101,26 @@ export declare const EMPTY_TAB: string;
  * A drum or piano part, or text alphaTab cannot read, is left to be edited some other way.
  */
 export declare function canEditAsTab(tex: string, track?: number): boolean;
-/** What the cursor is on, for a status line and the toolbar's pressed buttons. */
-export interface TabPosition {
+/** What the cursor is on, for a status line and a pad's pressed buttons. */
+export interface EntryPosition {
     readonly bar: number;
     readonly beat: number;
     readonly beats: number;
-    readonly string: number;
-    /** The string's open note, such as "A2". */
-    readonly stringName: string;
-    readonly strings: number;
+    readonly row: number;
+    /** The string's open note, such as "A2", or the drum piece. */
+    readonly rowName: string;
+    /** The rows that have a note on this beat. */
+    readonly filled: ReadonlySet<number>;
     readonly duration: NoteValue;
     readonly dotted: boolean;
     readonly triplet: boolean;
     readonly rest: boolean;
     /** The fret under the cursor, or null for no note on this string. */
     readonly fret: number | null;
+    readonly dynamics: model.DynamicValue;
     readonly techniques: ReadonlySet<Technique>;
+    /** Whether a bar has been copied. */
+    readonly canPaste: boolean;
 }
 /**
  * A bar whose beats do not add up to its time signature, with both lengths in
@@ -106,37 +134,45 @@ export interface BarLength {
     readonly expected: number;
 }
 /**
- * One tab editing session over an alphaTex text: a score, a cursor and the
- * engine's history. {@link TabSession.apply} takes what a key or button does.
- * A blank text starts as an empty guitar part; the constructor throws for a text
- * {@link canEditAsTab} refuses.
+ * One editing session over one staff of a score: a cursor and the engine's
+ * history. {@link EntrySession.apply} takes what a key or button does. The score
+ * is changed in place. The constructor throws for a track with no tab or drum
+ * staff ({@link entryStaff}).
  */
-export declare class TabSession {
+export declare class EntrySession {
     private readonly editor;
     private readonly staff;
+    /** The strings or drum pieces of the staff, the top one first. */
+    readonly rows: ReadonlyArray<Row>;
     private readonly steps;
     private at;
+    private copied;
     /**
      * The fret typed last and when, at the cursor, so that a second digit soon
      * after joins it: 1 then 2 is fret 12. `node` is the edit it made, if any.
      * Any other action clears it.
      */
     private typed;
-    constructor(tex: string, track?: number);
+    constructor(score: model.Score, track?: number);
+    /** Whether the staff is a drum staff, whose rows are pieces and not strings. */
+    get drums(): boolean;
     /** The score being edited; the same object for the whole session. */
     get score(): model.Score;
-    get cursor(): TabCursor;
+    get cursor(): EntryCursor;
     /** The score as alphaTex. */
     tex(): string;
     /**
      * Does what a key or button does. True when the score changed; false for a cursor move, and for an action that
      * does not apply where the cursor is (a technique with no note, undo with nothing to undo).
      */
-    apply(action: TabAction): boolean;
+    apply(action: EntryAction): boolean;
+    /** Whether there is a note at a slot. */
+    hasNote({ bar, beat, row }: Slot): boolean;
     /** What the cursor is on. */
-    position(): TabPosition;
+    position(): EntryPosition;
     /** The bars of the edited staff whose length is off. */
     barsOffLength(): ReadonlyArray<BarLength>;
+    /** The note of a beat on the cursor's row, and what is around it. */
     private under;
     private clamp;
     /** Does one command, and leaves the cursor at `after`, kept inside the score the command made. */
@@ -159,7 +195,9 @@ export declare class TabSession {
      */
     private moveOn;
 }
-/** The score a text holds. */
+/** The score a text holds; a blank text is an empty guitar part. */
 export declare const read: (tex: string) => model.Score;
+/** The staff of a track that entry works on: its tab staff, else its drum staff, else null. */
+export declare function entryStaff(doc: model.Score, track: number): model.Staff | null;
 /** The track's tab staff, or null when the track has no stringed staff. */
 export declare function tabStaff(doc: model.Score, track: number): model.Staff | null;

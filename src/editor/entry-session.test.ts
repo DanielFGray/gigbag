@@ -1,35 +1,44 @@
 import { describe, expect, test } from "bun:test"
-import { exporter, Settings } from "@coderline/alphatab"
-import { canEditAsTab, EMPTY_TAB, JOIN_DIGITS_MS, read, tabStaff, TabSession, type TabAction } from "./tab-session.ts"
+import { exporter, model, Settings } from "@coderline/alphatab"
+import {
+  canEditAsTab,
+  EMPTY_TAB,
+  JOIN_DIGITS_MS,
+  read,
+  tabStaff,
+  EntrySession,
+  type EntryAction,
+} from "./entry-session.ts"
+import { openScore, saveScore } from "./score-io.ts"
 import { TECHNIQUE_NAMES, type Technique } from "./tab-techniques.ts"
 
 /** A text as the exporter writes it once read back. */
 const reread = (tex: string): string => new exporter.AlphaTexExporter().exportToString(read(tex), new Settings())
 
 /** Applies the actions in order, to the same session. */
-const play = (session: TabSession, ...actions: Array<TabAction>): TabSession => {
+const play = (session: EntrySession, ...actions: Array<EntryAction>): EntrySession => {
   for (const action of actions) session.apply(action)
   return session
 }
 
 /** A new session on a text. */
-const open = (tex: string): TabSession => new TabSession(tex)
+const open = (tex: string): EntrySession => new EntrySession(read(tex))
 
 /** Types a fret as its digits, far enough apart in time from anything before. */
 let clock = 0
-const fret = (value: number): Array<TabAction> => {
+const fret = (value: number): Array<EntryAction> => {
   clock += 10_000
   return String(value)
     .split("")
     .map((digit, i) => ({ type: "digit", digit: Number(digit), atMs: clock + i * 100 }))
 }
 
-const right: TabAction = { type: "move", by: 1 }
-const left: TabAction = { type: "move", by: -1 }
-const down: TabAction = { type: "string", by: 1 }
+const right: EntryAction = { type: "move", by: 1 }
+const left: EntryAction = { type: "move", by: -1 }
+const down: EntryAction = { type: "row", by: 1 }
 
 /** Each bar of the edited track's tab staff, as "duration:fret/tabString+…" per beat, "r" for a rest. */
-function bars(session: TabSession, track = 0): Array<string> {
+function bars(session: EntrySession, track = 0): Array<string> {
   const staff = tabStaff(read(session.tex()), track)!
   const strings = staff.tuning.length
   return staff.bars.map((bar) =>
@@ -148,7 +157,7 @@ describe("moving on", () => {
   })
 
   test("a new bar puts a rest in the other tracks", () => {
-    const state = play(open(RIFF), { type: "select", bar: 2, beat: 2, string: 6 }, ...fret(5), right)
+    const state = play(open(RIFF), { type: "select", bar: 2, beat: 2, row: 6 }, ...fret(5), right)
     const doc = read(state.tex())
     expect(doc.masterBars.length).toBe(4)
     expect(doc.tracks[1]!.staves[0]!.bars.length).toBe(4)
@@ -157,7 +166,7 @@ describe("moving on", () => {
   })
 
   test("left from a bar's first beat goes to the last beat of the bar before", () => {
-    const state = play(open(RIFF), { type: "select", bar: 1, beat: 0, string: 1 }, left)
+    const state = play(open(RIFF), { type: "select", bar: 1, beat: 0, row: 1 }, left)
     expect(state.cursor).toMatchObject({ bar: 0, beat: 6 })
   })
 })
@@ -187,8 +196,8 @@ describe("deleting", () => {
 
 describe("rhythm", () => {
   test("shorter and longer step through the note values and stop at the ends", () => {
-    const shorter: TabAction = { type: "shorter" }
-    const longer: TabAction = { type: "longer" }
+    const shorter: EntryAction = { type: "shorter" }
+    const longer: EntryAction = { type: "longer" }
     expect(bars(play(open(EMPTY_TAB), shorter))).toEqual(["8:r"])
     expect(bars(play(open(EMPTY_TAB), shorter, shorter, shorter, shorter, shorter, shorter))).toEqual(["64:r"])
     expect(bars(play(open(EMPTY_TAB), longer, longer, longer))).toEqual(["1:r"])
@@ -246,14 +255,14 @@ describe("techniques", () => {
 })
 
 describe("undo and redo", () => {
-  const undo: TabAction = { type: "undo" }
-  const redo: TabAction = { type: "redo" }
+  const undo: EntryAction = { type: "undo" }
+  const redo: EntryAction = { type: "redo" }
 
   test("undo takes back one edit and puts the cursor where it was made from", () => {
     const session = play(open(EMPTY_TAB), ...fret(3), right, ...fret(5), down, down)
     play(session, undo)
     expect(bars(session)).toEqual(["4:3/1 4:r"])
-    expect(session.cursor).toMatchObject({ beat: 1, string: 1 })
+    expect(session.cursor).toMatchObject({ beat: 1, row: 1 })
     play(session, undo)
     expect(bars(session)).toEqual(["4:3/1"])
     expect(session.cursor).toMatchObject({ beat: 0 })
@@ -282,7 +291,7 @@ describe("undo and redo", () => {
 describe("the position", () => {
   test("names the string, the note value and the fret", () => {
     const state = play(open(EMPTY_TAB), down, down, down, down, { type: "duration", duration: 16 }, ...fret(3))
-    expect(state.position()).toMatchObject({ string: 5, stringName: "A2", duration: 16, fret: 3, rest: false })
+    expect(state.position()).toMatchObject({ row: 5, rowName: "A2", duration: 16, fret: 3, rest: false })
   })
 })
 
@@ -308,14 +317,14 @@ describe("bar lengths", () => {
 
 describe("any sequence of keys", () => {
   const seeded = (seed: number) => () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32
-  const actions = (random: () => number, atMs: number): TabAction => {
+  const actions = (random: () => number, atMs: number): EntryAction => {
     const pick = <T>(items: ReadonlyArray<T>): T => items[Math.floor(random() * items.length)]!
-    return pick<TabAction>([
+    return pick<EntryAction>([
       right,
       right,
       left,
       down,
-      { type: "string", by: -1 },
+      { type: "row", by: -1 },
       { type: "digit", digit: Math.floor(random() * 10), atMs },
       { type: "digit", digit: Math.floor(random() * 10), atMs },
       { type: "delete" },
@@ -336,7 +345,7 @@ describe("any sequence of keys", () => {
         type: "select",
         bar: Math.floor(random() * 5),
         beat: Math.floor(random() * 6),
-        string: Math.floor(random() * 8),
+        row: Math.floor(random() * 8),
       },
     ])
   }
@@ -352,8 +361,8 @@ describe("any sequence of keys", () => {
         const { cursor } = session
         expect(cursor.bar).toBeLessThan(staff.bars.length)
         expect(cursor.beat).toBeLessThan(staff.bars[cursor.bar]!.voices[0]!.beats.length)
-        expect(cursor.string).toBeGreaterThanOrEqual(1)
-        expect(cursor.string).toBeLessThanOrEqual(staff.tuning.length)
+        expect(cursor.row).toBeGreaterThanOrEqual(1)
+        expect(cursor.row).toBeLessThanOrEqual(staff.tuning.length)
       }
       const text = session.tex()
       expect(reread(text)).toBe(text)
@@ -362,4 +371,190 @@ describe("any sequence of keys", () => {
       expect(session.tex()).toBe(before)
     }
   }, 60_000)
+})
+
+const DRUMS = String.raw`\track "Drums" \instrument percussion \articulation defaults
+\ts 4 4 (kickhit hihatclosed).4 snarehit.4 r.2 | r.1`
+
+/** Each bar of a drum track as the names of the pieces on each beat, "r" for a rest. */
+function hits(session: EntrySession): Array<string> {
+  const track = read(session.tex()).tracks[0]!
+  const names: Record<number, string> = { 35: "kick", 38: "snare", 42: "hat", 49: "crash" }
+  return track.staves[0]!.bars.map((bar) =>
+    bar.voices[0]!.beats.map((beat) => {
+      const pieces = beat.notes.map((note) => names[track.percussionArticulations[note.percussionArticulation]!.id])
+      return pieces.sort().join("+") || "r"
+    }).join(" "),
+  )
+}
+
+const rowNamed = (session: EntrySession, name: string): number => session.rows.findIndex((row) => row.name === name) + 1
+
+const at = (bar: number, beat: number, row: number): EntryAction => ({ type: "select", bar, beat, row })
+
+describe("drum entry", () => {
+  test("a piece goes on the beat, stacks with the others there, and comes off again", () => {
+    const session = open(DRUMS)
+    const snare = rowNamed(session, "Snare")
+    const kick = rowNamed(session, "Kick")
+    play(session, at(0, 2, 1), { type: "hit", row: snare }, { type: "hit", row: kick })
+    expect(hits(session)[0]).toBe("hat+kick snare kick+snare")
+    play(session, { type: "hit", row: snare })
+    expect(hits(session)[0]).toBe("hat+kick snare kick")
+    play(session, { type: "undo" }, { type: "undo" }, { type: "undo" })
+    expect(hits(session)[0]).toBe("hat+kick snare r")
+  })
+
+  test("a piece the file plays sits among the kit's rows by where it is drawn", () => {
+    const session = open(
+      String.raw`\track "D" \instrument percussion \articulation defaults \articulation "High tom" 50 "High tom".4 r.2. |`,
+    )
+    expect(session.rows.map((row) => row.name)).toEqual([
+      "Crash",
+      "Hi-hat",
+      "Open hat",
+      "Ride",
+      "High tom",
+      "Tom 1",
+      "Snare",
+      "Tom 2",
+      "Floor tom",
+      "Kick",
+      "Hat pedal",
+    ])
+  })
+
+  test("every piece a file can play has a row name of its own", () => {
+    // The General MIDI and Guitar Pro articulation numbers alphaTab knows.
+    const ids = [
+      ...[29, 30, 31, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55],
+      ...[56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81],
+      ...[82, 83, 84, 85, 86, 87, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108],
+      ...[109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 122, 123, 124, 125, 126, 127],
+    ]
+    const declared = ids.map((id) => String.raw`\articulation z${id} ${id}`).join(" ")
+    const session = open(
+      String.raw`\track "D" \instrument percussion ${declared} ${ids.map((id) => `z${id}.4`).join(" ")} |`,
+    )
+    const names = session.rows.map((row) => row.name)
+    expect(names).toHaveLength(ids.length)
+    expect(new Set(names).size).toBe(ids.length)
+    // A number on the end would mean a piece without a name, told apart only by its number.
+    expect(names.filter((name) => / \d{2,}$/.test(name))).toEqual([])
+    for (const name of ["Snare", "Side stick", "Rim shot", "Ride", "Ride bell", "Half-open hat"]) {
+      expect(names).toContain(name)
+    }
+  })
+
+  test("a hit can be a ghost note or accented, but takes no guitar technique and no fret", () => {
+    const session = open(DRUMS)
+    play(session, at(0, 1, rowNamed(session, "Snare")))
+    const before = session.tex()
+    expect(session.apply({ type: "technique", technique: "palmMute" })).toBe(false)
+    expect(session.apply({ type: "fret", fret: 3 })).toBe(false)
+    expect(session.apply({ type: "digit", digit: 3, atMs: 1 })).toBe(false)
+    expect(session.tex()).toBe(before)
+    play(session, { type: "technique", technique: "ghost" }, { type: "technique", technique: "accent" })
+    expect([...session.position().techniques].sort()).toEqual(["accent", "ghost"])
+  })
+})
+
+describe("moving a note", () => {
+  test("to another beat and string keeps the fret and takes the place of a note there", () => {
+    const session = open(String.raw`\track "G" \staff {tabs} \tuning e4 b3 g3 d3 a2 e2 \ts 4 4 3.3.4 (5.3 7.2).4 r.2`)
+    play(session, at(0, 0, 3), { type: "moveNote", to: { bar: 0, beat: 1, row: 2 } })
+    expect(bars(session)).toEqual(["4:r 4:3/2+5/3 2:r"])
+    expect(session.cursor).toMatchObject({ beat: 1, row: 2 })
+    play(session, { type: "undo" })
+    expect(bars(session)).toEqual(["4:3/3 4:5/3+7/2 2:r"])
+  })
+
+  test("a drum hit moves to another beat as the same piece", () => {
+    const session = open(DRUMS)
+    const snare = rowNamed(session, "Snare")
+    play(session, at(0, 1, snare), { type: "moveNote", to: { bar: 0, beat: 2, row: snare } })
+    expect(hits(session)[0]).toBe("hat+kick r snare")
+  })
+})
+
+/** What ties, slides and slurs join, by note, in a score's first bar. */
+function links(score: model.Score): Array<string> {
+  return score.tracks[0]!.staves[0]!.bars[0]!.voices[0]!.beats.flatMap((beat, i) =>
+    beat.notes.flatMap((note) =>
+      (["tieOrigin", "tieDestination", "slideOrigin", "slideTarget", "slurOrigin", "slurDestination"] as const)
+        .filter((link) => note[link])
+        .map((link) => `${i}.${link}`)
+        .concat(note.isTieDestination ? [`${i}.tied`] : [], note.isSlurDestination ? [`${i}.slurred`] : []),
+    ),
+  )
+}
+
+describe("moving a note that is joined to another", () => {
+  const GUITAR = String.raw`\track "G" \staff {tabs} \tuning e4 b3 g3 d3 a2 e2 \ts 4 4 `
+  const joins = {
+    tie: "3.3.4 -.3.4 r.4 r.4",
+    slide: "3.3{ss}.4 5.3.4 r.4 r.4",
+    slur: "3.3{slur a}.4 5.3{slur a}.4 r.4 r.4",
+  }
+  const moves = [
+    { note: "first", from: 0, to: { bar: 0, beat: 2, row: 2 } },
+    { note: "first", from: 0, to: { bar: 0, beat: 0, row: 2 } },
+    { note: "second", from: 1, to: { bar: 0, beat: 2, row: 2 } },
+    { note: "second", from: 1, to: { bar: 0, beat: 1, row: 2 } },
+  ]
+  for (const [kind, tex] of Object.entries(joins)) {
+    for (const move of moves) {
+      test(`the ${move.note} of a ${kind}, to beat ${move.to.beat + 1} on another string`, () => {
+        const session = open(GUITAR + tex)
+        const joined = links(session.score)
+        expect(joined).not.toEqual([])
+        play(session, at(0, move.from, 3), { type: "moveNote", to: move.to })
+        expect(links(session.score)).toEqual([])
+        const saved = saveScore(session.score, "gp7", "joined.gp")
+        expect(links(openScore(saved.name, saved.bytes).score)).toEqual([])
+        play(session, { type: "copyBar" }, { type: "pasteBar" }, { type: "undo" }, { type: "undo" })
+        expect(links(session.score)).toEqual(joined)
+      })
+    }
+  }
+})
+
+describe("bars and dynamics", () => {
+  test("a pasted bar is a new bar after the cursor's, with the copied beats", () => {
+    const session = open(
+      String.raw`\track "G" \staff {tabs} \tuning e4 b3 g3 d3 a2 e2 \ts 3 4 3.3{h}.4 5.3.4 r.4 | 1.1.2 {d}`,
+    )
+    expect(session.apply({ type: "pasteBar" })).toBe(false)
+    play(session, { type: "copyBar" }, at(1, 0, 1), { type: "pasteBar" })
+    expect(bars(session)).toEqual(["4:3/3 4:5/3 4:r", "2.:1/1", "4:3/3 4:5/3 4:r"])
+    expect(session.cursor).toMatchObject({ bar: 2, beat: 0 })
+    // The paste is its own notes: changing one leaves the bar it came from.
+    play(session, at(2, 0, 3), { type: "fret", fret: 9 })
+    expect(bars(session)[0]).toBe("4:3/3 4:5/3 4:r")
+    play(session, { type: "undo" }, { type: "undo" })
+    expect(bars(session)).toEqual(["4:3/3 4:5/3 4:r", "2.:1/1"])
+  })
+
+  test("a bar keeps a drum piece that an undo took out of the track since it was copied", () => {
+    const session = open(DRUMS)
+    play(session, at(1, 0, 1), { type: "hit", row: rowNamed(session, "Crash") }, { type: "copyBar" })
+    play(session, { type: "undo" }, { type: "pasteBar" })
+    expect(hits(session)).toEqual(["hat+kick snare r", "r", "crash"])
+  })
+
+  test("a bar can be added after the cursor's and deleted, but not the last one", () => {
+    const session = open(DRUMS)
+    play(session, { type: "insertBar" })
+    expect(hits(session)).toEqual(["hat+kick snare r", "r", "r"])
+    play(session, { type: "deleteBar" }, at(0, 0, 1), { type: "deleteBar" })
+    expect(hits(session)).toEqual(["r"])
+    expect(session.apply({ type: "deleteBar" })).toBe(false)
+  })
+
+  test("a beat's dynamics are written to the text", () => {
+    const session = open(DRUMS)
+    play(session, { type: "dynamics", dynamics: model.DynamicValue.PP })
+    const beat = read(session.tex()).tracks[0]!.staves[0]!.bars[0]!.voices[0]!.beats[0]!
+    expect(beat.dynamics).toBe(model.DynamicValue.PP)
+  })
 })

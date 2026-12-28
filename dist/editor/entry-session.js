@@ -1,16 +1,15 @@
 /**
- * Tab entry on the editor engine: a cursor over one stringed track of a score,
- * and what each key does there. Every change is an engine command, so the
- * engine's history is the only undo (docs/design/score-editor.md). The score
- * comes from alphaTex and is written back as alphaTex.
+ * Note entry on the editor engine: a cursor over one tab or drum staff of a score,
+ * and what each key or pad button does there. Every change is an engine command,
+ * so the engine's history is the only undo (docs/design/score-editor.md).
  *
- * The cursor sits on one beat of the first voice of the track's tab staff, and
- * on one string. Strings are counted as alphaTex and tab readers count them: 1
- * is the highest-sounding string. (alphaTab's model counts from the lowest.)
+ * The cursor sits on one beat of the first voice of the staff, and on one row: a
+ * string, or a drum piece (`rows.ts`). Row 1 is the top one.
  */
-import { exporter, importer, model, Settings } from "@coderline/alphatab";
-import { appendBar, clearNotes, insertRest, removeBar, removeBeat, removeNote, setDots, setDuration, setTuplet, writeFret, } from "./commands.js";
+import { exporter, importer, Settings } from "@coderline/alphatab";
+import { addHit, appendBar, clearNotes, copyBar, insertBar, insertRest, moveNote, pasteBar, removeBar, removeBeat, removeNote, setDots, setDuration, setDynamics, setTuplet, writeFret, } from "./commands.js";
 import { ScoreEditor } from "./editor.js";
+import { isOnRow, rowsOf } from "./rows.js";
 import { TECHNIQUE_NAMES, TECHNIQUES } from "./tab-techniques.js";
 export const NOTE_VALUES = [1, 2, 4, 8, 16, 32, 64];
 /** Two digits typed this close together are one fret. */
@@ -25,36 +24,44 @@ export const EMPTY_TAB = String.raw `\track "Guitar" \staff {tabs score} \tuning
  */
 export function canEditAsTab(tex, track = 0) {
     try {
-        return tabStaff(read(orEmpty(tex)), track) !== null;
+        return tabStaff(read(tex), track) !== null;
     }
     catch {
         return false;
     }
 }
 /**
- * One tab editing session over an alphaTex text: a score, a cursor and the
- * engine's history. {@link TabSession.apply} takes what a key or button does.
- * A blank text starts as an empty guitar part; the constructor throws for a text
- * {@link canEditAsTab} refuses.
+ * One editing session over one staff of a score: a cursor and the engine's
+ * history. {@link EntrySession.apply} takes what a key or button does. The score
+ * is changed in place. The constructor throws for a track with no tab or drum
+ * staff ({@link entryStaff}).
  */
-export class TabSession {
+export class EntrySession {
     editor;
     staff;
+    /** The strings or drum pieces of the staff, the top one first. */
+    rows;
     steps = new WeakMap();
     at;
+    copied = null;
     /**
      * The fret typed last and when, at the cursor, so that a second digit soon
      * after joins it: 1 then 2 is fret 12. `node` is the edit it made, if any.
      * Any other action clears it.
      */
     typed = null;
-    constructor(tex, track = 0) {
-        this.editor = new ScoreEditor(read(orEmpty(tex)), settings);
-        const staff = tabStaff(this.editor.score, track);
+    constructor(score, track = 0) {
+        this.editor = new ScoreEditor(score, settings);
+        const staff = entryStaff(this.editor.score, track);
         if (staff === null)
-            throw new Error(`track ${track} has no tab staff`);
+            throw new Error(`track ${track} has no tab or drum staff`);
         this.staff = staff;
-        this.at = { track, bar: 0, beat: 0, string: 1 };
+        this.rows = rowsOf(staff);
+        this.at = { track, bar: 0, beat: 0, row: 1 };
+    }
+    /** Whether the staff is a drum staff, whose rows are pieces and not strings. */
+    get drums() {
+        return this.staff.isPercussion;
     }
     /** The score being edited; the same object for the whole session. */
     get score() {
@@ -84,12 +91,47 @@ export class TabSession {
                 return this.redo();
             case "move":
                 return action.by < 0 ? this.moveBack() : this.moveOn();
-            case "string":
-                this.at = this.clamp({ ...cursor, string: cursor.string + action.by });
+            case "row":
+                this.at = this.clamp({ ...cursor, row: cursor.row + action.by });
                 return false;
             case "select":
-                this.at = this.clamp({ ...cursor, bar: action.bar, beat: action.beat, string: action.string });
+                this.at = this.clamp({ ...cursor, bar: action.bar, beat: action.beat, row: action.row });
                 return false;
+            case "fret": {
+                const row = this.rows[cursor.row - 1];
+                return row._tag === "String" && this.edit(writeFret(beat, row.string, action.fret));
+            }
+            case "hit": {
+                this.at = this.clamp({ ...cursor, row: action.row });
+                const { row, note } = this.under(this.at);
+                if (row._tag !== "Piece")
+                    return false;
+                return this.edit(note ? removeNote(note) : addHit(beat, row.articulation));
+            }
+            case "moveNote": {
+                if (note === null)
+                    return false;
+                const to = this.clamp({ ...cursor, ...action.to });
+                const { beat: target, row } = this.under(to);
+                return this.edit(moveNote(note, target, row._tag === "String" ? row.string : note.string), to);
+            }
+            case "dynamics":
+                return this.edit(setDynamics(beat, action.dynamics));
+            case "insertBar":
+                return this.edit(insertBar(cursor.bar + 1), { ...cursor, bar: cursor.bar + 1, beat: 0 });
+            case "deleteBar":
+                if (this.score.masterBars.length === 1)
+                    return false;
+                return this.edit(removeBar(cursor.bar), { ...cursor, beat: 0 });
+            case "copyBar":
+                this.copied = copyBar(voice.bar);
+                return false;
+            case "pasteBar": {
+                if (this.copied === null)
+                    return false;
+                const after = { ...cursor, bar: cursor.bar + 1, beat: 0 };
+                return this.edit(pasteBar(this.staff, cursor.bar + 1, this.copied), after);
+            }
             case "delete":
                 return this.remove();
             case "insertBeat":
@@ -109,31 +151,38 @@ export class TabSession {
             case "rest":
                 return this.edit(clearNotes(beat));
             case "technique": {
-                if (note === null)
-                    return false;
                 const technique = TECHNIQUES[action.technique];
+                if (note === null || (this.drums && !technique.drums))
+                    return false;
                 return this.edit(technique.set(note, !technique.isOn(note)));
             }
         }
     }
+    /** Whether there is a note at a slot. */
+    hasNote({ bar, beat, row }) {
+        const notes = this.staff.bars[bar]?.voices[0]?.beats[beat]?.notes ?? [];
+        const at = this.rows[row - 1];
+        return at !== undefined && notes.some((note) => isOnRow(note, at));
+    }
     /** What the cursor is on. */
     position() {
         const cursor = this.at;
-        const { voice, beat, note } = this.under(cursor);
-        const tuning = this.staff.tuning;
+        const { voice, beat, note, row } = this.under(cursor);
         return {
             bar: cursor.bar,
             beat: cursor.beat,
             beats: voice.beats.length,
-            string: cursor.string,
-            stringName: model.Tuning.getTextForTuning(tuning[cursor.string - 1], true),
-            strings: tuning.length,
+            row: cursor.row,
+            rowName: row.name,
+            filled: new Set(this.rows.flatMap((each, i) => (beat.notes.some((n) => isOnRow(n, each)) ? [i + 1] : []))),
             duration: (NOTE_VALUES.includes(beat.duration) ? beat.duration : 4),
             dotted: beat.dots > 0,
             triplet: isTriplet(beat),
             rest: beat.notes.length === 0,
-            fret: note === null || note.isTieDestination ? null : note.fret,
+            fret: note === null || note.isTieDestination || !note.isStringed ? null : note.fret,
+            dynamics: beat.dynamics,
             techniques: new Set(note === null ? [] : TECHNIQUE_NAMES.filter((name) => TECHNIQUES[name].isOn(note))),
+            canPaste: this.copied !== null,
         };
     }
     /** The bars of the edited staff whose length is off. */
@@ -147,11 +196,12 @@ export class TabSession {
             return ticks > expected || short ? [{ bar: i, ticks, expected }] : [];
         });
     }
+    /** The note of a beat on the cursor's row, and what is around it. */
     under(cursor) {
         const voice = voiceAt(this.staff, cursor.bar);
         const beat = voice.beats[cursor.beat];
-        const string = modelString(this.staff.tuning.length, cursor.string);
-        return { voice, beat, string, note: beat.notes.find((held) => held.string === string) ?? null };
+        const row = this.rows[cursor.row - 1];
+        return { voice, beat, row, note: beat.notes.find((held) => isOnRow(held, row)) ?? null };
     }
     clamp(cursor) {
         const bar = within(cursor.bar, 0, this.staff.bars.length - 1);
@@ -159,7 +209,7 @@ export class TabSession {
             track: cursor.track,
             bar,
             beat: within(cursor.beat, 0, voiceAt(this.staff, bar).beats.length - 1),
-            string: within(cursor.string, 1, this.staff.tuning.length),
+            row: within(cursor.row, 1, this.rows.length),
         };
     }
     /** Does one command, and leaves the cursor at `after`, kept inside the score the command made. */
@@ -195,9 +245,11 @@ export class TabSession {
         const last = this.typed;
         const both = last !== null && atMs - last.atMs <= JOIN_DIGITS_MS ? last.fret * 10 + digit : null;
         const fret = both !== null && both <= MAX_FRET ? both : digit;
-        const { beat, string } = this.under(this.at);
+        const { beat, row } = this.under(this.at);
+        if (row._tag !== "String")
+            return false;
         const joined = fret === both && last.node === this.editor.head;
-        const changed = this.edit(writeFret(beat, string, fret), this.at, joined);
+        const changed = this.edit(writeFret(beat, row.string, fret), this.at, joined);
         this.typed = { fret, atMs, node: changed ? this.editor.head : null };
         return changed;
     }
@@ -258,8 +310,12 @@ const voiceTicks = (voice) => voice.beats.reduce((sum, beat) => sum + beatTicks(
 const barTicks = (masterBar) => masterBar.calculateDuration(false);
 const settings = new Settings();
 const orEmpty = (tex) => (tex.trim() === "" ? EMPTY_TAB : tex);
-/** The score a text holds. */
-export const read = (tex) => importer.ScoreLoader.loadAlphaTex(tex, settings);
+/** The score a text holds; a blank text is an empty guitar part. */
+export const read = (tex) => importer.ScoreLoader.loadAlphaTex(orEmpty(tex), settings);
+/** The staff of a track that entry works on: its tab staff, else its drum staff, else null. */
+export function entryStaff(doc, track) {
+    return tabStaff(doc, track) ?? doc.tracks[track]?.staves.find((staff) => staff.isPercussion) ?? null;
+}
 /** The track's tab staff, or null when the track has no stringed staff. */
 export function tabStaff(doc, track) {
     const staves = doc.tracks[track]?.staves ?? [];
@@ -267,6 +323,4 @@ export function tabStaff(doc, track) {
 }
 const voiceAt = (staff, bar) => staff.bars[bar].voices[0];
 const isTriplet = (beat) => beat.tupletNumerator === 3 && beat.tupletDenominator === 2;
-/** alphaTab's string number for a tab string: the model counts 1 from the lowest string. */
-const modelString = (strings, tabString) => strings - tabString + 1;
 const within = (value, low, high) => Math.min(high, Math.max(low, value));

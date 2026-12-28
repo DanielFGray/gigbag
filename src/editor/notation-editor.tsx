@@ -1,0 +1,380 @@
+/**
+ * The touch and mouse editor for one tab or drum track of a score. It edits the
+ * score object it is given, in place; the app saves it with `saveScore`
+ * (`score-io.ts`) or an alphaTab exporter.
+ */
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent,
+  type ReactNode,
+} from "react"
+import { StaveProfile, type model, type Settings } from "@coderline/alphatab"
+import { partProps, type Parts } from "../player/parts.ts"
+import { EntryPad, type EntryPadSlot, type PadPlacement } from "./entry-pad.tsx"
+import { entryStaff, EntrySession, type EntryAction, type Slot } from "./entry-session.ts"
+import { barWarning, describe, hintFor } from "./entry-words.ts"
+import { placed } from "./placed.ts"
+import { actionForKey } from "./tab-keys.ts"
+import { useScoreSurface, type SlotBox } from "./use-score-surface.ts"
+
+export type { PadPlacement }
+
+export type NotationEditorSlot =
+  | EntryPadSlot
+  | "root"
+  | "toolbar"
+  | "button"
+  | "frame"
+  | "score"
+  | "column"
+  | "cursor"
+  | "target"
+  | "status"
+  | "warnings"
+  | "hint"
+
+/** One change to the score, as the app hears of it. */
+export interface ScoreEdit {
+  /** Where the pad was when the change was made. */
+  readonly placement: PadPlacement
+  /** The score, changed in place. */
+  readonly score: model.Score
+}
+
+export interface NotationEditorProps {
+  /** The score to edit, in place. Another object, or another track, starts the editor again. */
+  score: model.Score
+  /** The track to edit, as an index into the score's tracks. Only that track is drawn. */
+  track?: number
+  /** Called after each change, undo and redo included. */
+  onEdit?: (edit: ScoreEdit) => void
+  /** Where the pad starts; its dock button moves it. */
+  defaultPlacement?: PadPlacement
+  /** Edits alphaTab's settings before the API is built. */
+  configure?: (settings: Settings) => void
+  /** The accessible name of the score area. */
+  label?: string
+  parts?: Parts<NotationEditorSlot>
+}
+
+/** A press this far from where it started is a drag, not a tap. */
+const DRAG_SLOP = 8
+
+/**
+ * Tap a slot to put the cursor there, and write with the pad: frets or drum pieces, rests, note values, ties,
+ * ghost notes, accents and dynamics. The pad floats by the note, under the bar where there is no room beside it,
+ * or docks under the score. Drag a placed note to another beat or string (a drum hit to another beat). The keys of
+ * `TabEditor` work too. The staff is drawn as the file shows it, plus tab for a part with strings. alphaTab draws
+ * accents on standard notation only, so on a tab-only staff the status line is what names them. Browser only.
+ *
+ * Only the first voice of a bar is edited. A note in a second voice is drawn, but the cursor does not find it: a
+ * drum hit there reads as not hit, and its piece writes another in the first voice.
+ *
+ * A track with no tab or drum staff shows a line saying so, and is never changed.
+ *
+ * The kit sets only the layout the pad and the overlays need; each part carries `data-part`. The pad docks with
+ * `position: sticky`, so it stays at the bottom of the window while the editor fills it.
+ */
+export function NotationEditor(props: NotationEditorProps) {
+  const track = props.track ?? 0
+  // Where the pad is belongs to the person, so it stays as it is through another score or track.
+  const [placement, setPlacement] = useState(props.defaultPlacement ?? "note")
+  const staff = entryStaff(props.score, track)
+  if (staff === null) return <p {...partProps(props.parts, "status")}>This track has no tab or drum staff.</p>
+  return (
+    <NotationEditorBody
+      // A new score or track is a new session, cursor and history.
+      key={`${scoreKey(props.score)}:${track}`}
+      {...props}
+      placement={placement}
+      onPlacement={setPlacement}
+    />
+  )
+}
+
+const keys = new WeakMap<model.Score, number>()
+let lastKey = 0
+function scoreKey(score: model.Score): number {
+  const known = keys.get(score)
+  if (known !== undefined) return known
+  keys.set(score, ++lastKey)
+  return lastKey
+}
+
+interface Press {
+  readonly pointerId: number
+  readonly x: number
+  readonly y: number
+  /** The note pressed, when there is one to drag. */
+  readonly note: Slot | null
+  dragging: boolean
+}
+
+function NotationEditorBody({
+  score,
+  track = 0,
+  onEdit,
+  configure,
+  label = "Notation editor",
+  parts,
+  placement,
+  onPlacement,
+}: NotationEditorProps & { placement: PadPlacement; onPlacement: (placement: PadPlacement) => void }) {
+  const host = useRef<HTMLDivElement>(null)
+  const frame = useRef<HTMLDivElement>(null)
+  const pad = useRef<HTMLDivElement>(null)
+  const mark = useRef<HTMLDivElement>(null)
+  const press = useRef<Press | null>(null)
+  const [session] = useState(() => new EntrySession(score, track))
+  /** The session changes in place: this counts the actions taken, and `edits` those that changed the score. */
+  const [actions, setActions] = useState(0)
+  const [edits, setEdits] = useState(0)
+  const [hint, setHint] = useState<string | null>(null)
+  const [open, setOpen] = useState(false)
+  const [box, setBox] = useState<SlotBox | null>(null)
+  const [target, setTarget] = useState<{ readonly slot: Slot; readonly box: SlotBox } | null>(null)
+  const [spot, setSpot] = useState<{ left: number; top: number } | null>(null)
+  const surface = useScoreSurface({
+    host,
+    frame,
+    score,
+    track,
+    rows: session.rows,
+    edits,
+    configure: (settings) => {
+      // The staff is drawn as the file shows it, and a part with strings always has its tab.
+      const staff = entryStaff(score, track)!
+      if (staff.isStringed && !staff.showTablature) settings.display.staveProfile = StaveProfile.ScoreTab
+      settings.display.padding = [10, 10]
+      configure?.(settings)
+    },
+  })
+
+  const act = (action: EntryAction) => {
+    const before = session.position()
+    const changed = session.apply(action)
+    setActions((count) => count + 1)
+    setHint(changed ? null : hintFor(before, action))
+    if (!changed) return
+    setEdits((count) => count + 1)
+    onEdit?.({ placement, score })
+  }
+
+  const { cursor } = session
+  useEffect(() => {
+    setBox(surface.boxOf(cursor))
+  }, [surface.renders, cursor, actions])
+
+  const floating = placement === "note" && open && box !== null
+  // Beside the note where the pad fits, else under its bar. Measured, as the app styles the pad.
+  useLayoutEffect(() => {
+    const element = pad.current
+    const outer = frame.current
+    if (!floating || !element || !outer || !box) return setSpot(null)
+    const width = element.offsetWidth
+    const room = outer.clientWidth
+    const right = box.cell.x + box.cell.w + 8
+    const left = box.cell.x - 8 - width
+    const beside = right + width <= room ? right : left >= 0 ? left : null
+    setSpot(
+      beside === null
+        ? {
+            left: Math.min(Math.max(0, box.cell.x + box.cell.w / 2 - width / 2), Math.max(0, room - width)),
+            top: box.bar.y + box.bar.h + 8,
+          }
+        : { left: beside, top: Math.max(0, box.cell.y - 40) },
+    )
+  }, [floating, box])
+
+  // The page follows the cursor, so that neither the docked pad nor the window's edge hides what is being edited.
+  useEffect(() => {
+    const element = floating ? pad.current : mark.current
+    if (actions === 0 || !element) return
+    if (!floating)
+      element.style.scrollMarginBottom = `${placement === "dock" ? (pad.current?.offsetHeight ?? 0) + 8 : 0}px`
+    // A block body: newer browsers return a promise here, which React would take for a cleanup.
+    element.scrollIntoView({ block: "nearest" })
+  }, [box?.cell.x, box?.cell.y, placement, spot])
+
+  // A press on a placed note starts a drag, so the page must not scroll under it. React's touch listeners cannot say so.
+  const slotAt = useRef(surface.slotAt)
+  slotAt.current = surface.slotAt
+  useEffect(() => {
+    const element = frame.current
+    if (!element) return
+    const hold = (event: TouchEvent) => {
+      if (!(event.target instanceof Node) || !host.current?.contains(event.target)) return
+      const touch = event.touches[0]!
+      const at = slotAt.current(touch.clientX, touch.clientY)
+      if (at?.row !== undefined && session.hasNote({ ...at, row: at.row })) event.preventDefault()
+    }
+    element.addEventListener("touchstart", hold, { passive: false })
+    return () => element.removeEventListener("touchstart", hold)
+  }, [session])
+
+  const onScore = (event: PointerEvent) => event.target instanceof Node && host.current?.contains(event.target)
+
+  const pointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || !event.isPrimary || !onScore(event)) return
+    const at = surface.slotAt(event.clientX, event.clientY)
+    const note = at?.row !== undefined && session.hasNote({ ...at, row: at.row }) ? { ...at, row: at.row } : null
+    press.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, note, dragging: false }
+  }
+
+  /** Where a drag would drop: a drum hit keeps its piece, as drum lines are too close for a finger. */
+  const dropAt = (from: Slot, x: number, y: number): Slot | null => {
+    const at = surface.slotAt(x, y)
+    if (!at) return null
+    return { bar: at.bar, beat: at.beat, row: session.drums ? from.row : (at.row ?? from.row) }
+  }
+
+  const pointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const held = press.current
+    if (!held || held.pointerId !== event.pointerId || !held.note) return
+    if (!held.dragging) {
+      if (Math.hypot(event.clientX - held.x, event.clientY - held.y) < DRAG_SLOP) return
+      held.dragging = true
+      event.currentTarget.setPointerCapture(event.pointerId)
+      act({ type: "select", ...held.note })
+      setOpen(false)
+    }
+    const slot = dropAt(held.note, event.clientX, event.clientY)
+    const drawn = slot && surface.boxOf(slot)
+    setTarget(slot && drawn ? { slot, box: drawn } : null)
+  }
+
+  const pointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    const held = press.current
+    if (!held || held.pointerId !== event.pointerId) return
+    press.current = null
+    setTarget(null)
+    // alphaTab cancels the press on its surface, and with it the browser's own move of focus to the editor.
+    frame.current?.focus({ preventScroll: true })
+    if (held.dragging && held.note) {
+      const slot = dropAt(held.note, event.clientX, event.clientY)
+      if (slot) act({ type: "moveNote", to: slot })
+      return
+    }
+    // A press that wandered without a note to drag was a swipe or a stray, not a tap.
+    if (Math.hypot(event.clientX - held.x, event.clientY - held.y) >= DRAG_SLOP) return
+    const at = surface.slotAt(event.clientX, event.clientY)
+    if (!at) return setOpen(false)
+    act({ type: "select", bar: at.bar, beat: at.beat, row: at.row ?? cursor.row })
+    setOpen(true)
+  }
+
+  const cancel = () => {
+    press.current = null
+    setTarget(null)
+  }
+
+  const position = session.position()
+  const offLength = session.barsOffLength()
+
+  const tool = (name: string, action: EntryAction, children: ReactNode, disabled = false) => (
+    <button
+      {...partProps(parts, "button")}
+      type="button"
+      title={name}
+      aria-label={name}
+      disabled={disabled}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => act(action)}
+    >
+      {children}
+    </button>
+  )
+
+  const docked: CSSProperties = { position: "sticky", bottom: 0, zIndex: 1, background: "Canvas" }
+  const floated: CSSProperties = {
+    position: "absolute",
+    width: "min(280px, 100%)",
+    zIndex: 1,
+    background: "Canvas",
+    left: spot?.left ?? 0,
+    top: spot?.top ?? 0,
+    // Measured before it is shown where it goes.
+    visibility: spot ? "visible" : "hidden",
+  }
+  const entryPad = (style: CSSProperties) => (
+    <EntryPad
+      placement={placement}
+      drums={session.drums}
+      rows={session.rows}
+      position={position}
+      act={act}
+      onPlacement={(next) => {
+        onPlacement(next)
+        setOpen(true)
+        frame.current?.focus({ preventScroll: true })
+      }}
+      onClose={() => setOpen(false)}
+      style={style}
+      padRef={pad}
+      parts={parts}
+    />
+  )
+
+  return (
+    <div {...partProps(parts, "root")}>
+      <div {...partProps(parts, "toolbar")} role="toolbar" aria-label="Score tools">
+        {tool("Undo", { type: "undo" }, "Undo")}
+        {tool("Redo", { type: "redo" }, "Redo")}
+        {tool("Add a bar", { type: "insertBar" }, "+ Bar")}
+        {tool("Delete the bar", { type: "deleteBar" }, "− Bar")}
+        {tool("Copy the bar", { type: "copyBar" }, "Copy bar")}
+        {tool("Paste the bar", { type: "pasteBar" }, "Paste bar", !position.canPaste)}
+      </div>
+      <p {...partProps(parts, "status")} aria-live="polite">
+        {describe(position, session.drums)}
+      </p>
+      {hint === null ? null : (
+        <p {...partProps(parts, "hint")} role="status">
+          {hint}
+        </p>
+      )}
+      {offLength.length === 0 ? null : (
+        <ul {...partProps(parts, "warnings")}>
+          {offLength.map((length) => (
+            <li key={length.bar}>{barWarning(length)}</li>
+          ))}
+        </ul>
+      )}
+      <div
+        {...partProps(parts, "frame")}
+        ref={frame}
+        tabIndex={0}
+        role="application"
+        aria-label={label}
+        style={{ position: "relative" }}
+        onPointerDownCapture={pointerDown}
+        onPointerMoveCapture={pointerMove}
+        onPointerUpCapture={pointerUp}
+        onPointerCancelCapture={cancel}
+        onKeyDown={(event) => {
+          const action = actionForKey(event.nativeEvent, event.timeStamp)
+          if (action === null) return
+          event.preventDefault()
+          event.stopPropagation()
+          act(action)
+        }}
+      >
+        {/* alphaTab's own layers have a z-index of 1000, which must stay under the pad. */}
+        <div {...partProps(parts, "score")} ref={host} style={{ isolation: "isolate" }} />
+        {box === null ? null : (
+          <>
+            <div {...partProps(parts, "column")} aria-hidden style={{ ...placed(box.column), zIndex: 0 }} />
+            <div {...partProps(parts, "cursor")} ref={mark} aria-hidden style={placed(box.cell)} />
+          </>
+        )}
+        {target === null ? null : <div {...partProps(parts, "target")} aria-hidden style={placed(target.box.cell)} />}
+        {floating ? entryPad(floated) : null}
+      </div>
+      {placement === "dock" ? entryPad(docked) : null}
+    </div>
+  )
+}

@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { createRoot } from "react-dom/client"
-import { EMPTY_TAB } from "../../src/editor/tab-session.ts"
+import { EMPTY_TAB } from "../../src/editor/entry-session.ts"
 import { TabEditor } from "../../src/editor/tab-editor.tsx"
 
 /** What run.ts reads: the last text the editor sent, and how many times alphaTab finished drawing. */

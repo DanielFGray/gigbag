@@ -33,6 +33,7 @@ Limits of the record:
 `score.finish` is written for a score fresh from an importer. On an edited score it leaves old links in place. `settle` clears the derived state first, and sets each object's index and parent from the list it is in, so a command only changes lists and values.
 
 - One table in `settle.ts` names the derived fields. `settle` resets them and the history skips them. Check it when alphaTab's version changes. A field missing from it is recorded, which costs memory and not exactness.
+- alphaTab counts the ids of bars, voices, beats and notes from 0 again for each score it loads, and the Guitar Pro exporter finds notes by id. So `settle` numbers them itself, and no two objects of one score share an id.
 - A tie or slide along one string is found again after each edit, so a note put between its ends becomes the new end. This is what alphaTex means by the same text. Links that only a file can make (MusicXML ties, slides and slurs between other notes) stay until one of their ends goes.
 - alphaTab keeps a fermata on its beat and on the bar, by tick, and `finish` gives the bar's fermata to every later beat on that tick, in other voices and tracks. Those beats show the fermata and do not own it. `liftFermatas` leaves it on the first beat that holds it, in the order `finish` goes, and takes it off the bar and the other beats around an edit. So the fermata moves with that one beat, and the other tracks show it only where a beat of theirs is on its tick, as the same alphaTex would read.
 
@@ -41,6 +42,7 @@ Limits of the record:
 - A voice always has a beat, because alphaTab cannot finish one without. Removing the only one leaves a full-bar rest.
 - alphaTab keeps the song's starting tempo and instruments in the first bar. Inserting or removing the first bar carries them over.
 - A tied note cannot be given a fret: it has its origin's.
+- A moved note takes the place of a note already on its new string.
 
 ## Hit testing
 
@@ -64,11 +66,23 @@ Measured with `bun run bench:render`: Chromium 390 px wide, tablature, alphaTab'
 
 An edit in the first bar costs the same both ways. The kit adds no narrower re-layout: redrawing one system alone would have to know that no later system moves and no tie or slur into it changes, and drawing a long score costs about as much as the engine's own work on an edit (below).
 
-## Tab entry
+## Note entry
 
-`tab-session.ts` is the keyboard tab editor without its view: a cursor over one stringed staff and what each key does there. It changes the score only through `ScoreEditor`, so it has no undo of its own. It keeps, for each history node it made, where the cursor was before and after the edit. The second digit of a two-digit fret is its own edit, marked as joined, and undo and redo cross both.
+`entry-session.ts` is an editor without its view: a cursor over one tab or drum staff and what each key or button does there. The cursor is on a beat and a row (`rows.ts`): a string of a tab staff, or a piece of a drum staff. The two staves differ only in how a row finds and writes its note, so the keyboard tab editor and the notation editor share the session. It changes the score only through `ScoreEditor`, so it has no undo of its own. It keeps, for each history node it made, where the cursor was before and after the edit. The second digit of a two-digit fret is its own edit, marked as joined, and undo and redo cross both.
 
-The techniques a key toggles are one table (`tab-techniques.ts`) that the key map, the toolbar and the session read.
+The techniques a key toggles are one table (`tab-techniques.ts`) that the key map, the toolbars and the session read.
+
+## The two editors
+
+Both draw with `use-score-surface.ts`, which finds the slot under a point with `hitScore` and places the cursor from the staff lines. `TabEditor` takes alphaTex and hands alphaTex back. `NotationEditor` takes the score object, because alphaTex does not keep all of a Guitar Pro file.
+
+- The pad has two placements, by the note or docked under the score (the touch prototype's result). By the note it goes beside the cursor where it fits and under the bar where it does not.
+- After each action the page scrolls, only as far as needed, to show the cursor above the docked pad, or the whole pad where it floats.
+- A tap acts when the finger lifts, so a swipe scrolls the page. A press on a placed note holds the page still, and the move becomes a drag.
+- A drum drag changes the beat only: drum lines are 5 to 9 pixels apart, too close for a finger to choose a piece by height. A tap takes the piece from the note head it hits, else from the line.
+- A drum piece's row comes from the kit, and from the staff itself for any other articulation a file uses, so every piece the staff plays has a row. Each row has its own name, from a table in `rows.ts`.
+- The session edits the first voice only. A hit in a second voice is drawn but reads as not hit, and its piece's button writes another hit in the first voice. Many Guitar Pro drum parts keep the feet in the second voice.
+- A pasted bar goes after the cursor's bar, so it overwrites nothing. The copy is the score in alphaTab's plain form, and each paste reads new objects from it.
 
 ## Cost
 
