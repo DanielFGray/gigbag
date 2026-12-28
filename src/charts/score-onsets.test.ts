@@ -161,9 +161,9 @@ describe("scoreClicks", () => {
   })
 
   test("a grouping written in the score wins, and carries on to later bars it fits", () => {
-    const tex = "\\ts 7 8 \\beaming (8 3 2 2) r.16 | r.16 | \\ts 4 4 r.16 | \\ts 4 4 \\beaming (8 3 3 2) r.16"
-    // 4/4 does not fit the 7/8 grouping; 3+3+2 eighths puts a group start between quarter clicks.
-    expect(accentsOf(tex, [7, 7, 4, 4]).bars).toEqual(["x..x.x.", "x..x.x.", "x...", "x..x"])
+    const tex = "\\ts 7 8 \\beaming (8 2 3 2) r.16 | r.16 | \\ts 4 4 r.16 | \\ts 4 4 \\beaming (8 3 3 2) r.16"
+    // Carried into 4/4, which it does not fill, 2+3+2 would accent beat 2. 3+3+2 eighths puts a group start between quarter clicks.
+    expect(accentsOf(tex, [7, 7, 4, 4]).bars).toEqual(["x.x..x.", "x.x..x.", "x...", "x..x"])
   })
 
   test("groups no longer than a click add no accents", () => {

@@ -122,9 +122,11 @@ describe("readTake", () => {
   })
 
   test("drifting bars are counted in the meter's bars", () => {
-    const dragging = [14, 18].map((s) => (s + 0.45) * SLOT_MS + 30)
-    const reading = readTake(notesAt([0, 2, 4, 6, 8, 10, 12], 30, dragging), options({ meters: [meter(7, 8)] }))
-    expect(reading.driftingBars.map((b) => b.bar)).toEqual([1])
+    // Slots 28 and 30 open the third bar of 7/8; counted 16 to a bar, they would be in the second.
+    const onGrid = Array.from({ length: 14 }, (_, i) => i * 2)
+    const dragging = [28, 30].map((s) => (s + 0.45) * SLOT_MS + 30)
+    const reading = readTake(notesAt(onGrid, 30, dragging), options({ meters: [meter(7, 8)] }))
+    expect(reading.driftingBars.map((b) => b.bar)).toEqual([2])
   })
 
   test("a meter the 16th grid cannot hold is refused", () => {
