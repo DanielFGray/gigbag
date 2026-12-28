@@ -5,7 +5,7 @@
  */
 import { model } from "@coderline/alphatab"
 import type { ScoreCommand } from "./change.ts"
-import { holdsBeat, holdsNote, holdsVoice } from "./settle.ts"
+import { holdsBeat, holdsNote, holdsVoice, isPlaced } from "./settle.ts"
 
 /** The command that puts a built note into a beat: tab and drum entry over a chosen beat. */
 export function addNote(beat: model.Beat, note: model.Note): ScoreCommand {
@@ -13,7 +13,7 @@ export function addNote(beat: model.Beat, note: model.Note): ScoreCommand {
     label: noteLabel(note),
     apply(score) {
       checkBeat(score, beat)
-      if (holdsNote(score, note)) throw new Error("the note already belongs to a beat")
+      if (isPlaced(note)) throw new Error("the note already belongs to a beat")
       beat.notes.push(note)
       // A voice with nothing in it holds one beat marked empty, which alphaTab does not draw or play.
       beat.isEmpty = false

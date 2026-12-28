@@ -4,14 +4,14 @@
  * applied to, so a note or beat that an earlier edit took out is refused.
  */
 import { model } from "@coderline/alphatab";
-import { holdsBeat, holdsNote, holdsVoice } from "./settle.js";
+import { holdsBeat, holdsNote, holdsVoice, isPlaced } from "./settle.js";
 /** The command that puts a built note into a beat: tab and drum entry over a chosen beat. */
 export function addNote(beat, note) {
     return {
         label: noteLabel(note),
         apply(score) {
             checkBeat(score, beat);
-            if (holdsNote(score, note))
+            if (isPlaced(note))
                 throw new Error("the note already belongs to a beat");
             beat.notes.push(note);
             // A voice with nothing in it holds one beat marked empty, which alphaTab does not draw or play.

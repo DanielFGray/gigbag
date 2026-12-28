@@ -1,47 +1,128 @@
 import { DERIVED_FIELDS } from "./settle.js";
-/** Reads the score's authored state. */
-export function readState(score) {
-    const state = new Map();
-    visitObjects(score, (target, fields) => state.set(target, fields));
-    return state;
-}
-/** What has changed in the score since `before` was read from it. Empty when nothing has. */
-export function changeSince(before, score) {
-    const change = [];
-    const present = visitObjects(score, (target, now) => {
-        const old = before.get(target);
-        if (!old) {
-            change.push({ target, before: null, after: authoredFields(now) });
-            return;
-        }
-        const keys = changedKeys(old, now);
-        if (keys.length === 0)
-            return;
-        change.push({ target, before: keys.map((key) => fieldOf(old, key)), after: keys.map((key) => fieldOf(now, key)) });
-    });
-    for (const [target, old] of before) {
-        if (!present.has(target))
-            change.push({ target, before: authoredFields(old), after: null });
+/**
+ * The authored state of a score, kept up with it: the field values of every object
+ * the score reaches. {@link ScoreRecord.take} compares the score with what is kept
+ * and copies only what differs, so an edit of one note copies one note's fields
+ * however long the score is. The comparison still reads every field of the score
+ * once, which costs about as much as `score.finish` does.
+ */
+export class ScoreRecord {
+    score;
+    known = new Map();
+    reading = 0;
+    constructor(score) {
+        this.score = score;
+        this.take();
     }
-    return change;
-}
-/** Calls `visit` once for each object the score's authored state reaches, and returns them all. */
-function visitObjects(score, visit) {
-    const visited = new Set();
-    const found = [score];
-    for (let target = found.pop(); target; target = found.pop()) {
-        if (visited.has(target))
-            continue;
-        visited.add(target);
-        const shape = shapeOf(target);
-        const values = Object.values(target);
-        for (const i of shape.authored) {
-            if (typeof values[i] === "object")
-                values[i] = copyOf(values[i], found);
+    /** What has changed in the score since this was last called. Empty when nothing has. */
+    take() {
+        const reading = ++this.reading;
+        const change = [];
+        const found = [this.score];
+        for (let target = found.pop(); target; target = found.pop()) {
+            const old = this.known.get(target);
+            if (old?.seen === reading)
+                continue;
+            if (old) {
+                old.seen = reading;
+                const changed = update(target, old, found);
+                if (changed !== RESHAPED) {
+                    if (changed)
+                        change.push(changed);
+                    continue;
+                }
+            }
+            // Bytes (a backing track's audio) are one value, which the field that holds them keeps.
+            else if (ArrayBuffer.isView(target))
+                continue;
+            const now = read(target, found, reading);
+            this.known.set(target, now);
+            const changed = old ? difference(target, old, now) : { target, before: null, after: fieldsOf(now) };
+            if (changed)
+                change.push(changed);
         }
-        visit(target, { shape, values });
+        for (const [target, old] of this.known) {
+            if (old.seen === reading)
+                continue;
+            change.push({ target, before: fieldsOf(old), after: null });
+            this.known.delete(target);
+        }
+        return change;
     }
-    return visited;
+    /**
+     * Brings the record up to date after one side of a change was written back and
+     * the score settled. It reads only the objects the change names, where `take`
+     * reads the whole score: an undo gives the score an earlier state, in which no
+     * other object differs.
+     */
+    follow(change, side) {
+        const found = [];
+        for (const entry of change) {
+            const { target } = entry;
+            const old = this.known.get(target);
+            if (!entry[side])
+                this.known.delete(target);
+            else if (!old || update(target, old, found) === RESHAPED)
+                this.known.set(target, read(target, found, this.reading));
+        }
+    }
+}
+/** The answer of {@link update} for an object that has gained or lost a field since it was read. */
+const RESHAPED = Symbol("reshaped");
+/**
+ * Brings the kept fields of one object up to date, and returns what differed. This
+ * runs for every object of the score on every edit, so it allocates only when
+ * something differs, and it reads the fields in a `for in`, which the engines turn
+ * into a walk of the object's own slots.
+ */
+function update(target, kept, found) {
+    const { keys, authored } = kept.shape;
+    const { values } = kept;
+    const fields = target;
+    let before = null;
+    let after = null;
+    let changed = null;
+    let i = 0;
+    for (const key in fields) {
+        if (authored[i]) {
+            const value = fields[key];
+            const last = values[i];
+            // Most fields hold a number, a flag or nothing, and have not changed. alphaTab
+            // leaves some numbers unset as NaN, which is not equal to itself.
+            const plain = value === last ? typeof value !== "object" || value === null : Number.isNaN(value) && Number.isNaN(last);
+            if (!plain && !isKept(last, value, found)) {
+                ;
+                (before ??= []).push([key, last]);
+                (after ??= []).push([key, copyOf(value, found)]);
+                (changed ??= []).push(i);
+            }
+        }
+        i++;
+    }
+    // An object keeps its fields in the order it got them, so the same number of them is the same fields.
+    if (i !== keys.length)
+        return RESHAPED;
+    if (!before || !after || !changed)
+        return null;
+    changed.forEach((index, n) => (values[index] = after[n][1]));
+    return { target, before, after };
+}
+function read(target, found, reading) {
+    const shape = shapeOf(target);
+    const fields = target;
+    const values = shape.keys.map((key, i) => (shape.authored[i] ? copyOf(fields[key], found) : undefined));
+    return { shape, values, seen: reading };
+}
+/** What differs between two readings of an object whose fields are not the same ones. */
+function difference(target, old, now) {
+    const before = fieldsOf(old);
+    const after = fieldsOf(now);
+    const was = new Map(before);
+    const is = new Map(after);
+    const keys = [...new Set([...was.keys(), ...is.keys()])].filter((key) => !isSame(was.get(key), is.get(key)));
+    if (keys.length === 0)
+        return null;
+    return { target, before: keys.map((key) => [key, was.get(key)]), after: keys.map((key) => [key, is.get(key)]) };
 }
 /** Writes one side of a change back to the objects it names. The score then needs settling. */
 export function writeChange(change, side) {
@@ -59,7 +140,7 @@ class Contents {
         this.items = items;
     }
 }
-/** The value as the state keeps it, adding each object it refers to to `found`. */
+/** The value as the record keeps it, adding each object it refers to to `found`. */
 function copyOf(value, found) {
     if (value === null || typeof value !== "object")
         return value;
@@ -69,15 +150,49 @@ function copyOf(value, found) {
         return new Contents("map", copiesOf([...value].flat(1), found));
     if (value instanceof Set)
         return new Contents("set", copiesOf([...value], found));
-    // Bytes (a backing track's audio) are one value.
-    if (!ArrayBuffer.isView(value))
-        found.push(value);
+    found.push(value);
     return value;
 }
 function copiesOf(values, found) {
     return values.map((value) => copyOf(value, found));
 }
-/** A fresh value from the state's copy, so a later edit in place cannot reach the copy. */
+/** Whether a value in the score is still what the record keeps for it, adding each object it refers to to `found`. */
+function isKept(kept, value, found) {
+    if (kept === value) {
+        if (typeof value === "object" && value !== null)
+            found.push(value);
+        return true;
+    }
+    if (!(kept instanceof Contents))
+        return Object.is(kept, value);
+    const { items } = kept;
+    if (kept.kind === "list") {
+        if (!Array.isArray(value) || value.length !== items.length)
+            return false;
+        for (let i = 0; i < items.length; i++)
+            if (!isKept(items[i], value[i], found))
+                return false;
+        return true;
+    }
+    if (kept.kind === "set") {
+        if (!(value instanceof Set) || value.size !== items.length)
+            return false;
+        let i = 0;
+        for (const item of value)
+            if (!isKept(items[i++], item, found))
+                return false;
+        return true;
+    }
+    if (!(value instanceof Map) || value.size * 2 !== items.length)
+        return false;
+    let i = 0;
+    for (const [key, item] of value) {
+        if (!isKept(items[i++], key, found) || !isKept(items[i++], item, found))
+            return false;
+    }
+    return true;
+}
+/** A fresh value from the record's copy, so a later edit in place cannot reach the copy. */
 function restored(copy) {
     if (!(copy instanceof Contents))
         return copy;
@@ -98,38 +213,21 @@ function isSame(a, b) {
         return Object.is(a, b);
     return a.kind === b.kind && a.items.length === b.items.length && a.items.every((item, i) => isSame(item, b.items[i]));
 }
-const NONE = [];
-function changedKeys(old, now) {
-    if (old.shape !== now.shape) {
-        const keys = new Set([...authoredFields(old), ...authoredFields(now)].map(([key]) => key));
-        return [...keys].filter((key) => !isSame(fieldOf(old, key)[1], fieldOf(now, key)[1]));
-    }
-    let changed = NONE;
-    for (const i of old.shape.authored) {
-        if (!isSame(old.values[i], now.values[i]))
-            changed = [...changed, old.shape.keys[i]];
-    }
-    return changed;
+function fieldsOf({ shape, values }) {
+    return shape.keys.flatMap((key, i) => (shape.authored[i] ? [[key, values[i]]] : []));
 }
-function authoredFields({ shape, values }) {
-    return shape.authored.map((i) => [shape.keys[i], values[i]]);
-}
-function fieldOf({ shape, values }, key) {
-    return [key, values[shape.keys.indexOf(key)]];
-}
-/** The shape last seen for each model class. */
+/** The shape last made for each model class. */
 const shapes = new Map();
-/** The keys of an object. One shape serves all objects of a model class, as they all have the same fields. */
+/** The shape of an object. One shape serves all objects of a model class, as alphaTab gives them all the same fields. */
 function shapeOf(target) {
     const keys = Object.keys(target);
     const prototype = Object.getPrototypeOf(target);
-    const derived = DERIVED_FIELDS.get(prototype);
-    if (!derived)
-        return { keys, authored: keys.map((_, i) => i) };
-    const known = shapes.get(prototype);
-    if (known?.keys.length === keys.length)
+    const known = prototype && shapes.get(prototype);
+    if (known && known.keys.length === keys.length && known.keys.every((key, i) => key === keys[i]))
         return known;
-    const shape = { keys, authored: keys.flatMap((key, i) => (derived.has(key) ? [] : [i])) };
-    shapes.set(prototype, shape);
+    const derived = prototype && DERIVED_FIELDS.get(prototype);
+    const shape = { keys, authored: keys.map((key) => !derived?.has(key)) };
+    if (prototype)
+        shapes.set(prototype, shape);
     return shape;
 }

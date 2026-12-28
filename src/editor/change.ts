@@ -2,7 +2,7 @@
  * The editor engine: commands on alphaTab's score model, with the score's own
  * undo history. It serves the notation view; the chart view keeps its own undo.
  *
- * This module holds what a command is, and the record of what one changed.
+ * This module holds what a command is, and the record of what each one changed.
  * `settle` derives the state alphaTab works out from an edit, `editor` holds the
  * branching history, and `commands` ships the first commands.
  */
@@ -18,36 +18,20 @@ export interface ScoreCommand {
    * editor records what changed, and it may throw at any point, because the
    * editor then puts the score back. An object the command adds goes in its
    * parent's list (`voice.beats`, `beat.notes`); the editor then sets its index
-   * and links. An object the command creates must be new on each call.
+   * and links. An object the command creates must be new on each call. Bytes (a
+   * backing track's audio) are one value: the command puts a new array in the
+   * field, as a write into the array is not seen and so not undone.
    */
   apply(score: model.Score): void
 }
 
 /**
- * The authored state of a score at one moment: the field values of every object
- * reachable from it. Objects are held by reference. A list, map or set counts as
- * a value of its field, so it is copied and compared by content.
- */
-export type ScoreState = ReadonlyMap<object, Fields>
-
-/**
  * What one edit changed, both ways. An object that was in the score before and
  * after has its changed fields here. One that came or went has all of them, on
- * the side where it is in the score.
+ * the side where it is in the score. Objects are held by reference. A list, map
+ * or set counts as a value of its field, so it is kept as a copy.
  */
 export type ScoreChange = ReadonlyArray<ObjectChange>
-
-/** The fields of one object. `values` has one for each of the shape's keys. */
-interface Fields {
-  readonly shape: Shape
-  readonly values: ReadonlyArray<unknown>
-}
-
-interface Shape {
-  readonly keys: ReadonlyArray<string>
-  /** Which of the keys hold authored state. The values of the others are not compared or kept. */
-  readonly authored: ReadonlyArray<number>
-}
 
 interface ObjectChange {
   readonly target: object
@@ -57,47 +41,144 @@ interface ObjectChange {
 
 type FieldValue = readonly [key: string, value: unknown]
 
-/** Reads the score's authored state. */
-export function readState(score: model.Score): ScoreState {
-  const state = new Map<object, Fields>()
-  visitObjects(score, (target, fields) => state.set(target, fields))
-  return state
+/** The fields of one object, as the record last saw them. */
+interface Fields {
+  readonly shape: Shape
+  /** One value for each of the shape's keys. A derived field's is left out. */
+  readonly values: unknown[]
+  /** The number of the reading that last reached the object. */
+  seen: number
 }
 
-/** What has changed in the score since `before` was read from it. Empty when nothing has. */
-export function changeSince(before: ScoreState, score: model.Score): ScoreChange {
-  const change: ObjectChange[] = []
-  const present = visitObjects(score, (target, now) => {
-    const old = before.get(target)
-    if (!old) {
-      change.push({ target, before: null, after: authoredFields(now) })
-      return
-    }
-    const keys = changedKeys(old, now)
-    if (keys.length === 0) return
-    change.push({ target, before: keys.map((key) => fieldOf(old, key)), after: keys.map((key) => fieldOf(now, key)) })
-  })
-  for (const [target, old] of before) {
-    if (!present.has(target)) change.push({ target, before: authoredFields(old), after: null })
-  }
-  return change
+/** The fields the objects of one model class have, in the order the object lists them. */
+interface Shape {
+  readonly keys: ReadonlyArray<string>
+  /** For each key, whether it holds authored state. The others are not compared or kept. */
+  readonly authored: ReadonlyArray<boolean>
 }
 
-/** Calls `visit` once for each object the score's authored state reaches, and returns them all. */
-function visitObjects(score: model.Score, visit: (target: object, fields: Fields) => void): ReadonlySet<object> {
-  const visited = new Set<object>()
-  const found: object[] = [score]
-  for (let target = found.pop(); target; target = found.pop()) {
-    if (visited.has(target)) continue
-    visited.add(target)
-    const shape = shapeOf(target)
-    const values: unknown[] = Object.values(target)
-    for (const i of shape.authored) {
-      if (typeof values[i] === "object") values[i] = copyOf(values[i], found)
-    }
-    visit(target, { shape, values })
+/**
+ * The authored state of a score, kept up with it: the field values of every object
+ * the score reaches. {@link ScoreRecord.take} compares the score with what is kept
+ * and copies only what differs, so an edit of one note copies one note's fields
+ * however long the score is. The comparison still reads every field of the score
+ * once, which costs about as much as `score.finish` does.
+ */
+export class ScoreRecord {
+  private readonly score: model.Score
+  private readonly known = new Map<object, Fields>()
+  private reading = 0
+
+  constructor(score: model.Score) {
+    this.score = score
+    this.take()
   }
-  return visited
+
+  /** What has changed in the score since this was last called. Empty when nothing has. */
+  take(): ScoreChange {
+    const reading = ++this.reading
+    const change: ObjectChange[] = []
+    const found: object[] = [this.score]
+    for (let target = found.pop(); target; target = found.pop()) {
+      const old = this.known.get(target)
+      if (old?.seen === reading) continue
+      if (old) {
+        old.seen = reading
+        const changed = update(target, old, found)
+        if (changed !== RESHAPED) {
+          if (changed) change.push(changed)
+          continue
+        }
+      }
+      // Bytes (a backing track's audio) are one value, which the field that holds them keeps.
+      else if (ArrayBuffer.isView(target)) continue
+      const now = read(target, found, reading)
+      this.known.set(target, now)
+      const changed = old ? difference(target, old, now) : { target, before: null, after: fieldsOf(now) }
+      if (changed) change.push(changed)
+    }
+    for (const [target, old] of this.known) {
+      if (old.seen === reading) continue
+      change.push({ target, before: fieldsOf(old), after: null })
+      this.known.delete(target)
+    }
+    return change
+  }
+
+  /**
+   * Brings the record up to date after one side of a change was written back and
+   * the score settled. It reads only the objects the change names, where `take`
+   * reads the whole score: an undo gives the score an earlier state, in which no
+   * other object differs.
+   */
+  follow(change: ScoreChange, side: "before" | "after"): void {
+    const found: object[] = []
+    for (const entry of change) {
+      const { target } = entry
+      const old = this.known.get(target)
+      if (!entry[side]) this.known.delete(target)
+      else if (!old || update(target, old, found) === RESHAPED)
+        this.known.set(target, read(target, found, this.reading))
+    }
+  }
+}
+
+/** The answer of {@link update} for an object that has gained or lost a field since it was read. */
+const RESHAPED = Symbol("reshaped")
+
+/**
+ * Brings the kept fields of one object up to date, and returns what differed. This
+ * runs for every object of the score on every edit, so it allocates only when
+ * something differs, and it reads the fields in a `for in`, which the engines turn
+ * into a walk of the object's own slots.
+ */
+function update(target: object, kept: Fields, found: object[]): ObjectChange | typeof RESHAPED | null {
+  const { keys, authored } = kept.shape
+  const { values } = kept
+  const fields = target as Record<string, unknown>
+  let before: FieldValue[] | null = null
+  let after: FieldValue[] | null = null
+  let changed: number[] | null = null
+  let i = 0
+  for (const key in fields) {
+    if (authored[i]) {
+      const value = fields[key]
+      const last = values[i]
+      // Most fields hold a number, a flag or nothing, and have not changed. alphaTab
+      // leaves some numbers unset as NaN, which is not equal to itself.
+      const plain =
+        value === last ? typeof value !== "object" || value === null : Number.isNaN(value) && Number.isNaN(last)
+      if (!plain && !isKept(last, value, found)) {
+        ;(before ??= []).push([key, last])
+        ;(after ??= []).push([key, copyOf(value, found)])
+        ;(changed ??= []).push(i)
+      }
+    }
+    i++
+  }
+  // An object keeps its fields in the order it got them, so the same number of them is the same fields.
+  if (i !== keys.length) return RESHAPED
+  if (!before || !after || !changed) return null
+  changed.forEach((index, n) => (values[index] = after[n]![1]))
+  return { target, before, after }
+}
+
+function read(target: object, found: object[], reading: number): Fields {
+  const shape = shapeOf(target)
+  const fields = target as Record<string, unknown>
+  const values = shape.keys.map((key, i) => (shape.authored[i] ? copyOf(fields[key], found) : undefined))
+  return { shape, values, seen: reading }
+}
+
+/** What differs between two readings of an object whose fields are not the same ones. */
+function difference(target: object, old: Fields, now: Fields): ObjectChange | null {
+  const before = fieldsOf(old)
+  const after = fieldsOf(now)
+  const was = new Map(before)
+  const is = new Map(after)
+  const keys = [...new Set([...was.keys(), ...is.keys()])].filter((key) => !isSame(was.get(key), is.get(key)))
+  if (keys.length === 0) return null
+  return { target, before: keys.map((key) => [key, was.get(key)]), after: keys.map((key) => [key, is.get(key)]) }
 }
 
 /** Writes one side of a change back to the objects it names. The score then needs settling. */
@@ -115,14 +196,13 @@ class Contents {
   ) {}
 }
 
-/** The value as the state keeps it, adding each object it refers to to `found`. */
+/** The value as the record keeps it, adding each object it refers to to `found`. */
 function copyOf(value: unknown, found: object[]): unknown {
   if (value === null || typeof value !== "object") return value
   if (Array.isArray(value)) return new Contents("list", copiesOf(value, found))
   if (value instanceof Map) return new Contents("map", copiesOf([...value].flat(1), found))
   if (value instanceof Set) return new Contents("set", copiesOf([...value], found))
-  // Bytes (a backing track's audio) are one value.
-  if (!ArrayBuffer.isView(value)) found.push(value)
+  found.push(value)
   return value
 }
 
@@ -130,7 +210,34 @@ function copiesOf(values: ReadonlyArray<unknown>, found: object[]): ReadonlyArra
   return values.map((value) => copyOf(value, found))
 }
 
-/** A fresh value from the state's copy, so a later edit in place cannot reach the copy. */
+/** Whether a value in the score is still what the record keeps for it, adding each object it refers to to `found`. */
+function isKept(kept: unknown, value: unknown, found: object[]): boolean {
+  if (kept === value) {
+    if (typeof value === "object" && value !== null) found.push(value)
+    return true
+  }
+  if (!(kept instanceof Contents)) return Object.is(kept, value)
+  const { items } = kept
+  if (kept.kind === "list") {
+    if (!Array.isArray(value) || value.length !== items.length) return false
+    for (let i = 0; i < items.length; i++) if (!isKept(items[i], value[i], found)) return false
+    return true
+  }
+  if (kept.kind === "set") {
+    if (!(value instanceof Set) || value.size !== items.length) return false
+    let i = 0
+    for (const item of value) if (!isKept(items[i++], item, found)) return false
+    return true
+  }
+  if (!(value instanceof Map) || value.size * 2 !== items.length) return false
+  let i = 0
+  for (const [key, item] of value) {
+    if (!isKept(items[i++], key, found) || !isKept(items[i++], item, found)) return false
+  }
+  return true
+}
+
+/** A fresh value from the record's copy, so a later edit in place cannot reach the copy. */
 function restored(copy: unknown): unknown {
   if (!(copy instanceof Contents)) return copy
   const items = copy.items.map(restored)
@@ -147,40 +254,21 @@ function isSame(a: unknown, b: unknown): boolean {
   return a.kind === b.kind && a.items.length === b.items.length && a.items.every((item, i) => isSame(item, b.items[i]))
 }
 
-const NONE: ReadonlyArray<string> = []
-
-function changedKeys(old: Fields, now: Fields): ReadonlyArray<string> {
-  if (old.shape !== now.shape) {
-    const keys = new Set([...authoredFields(old), ...authoredFields(now)].map(([key]) => key))
-    return [...keys].filter((key) => !isSame(fieldOf(old, key)[1], fieldOf(now, key)[1]))
-  }
-  let changed = NONE
-  for (const i of old.shape.authored) {
-    if (!isSame(old.values[i], now.values[i])) changed = [...changed, old.shape.keys[i]!]
-  }
-  return changed
+function fieldsOf({ shape, values }: Fields): ReadonlyArray<FieldValue> {
+  return shape.keys.flatMap((key, i) => (shape.authored[i] ? [[key, values[i]] as const] : []))
 }
 
-function authoredFields({ shape, values }: Fields): ReadonlyArray<FieldValue> {
-  return shape.authored.map((i) => [shape.keys[i]!, values[i]])
-}
-
-function fieldOf({ shape, values }: Fields, key: string): FieldValue {
-  return [key, values[shape.keys.indexOf(key)]]
-}
-
-/** The shape last seen for each model class. */
+/** The shape last made for each model class. */
 const shapes = new Map<object, Shape>()
 
-/** The keys of an object. One shape serves all objects of a model class, as they all have the same fields. */
+/** The shape of an object. One shape serves all objects of a model class, as alphaTab gives them all the same fields. */
 function shapeOf(target: object): Shape {
   const keys = Object.keys(target)
-  const prototype: object = Object.getPrototypeOf(target)
-  const derived = DERIVED_FIELDS.get(prototype)
-  if (!derived) return { keys, authored: keys.map((_, i) => i) }
-  const known = shapes.get(prototype)
-  if (known?.keys.length === keys.length) return known
-  const shape = { keys, authored: keys.flatMap((key, i) => (derived.has(key) ? [] : [i])) }
-  shapes.set(prototype, shape)
+  const prototype: object | null = Object.getPrototypeOf(target)
+  const known = prototype && shapes.get(prototype)
+  if (known && known.keys.length === keys.length && known.keys.every((key, i) => key === keys[i])) return known
+  const derived = prototype && DERIVED_FIELDS.get(prototype)
+  const shape = { keys, authored: keys.map((key) => !derived?.has(key)) }
+  if (prototype) shapes.set(prototype, shape)
   return shape
 }

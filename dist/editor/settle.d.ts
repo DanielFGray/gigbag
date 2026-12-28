@@ -21,10 +21,13 @@ export declare const DERIVED_FIELDS: ReadonlyMap<object, ReadonlySet<string>>;
  */
 export declare function settle(score: model.Score, settings: Settings): void;
 /**
- * Takes each beat's fermata off its bar, for `score.finish` to put back where the
- * beat then is. alphaTab keeps a fermata on the beat and also on the bar, by tick,
- * and gives the bar's fermata to any beat that lands on that tick. `settle` does it
- * for the beats in the score; do it before an edit too, for the beats the edit removes.
+ * Leaves each fermata on one beat only, for `score.finish` to place again from
+ * where that beat then is. alphaTab keeps a fermata on its beat and also on the
+ * bar, by tick, and `finish` gives the bar's fermata to every later beat on that
+ * tick, in other voices and tracks too. Those beats hold a copy, not a fermata of
+ * their own: the first beat that holds it, in the order `finish` goes, is the one
+ * that carries it. `settle` does this; do it before an edit too, so that the
+ * fermata goes where the edit takes its beat, and goes out with it.
  */
 export declare function liftFermatas(score: model.Score): void;
 /** Whether a voice is part of the score as it stands, and not taken out or from another score. */
@@ -33,3 +36,8 @@ export declare function holdsVoice(score: model.Score, voice: model.Voice): bool
 export declare function holdsBeat(score: model.Score, beat: model.Beat): boolean;
 /** Whether a note is part of the score as it stands. */
 export declare function holdsNote(score: model.Score, note: model.Note): boolean;
+/**
+ * Whether a note is in a beat of any score, this one or another. A note an edit
+ * took out is in none, so it can go in again.
+ */
+export declare function isPlaced(note: model.Note): boolean;

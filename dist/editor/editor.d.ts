@@ -14,6 +14,8 @@ import { type ScoreChange, type ScoreCommand } from "./change.ts";
 export interface ScoreHistoryNode {
     /** Stable within one editor, for a UI that tracks the tree across updates. */
     readonly id: number;
+    /** How many edits lead here from the root. */
+    readonly depth: number;
     /** The command that turned the parent's state into this one's; null at the root. */
     readonly command: ScoreCommand | null;
     /** What the command changed, with all that followed from it; empty at the root. */
@@ -32,14 +34,17 @@ export interface ScoreHistoryNode {
  * whole edit changed, `finish` included, and writes that back. A redo restores the
  * objects the edit made, so later edits that hold them still apply.
  *
- * All edits must go through `do`: the history does not know of a change made to the
- * score directly.
+ * All edits must go through `do`. The editor compares the score with what it last
+ * saw, so a change made to the score directly counts as part of the next edit:
+ * recorded with it, and taken back with it when it fails.
  */
 export declare class ScoreEditor {
     /** The score the editor edits; the same object throughout, so a player or renderer can hold it. */
     readonly score: model.Score;
     private readonly settings;
     private readonly root;
+    private readonly nodes;
+    private readonly record;
     private current;
     private nextId;
     /** Settles the score, so that its first state is one an undo can come back to. */

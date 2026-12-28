@@ -10,52 +10,65 @@
  */
 import { model, type Settings } from "@coderline/alphatab"
 
-const NOTE = {
-  bendOrigin: null,
-  hammerPullOrigin: null,
-  hammerPullDestination: null,
-  letRingDestination: null,
-  palmMuteDestination: null,
-  slideOrigin: null,
-  tieDestination: null,
-  isEffectSlurOrigin: false,
-  hasEffectSlur: false,
-  effectSlurOrigin: null,
-  effectSlurDestination: null,
-} satisfies Partial<model.Note>
+/**
+ * Clears a note's derived fields. Their names are written once, here:
+ * `DERIVED_FIELDS` reads them from this function. It is plain assignments because
+ * a long score has tens of thousands of notes, and a loop over field names is
+ * several times slower.
+ */
+function resetNote(note: model.Note): void {
+  note.bendOrigin = null
+  note.hammerPullOrigin = null
+  note.hammerPullDestination = null
+  note.letRingDestination = null
+  note.palmMuteDestination = null
+  note.slideOrigin = null
+  note.tieDestination = null
+  note.isEffectSlurOrigin = false
+  note.hasEffectSlur = false
+  note.effectSlurOrigin = null
+  note.effectSlurDestination = null
+  // Two more, which alphaTab leaves out of its types.
+  const untyped = note as model.Note & { effectSlur: null; effectSlurSegment: null }
+  untyped.effectSlur = null
+  untyped.effectSlurSegment = null
+}
 
-/** Two more, which alphaTab leaves out of its types. */
-const NOTE_INTERNAL = { effectSlur: null, effectSlurSegment: null }
-
-const BEAT = {
-  previousBeat: null,
-  nextBeat: null,
-  minNote: null,
-  maxNote: null,
-  minStringNote: null,
-  maxStringNote: null,
+/** Clears a beat's derived fields, as {@link resetNote} does a note's. */
+function resetBeat(beat: model.Beat): void {
+  beat.previousBeat = null
+  beat.nextBeat = null
+  beat.minNote = null
+  beat.maxNote = null
+  beat.minStringNote = null
+  beat.maxStringNote = null
   // Written only by Beat.finish, from the beat's notes and the beat before a rest.
-  isLetRing: false,
-  isPalmMute: false,
-  tupletGroup: null,
-  graceGroup: null,
-  graceIndex: -1,
-  displayStart: 0,
-  playbackStart: 0,
-  displayDuration: 0,
-  playbackDuration: 0,
-  isEffectSlurOrigin: false,
-  effectSlurOrigin: null,
-  effectSlurDestination: null,
-} satisfies Partial<model.Beat>
+  beat.isLetRing = false
+  beat.isPalmMute = false
+  beat.tupletGroup = null
+  beat.graceGroup = null
+  beat.graceIndex = -1
+  beat.displayStart = 0
+  beat.playbackStart = 0
+  beat.displayDuration = 0
+  beat.playbackDuration = 0
+  beat.isEffectSlurOrigin = false
+  beat.effectSlurOrigin = null
+  beat.effectSlurDestination = null
+}
 
-const PEDAL = { nextPedalMarker: null, previousPedalMarker: null } satisfies Partial<model.SustainPedalMarker>
+function resetPedal(marker: model.SustainPedalMarker): void {
+  marker.nextPedalMarker = null
+  marker.previousPedalMarker = null
+}
 
-// As entries, because a loop over them is several times faster than Object.assign,
-// and a long score has tens of thousands of notes.
-const NOTE_RESET = Object.entries({ ...NOTE, ...NOTE_INTERNAL })
-const BEAT_RESET = Object.entries(BEAT)
-const PEDAL_RESET = Object.entries(PEDAL)
+/** The names of the fields a reset function writes. */
+function fieldsOf<T extends object>(reset: (target: T) => void): ReadonlyArray<string> {
+  const written: Record<string, unknown> = {}
+  // The function only assigns, so a bare object stands in for the model object.
+  reset(written as T)
+  return Object.keys(written)
+}
 
 /**
  * The derived fields of each model class, which the history does not record. The
@@ -63,14 +76,14 @@ const PEDAL_RESET = Object.entries(PEDAL)
  * as if it were authored: the history then holds more than it needs, and is still exact.
  */
 export const DERIVED_FIELDS: ReadonlyMap<object, ReadonlySet<string>> = new Map<object, ReadonlySet<string>>([
-  [model.Note.prototype, new Set(["index", ...NOTE_RESET.map(([key]) => key)])],
-  [model.Beat.prototype, new Set(["index", "noteStringLookup", "noteValueLookup", ...BEAT_RESET.map(([key]) => key)])],
+  [model.Note.prototype, new Set(["index", ...fieldsOf(resetNote)])],
+  [model.Beat.prototype, new Set(["index", "noteStringLookup", "noteValueLookup", ...fieldsOf(resetBeat)])],
   [model.Voice.prototype, new Set(["index", "shortestDuration", "_beatLookup", "_isEmpty", "_isRestOnly"])],
   [
     model.Bar.prototype,
     new Set(["index", "previousBar", "nextBar", "shortestDuration", "_filledVoices", "_isEmpty", "_isRestOnly"]),
   ],
-  [model.SustainPedalMarker.prototype, new Set(Object.keys(PEDAL))],
+  [model.SustainPedalMarker.prototype, new Set(fieldsOf(resetPedal))],
   [model.Staff.prototype, new Set(["_filledVoices"])],
   [
     model.MasterBar.prototype,
@@ -111,11 +124,11 @@ export function settle(score: model.Score, settings: Settings): void {
       bar.index = index
       bar.previousBar = staff.bars[index - 1] ?? null
       bar.nextBar = staff.bars[index + 1] ?? null
-      for (const marker of bar.sustainPedals) reset(marker, PEDAL_RESET)
+      bar.sustainPedals.forEach(resetPedal)
       bar.voices.forEach((voice, voiceIndex) => {
         voice.bar = bar
         voice.index = voiceIndex
-        voice.beats.forEach((beat, beatIndex) => resetBeat(voice, beat, beatIndex))
+        voice.beats.forEach((beat, beatIndex) => placeBeat(voice, beat, beatIndex))
       })
     })
   }
@@ -124,20 +137,30 @@ export function settle(score: model.Score, settings: Settings): void {
 }
 
 /**
- * Takes each beat's fermata off its bar, for `score.finish` to put back where the
- * beat then is. alphaTab keeps a fermata on the beat and also on the bar, by tick,
- * and gives the bar's fermata to any beat that lands on that tick. `settle` does it
- * for the beats in the score; do it before an edit too, for the beats the edit removes.
+ * Leaves each fermata on one beat only, for `score.finish` to place again from
+ * where that beat then is. alphaTab keeps a fermata on its beat and also on the
+ * bar, by tick, and `finish` gives the bar's fermata to every later beat on that
+ * tick, in other voices and tracks too. Those beats hold a copy, not a fermata of
+ * their own: the first beat that holds it, in the order `finish` goes, is the one
+ * that carries it. `settle` does this; do it before an edit too, so that the
+ * fermata goes where the edit takes its beat, and goes out with it.
  */
 export function liftFermatas(score: model.Score): void {
-  for (const staff of stavesOf(score)) {
-    staff.bars.forEach((bar, index) => {
-      const fermatas = score.masterBars[index]?.fermata
-      if (!fermatas?.size) return
-      const held = new Set(bar.voices.flatMap((voice) => voice.beats.map((beat) => beat.fermata)))
-      for (const [tick, fermata] of fermatas) if (held.has(fermata)) fermatas.delete(tick)
-    })
-  }
+  score.masterBars.forEach((masterBar, index) => {
+    const marks = masterBar.fermata
+    if (!marks?.size) return
+    const carried = new Set<model.Fermata>()
+    for (const staff of stavesOf(score)) {
+      for (const voice of staff.bars[index]?.voices ?? []) {
+        for (const beat of voice.beats) {
+          if (!beat.fermata) continue
+          if (carried.has(beat.fermata)) beat.fermata = null
+          else carried.add(beat.fermata)
+        }
+      }
+    }
+    for (const [tick, fermata] of marks) if (carried.has(fermata)) marks.delete(tick)
+  })
 }
 
 /** Whether a voice is part of the score as it stands, and not taken out or from another score. */
@@ -163,19 +186,24 @@ export function holdsNote(score: model.Score, note: model.Note): boolean {
   return !!note.beat && note.beat.notes[note.index] === note && holdsBeat(score, note.beat)
 }
 
-function reset(target: object, fields: ReadonlyArray<readonly [string, unknown]>): void {
-  const writable = target as Record<string, unknown>
-  for (const [key, value] of fields) writable[key] = value
+/**
+ * Whether a note is in a beat of any score, this one or another. A note an edit
+ * took out is in none, so it can go in again.
+ */
+export function isPlaced(note: model.Note): boolean {
+  // alphaTab types every parent as set, and a new note or a bar outside a score has none.
+  const score: model.Score | undefined = note.beat?.voice?.bar?.staff?.track?.score
+  return !!score && holdsNote(score, note)
 }
 
-function resetBeat(voice: model.Voice, beat: model.Beat, index: number): void {
-  reset(beat, BEAT_RESET)
+function placeBeat(voice: model.Voice, beat: model.Beat, index: number): void {
+  resetBeat(beat)
   beat.voice = voice
   beat.index = index
   beat.noteStringLookup.clear()
   beat.noteValueLookup.clear()
   beat.notes.forEach((note, noteIndex) => {
-    reset(note, NOTE_RESET)
+    resetNote(note)
     note.beat = beat
     note.index = noteIndex
     if (note.string >= 0) beat.noteStringLookup.set(note.string, note)

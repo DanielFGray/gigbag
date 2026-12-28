@@ -4,7 +4,7 @@
  * the abandoned branch stays reachable through {@link ScoreEditor.jumpTo}.
  */
 import { Settings } from "@coderline/alphatab";
-import { changeSince, readState, writeChange } from "./change.js";
+import { ScoreRecord, writeChange } from "./change.js";
 import { liftFermatas, settle } from "./settle.js";
 /**
  * The editor engine over one alphaTab score: commands in, undo and redo out.
@@ -15,23 +15,28 @@ import { liftFermatas, settle } from "./settle.js";
  * whole edit changed, `finish` included, and writes that back. A redo restores the
  * objects the edit made, so later edits that hold them still apply.
  *
- * All edits must go through `do`: the history does not know of a change made to the
- * score directly.
+ * All edits must go through `do`. The editor compares the score with what it last
+ * saw, so a change made to the score directly counts as part of the next edit:
+ * recorded with it, and taken back with it when it fails.
  */
 export class ScoreEditor {
     /** The score the editor edits; the same object throughout, so a player or renderer can hold it. */
     score;
     settings;
     root;
+    nodes = new Set();
+    record;
     current;
     nextId = 1;
     /** Settles the score, so that its first state is one an undo can come back to. */
     constructor(score, settings = new Settings()) {
         this.score = score;
         this.settings = settings;
-        this.root = { id: 0, command: null, change: [], parent: null, children: [], activeChild: null };
+        this.root = { id: 0, depth: 0, command: null, change: [], parent: null, children: [], activeChild: null };
+        this.nodes.add(this.root);
         this.current = this.root;
         settle(score, settings);
+        this.record = new ScoreRecord(score);
     }
     /** The node the editor sits on: the root before the first command. */
     get head() {
@@ -52,21 +57,31 @@ export class ScoreEditor {
      * as it was and the error is thrown on.
      */
     do(command) {
-        const before = readState(this.score);
         try {
             liftFermatas(this.score);
             command.apply(this.score);
             settle(this.score, this.settings);
         }
         catch (error) {
-            writeChange(changeSince(before, this.score), "before");
+            const failed = this.record.take();
+            writeChange(failed, "before");
             settle(this.score, this.settings);
+            this.record.follow(failed, "before");
             throw error;
         }
-        const change = changeSince(before, this.score);
+        const change = this.record.take();
         if (change.length === 0)
             return false;
-        const node = { id: this.nextId++, command, change, parent: this.current, children: [], activeChild: null };
+        const node = {
+            id: this.nextId++,
+            depth: this.current.depth + 1,
+            command,
+            change,
+            parent: this.current,
+            children: [],
+            activeChild: null,
+        };
+        this.nodes.add(node);
         this.current.children.push(node);
         this.current.activeChild = node;
         this.current = node;
@@ -88,7 +103,7 @@ export class ScoreEditor {
     }
     /** Undoes back to the score as it was given, returning how many edits that took. */
     undoAll() {
-        const steps = pathTo(this.current).length - 1;
+        const steps = this.current.depth;
         this.jumpTo(this.root);
         return steps;
     }
@@ -107,29 +122,34 @@ export class ScoreEditor {
     }
     /** Moves to any node of the history. `redo` then follows the branch the jump went down. */
     jumpTo(node) {
-        const down = pathTo(node);
-        if (down[0] !== this.root)
+        if (!this.nodes.has(node))
             throw new Error("the node belongs to another editor's history");
-        if (node === this.current)
+        // Up from both ends to the node they share, so a step costs one edit however long the history is.
+        const down = [];
+        let from = this.current;
+        let to = node;
+        while (from !== to) {
+            if (from.depth >= to.depth) {
+                writeChange(from.change, "before");
+                from = from.parent;
+            }
+            else {
+                down.push(to);
+                to = to.parent;
+            }
+        }
+        if (from === this.current && down.length === 0)
             return;
-        const up = pathTo(this.current);
-        let shared = 0;
-        while (shared < up.length && up[shared] === down[shared])
-            shared++;
-        for (const undone of up.slice(shared).reverse())
-            writeChange(undone.change, "before");
-        for (const redone of down.slice(shared)) {
+        down.reverse();
+        for (const redone of down) {
             writeChange(redone.change, "after");
             redone.parent.activeChild = redone;
         }
         settle(this.score, this.settings);
+        for (let undone = this.current; undone !== from; undone = undone.parent)
+            this.record.follow(undone.change, "before");
+        for (const redone of down)
+            this.record.follow(redone.change, "after");
         this.current = node;
     }
-}
-/** The nodes from the root down to a node, both included. */
-function pathTo(node) {
-    const path = [];
-    for (let n = node; n; n = n.parent)
-        path.push(n);
-    return path.reverse();
 }

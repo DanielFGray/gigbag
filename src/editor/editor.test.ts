@@ -194,6 +194,8 @@ describe("ScoreEditor", () => {
     expect(stateOf(score)).toEqual(before)
     expect(editor.head).toBe(head)
     expect(head.children).toEqual([])
+    // The next edit starts from the score as it was put back, with nothing of the failed one in it.
+    expect(editor.do(setTitle("One"))).toBe(false)
   })
 
   test("a command that leaves a score alphaTab cannot finish is taken back", () => {
@@ -219,6 +221,42 @@ describe("ScoreEditor", () => {
     expect(editor.canUndo).toBe(false)
     expect(editor.redo()).toBe(true)
     expect(score.title).toBe("One")
+  })
+
+  test("taking a number off a field, which alphaTab marks with NaN, is an edit", () => {
+    const score = scoreOf("r.4 3.3.4")
+    const editor = new ScoreEditor(score)
+    const rest = firstBeatOf(score, 0)
+    const restLine = (tone: number): ScoreCommand => ({
+      label: "rest line",
+      apply: () => void (rest.restDisplayTone = tone),
+    })
+    editor.do(restLine(5))
+    expect(editor.do(restLine(Number.NaN))).toBe(true)
+    expect(rest.restDisplayTone).toBeNaN()
+    editor.undo()
+    expect(rest.restDisplayTone).toBe(5)
+  })
+
+  test("a field a command adds to a note is recorded like the note's own", () => {
+    const score = scoreOf(SONG)
+    const editor = new ScoreEditor(score)
+    const note: model.Note & { comment?: string } = firstBeatOf(score, 0).notes[0]!
+    editor.do({ label: "comment", apply: () => void (note.comment = "check this") })
+    editor.undo()
+    expect(note.comment).toBeUndefined()
+    editor.redo()
+    expect(note.comment).toBe("check this")
+  })
+
+  test("an edit after an undo or a redo records nothing of the edit that was undone or redone", () => {
+    const score = scoreOf(SONG)
+    const editor = new ScoreEditor(score)
+    editor.do(insertBar(1))
+    editor.undo()
+    expect(editor.do(setTitle(score.title))).toBe(false)
+    editor.redo()
+    expect(editor.do(setTitle(score.title))).toBe(false)
   })
 
   test("undo leaves alone what was set on the score outside the edit", () => {

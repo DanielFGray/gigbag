@@ -197,6 +197,18 @@ const EDITS: ReadonlyArray<Edit> = [
     edited: "3.3.8 5.3.4{fermata medium 1} 7.3.4 8.3.4",
   },
   {
+    name: "setDuration takes a fermata along in its own track only, and the other track's beat there loses it",
+    song: '\\track "A" 3.3.4 5.3.4{fermata medium 1} 7.3.4 \\track "B" 3.3.4 5.3.4 7.3.4',
+    command: (score) => setDuration(beatOf(score, 0, 0), Eighth),
+    edited: '\\track "A" 3.3.8 5.3.4{fermata medium 1} 7.3.4 \\track "B" 3.3.4 5.3.4 7.3.4',
+  },
+  {
+    name: "setDuration in a track that only shows another track's fermata leaves the fermata where it is",
+    song: '\\track "A" 3.3.4 5.3.4{fermata medium 1} 7.3.4 \\track "B" 3.3.4 5.3.4 7.3.4',
+    command: (score) => setDuration(score.tracks[1]!.staves[0]!.bars[0]!.voices[0]!.beats[0]!, Eighth),
+    edited: '\\track "A" 3.3.4 5.3.4{fermata medium 1} 7.3.4 \\track "B" 3.3.8 5.3.4 7.3.4',
+  },
+  {
     name: "insertRest puts a rest between beats",
     song: "3.3.4 5.3.4",
     command: (score) => insertRest(voiceOf(score, 0), 1, Eighth),
@@ -318,28 +330,34 @@ const LINKED = `
   \\voice r.1 | G3.2 A3.2 | r.2{d} | r.2{d}
 `
 
-test("undo and redo are exact for every command at every place of a score full of links", () => {
+test("undo and redo are exact for every edit of beats, notes and bars at every place of a score full of links", () => {
   const score = scoreOf(LINKED)
   const editor = new ScoreEditor(score)
   const before = stateOf(score)
   const bars = score.tracks.flatMap((track) => track.staves[0]!.bars)
   const beats = bars.flatMap((bar) => bar.voices.flatMap((voice) => voice.beats))
+  // A string no beat of the song plays, so the note fits in every beat.
+  const added = () => fretted(6, 2)
   const commands = [
     ...score.masterBars.flatMap((_, index) => [insertBar(index), removeBar(index)]),
     ...beats.flatMap((beat) => [
       insertRest(beat.voice, beat.index, Quarter),
-      removeBeat(beat),
-      setDuration(beat, beat.duration === Half ? Eighth : Half),
+      // alphaTab gives a grace beat its length itself.
+      ...(beat.graceType === model.GraceType.None ? [setDuration(beat, beat.duration === Half ? Eighth : Half)] : []),
+      addNote(beat, added()),
+      // Taking the only beat out of a bar that is a rest already changes nothing.
+      ...(beat.voice.beats.length > 1 || !beat.isRest ? [removeBeat(beat)] : []),
     ]),
     ...beats.flatMap((beat) => beat.notes).map(removeNote),
   ]
   const wrong = commands.filter((command) => {
-    if (!editor.do(command)) return false
-    const after = stateOf(score)
+    if (!editor.do(command)) return true
+    // The edit table reads each command's redo in full. Here the JSON is enough: it holds every note and link.
+    const after = model.JsonConverter.scoreToJson(score)
     editor.undo()
     const undone = Bun.deepEquals(stateOf(score), before)
     editor.redo()
-    const redone = Bun.deepEquals(stateOf(score), after) && strayLinks(score).length === 0
+    const redone = model.JsonConverter.scoreToJson(score) === after && strayLinks(score).length === 0
     editor.undo()
     return !undone || !redone
   })
@@ -411,6 +429,17 @@ describe("a command that does not fit the score is refused", () => {
 
   test("a note that is already in a beat", () => {
     expect(refused("3.3.4 5.3.4", (score) => addNote(beatOf(score, 0, 1), noteOf(score, 0, 0)))).toThrow("already")
+  })
+
+  test("a note that is in another editor's score, which stays as it was", () => {
+    const [here, there] = [scoreOf("3.3.4"), scoreOf("4.4.4")]
+    const [editor, other] = [new ScoreEditor(here), new ScoreEditor(there)]
+    const theirs = noteOf(there, 0, 0)
+    expect(() => editor.do(addNote(beatOf(here, 0, 0), theirs))).toThrow("already")
+    expect(theirs.beat).toBe(beatOf(there, 0, 0))
+    expect(beatOf(here, 0, 0).notes).toHaveLength(1)
+    expect(editor.canUndo).toBe(false)
+    expect(other.do(setFret(theirs, 9))).toBe(true)
   })
 
   test("a new fret for a tied note, which alphaTab would set back", () => {
