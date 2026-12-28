@@ -1,0 +1,108 @@
+import { describe, expect, test } from "bun:test"
+import { chartClick, chordPractice, followChords, timeChords } from "./chord-practice.ts"
+import { renderLyrics } from "./lyrics.ts"
+import type { PitchNote } from "./pitch-notes.ts"
+
+const practiceOf = (source: string, beatsPerBar = 4) => chordPractice(renderLyrics(source), beatsPerBar)
+
+/** Open-position shapes, as MIDI pitches from the lowest string up. */
+const SHAPES = {
+  C: [48, 52, 55, 60, 64],
+  D: [50, 57, 62, 66],
+  D7: [50, 57, 60, 66],
+  Em: [40, 47, 52, 55, 59, 64],
+  F: [41, 48, 53, 57, 60, 65],
+  G: [43, 47, 50, 55, 59, 67],
+  "G/B": [47, 50, 55, 59, 67],
+  Am: [45, 52, 57, 60, 64],
+} as const
+
+const note = (atMs: number, pitch: number, durationMs = 400): PitchNote => ({
+  atMs,
+  pitch,
+  durationMs,
+  amplitude: 0.5,
+  contourCents: [],
+})
+
+/** One strum of a shape, its strings 10 ms apart. */
+const strum = (atMs: number, shape: keyof typeof SHAPES) => SHAPES[shape].map((pitch, i) => note(atMs + i * 10, pitch))
+
+/** A shape strummed once a second. */
+const playing = (...shapes: ReadonlyArray<keyof typeof SHAPES>) => shapes.flatMap((shape, i) => strum(i * 1000, shape))
+
+const follow = (source: string, notes: ReadonlyArray<PitchNote>) => followChords(practiceOf(source).changes, notes)
+
+describe("own-pace chord practice", () => {
+  test("a chord strummed again is one change, and a wrong chord is not heard", () => {
+    // Am holds C's root and third, but its lowest note is not one of C's.
+    expect(follow("[C]one [G]two [C]three [F]four", playing("C", "C", "G", "Am", "F"))).toEqual([0, 2000, null, 4000])
+  })
+
+  test("a skipped chord is missed alone, though it is played later in the song", () => {
+    const heard = follow("[G]a [D]b [Em]c [C]d [G]e [D]f", playing("G", "Em", "C", "G", "D"))
+    expect(heard).toEqual([0, null, 1000, 2000, 3000, 4000])
+  })
+
+  test("the root and the notes that set a chord apart are enough, in any octave", () => {
+    // C with no fifth, high up; then the root and fifth alone, which could be C minor.
+    expect(follow("[C]one", [note(0, 72), note(5, 76)])).toEqual([0])
+    expect(follow("[C]one", [note(0, 48), note(5, 55)])).toEqual([null])
+  })
+
+  test("one note struck again while another chord rings is not a chord", () => {
+    const notes = [...strum(0, "Am").map((n) => ({ ...n, durationMs: 1300 })), note(400, 64)]
+    expect(follow("[C]one", notes)).toEqual([null])
+  })
+
+  test("a chord and its seventh or slash bass are told apart", () => {
+    expect(follow("[D7]a [D]b", playing("D7", "D"))).toEqual([0, 1000])
+    expect(follow("[D]a [D7]b", playing("D", "D", "D7"))).toEqual([0, 2000])
+    expect(follow("[G]a [G/B]b [Am]c", playing("G", "G/B", "Am"))).toEqual([0, 1000, 2000])
+    expect(follow("[G/B]a", playing("G"))).toEqual([null])
+  })
+
+  test("a picked chord is heard once its notes ring together", () => {
+    const picked = [note(0, 45, 1500), note(300, 52, 1200), note(600, 57, 900), note(900, 60, 600)]
+    expect(follow("[Am]one", picked)).toEqual([900])
+  })
+
+  test("N.C., bar lines and a repeated line", () => {
+    const { changes } = practiceOf("[|] [C] [N.C.] [G] [|] [x2]")
+    expect(changes.map((change) => change.chord)).toEqual(["C", "G", "C", "G"])
+  })
+})
+
+describe("chord practice against a click", () => {
+  const beatsOf = (source: string, beatsPerBar = 4) => practiceOf(source, beatsPerBar).beats
+
+  test("bar lines and beat slashes say which beat each chord falls on", () => {
+    // Bars: C; C held through an empty bar; F then G at the half; Am on beat 3 after two slashes.
+    expect(beatsOf("[|] [C] [|]   [|] [F] [G] [|] [/] [/] [Am] [/] [|]")).toEqual([0, 8, 10, 14])
+    expect(beatsOf("[G] [|] [D]oh [Em]my [|]", 3)).toEqual([0, 3, 4.5])
+  })
+
+  test("a chart that leaves a chord or a sung line out of its bars has no beats", () => {
+    expect(beatsOf("[C]one [G]two")).toBeNull()
+    expect(beatsOf("[|] [C] [|]\nwords with no chord\n[|] [G] [|]")).toBeNull()
+    expect(beatsOf("{title: Song}\n{start_of_verse}\n[|] [C] [|] [G] [|]\n\n{end_of_verse}")).toEqual([0, 4])
+  })
+
+  test("each change reports how early or late it came, and one far from its beat is missed", () => {
+    const { changes, beats } = practiceOf("[|] [C] [|] [G] [|] [Am] [|] [F] [|]")
+    // 120 bpm: bars are due at 0, 2000, 4000 and 6000 ms. Am is never played.
+    const notes = [...strum(-60, "C"), ...strum(1000, "C"), ...strum(2150, "G"), ...strum(6000, "F")]
+    expect(timeChords(changes, beats!, notes, 120)).toEqual([
+      { atMs: -60, offsetMs: -60 },
+      { atMs: 2150, offsetMs: 150 },
+      null,
+      { atMs: 6000, offsetMs: 0 },
+    ])
+  })
+
+  test("the chart's tempo and meter set the click", () => {
+    expect(chartClick("{tempo: 96}\n{time: 3/4}\n[C]one")).toEqual({ bpm: 96, beatsPerBar: 3 })
+    expect(chartClick("{time: 6/8}")).toEqual({ bpm: null, beatsPerBar: 2 })
+    expect(chartClick("[C]one")).toEqual({ bpm: null, beatsPerBar: 4 })
+  })
+})

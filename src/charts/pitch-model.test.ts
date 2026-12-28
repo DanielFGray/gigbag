@@ -8,6 +8,8 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { readWav, SAMPLE_RATE } from "../../scripts/soundfont.ts"
 import { SUNG_TAKES } from "../../scripts/sungTake.ts"
+import { chordPractice, followChords, timeChords } from "./chord-practice.ts"
+import { renderLyrics } from "./lyrics.ts"
 import { readPhrase } from "./phrase.ts"
 import type { PitchNote } from "./pitch-notes.ts"
 import { transcribePitch } from "./pitch-notes.ts"
@@ -117,5 +119,18 @@ describe("basic-pitch on rendered takes", () => {
       expect(Math.abs(grade!.cents!)).toBeLessThan(15)
       expect(grade!.vibratoCents!).toBeGreaterThan(25)
     }
+  }, 120_000)
+
+  test("strummed chart chords are heard at pace and on the click, and a chord not played is not", async () => {
+    const audio = readWav(readFileSync(join(import.meta.dir, "../../test/fixtures/pitch/chords.wav")))
+    const notes = await transcribe(audio, SAMPLE_RATE)
+    // The clip strums C, G, Am and F, each twice, a bar apiece at 90 bpm: a bar lasts 2667 ms.
+    const played = chordPractice(renderLyrics("[|] [C] [|] [G] [|] [Am] [|] [F] [|]"), 4)
+    const timed = timeChords(played.changes, played.beats!, notes, 90)
+    for (const chord of timed) expect(Math.abs(chord!.offsetMs)).toBeLessThan(60)
+    expect(followChords(played.changes, notes)).toEqual(timed.map((chord) => chord!.atMs))
+    // Where the clip has Am, this chart asks for C, whose notes Am all but holds.
+    const other = chordPractice(renderLyrics("[|] [C] [|] [G] [|] [C] [|] [F] [|]"), 4)
+    expect(followChords(other.changes, notes).map((atMs) => atMs !== null)).toEqual([true, true, false, true])
   }, 120_000)
 })

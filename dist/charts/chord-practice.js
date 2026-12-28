@@ -1,0 +1,195 @@
+/**
+ * Chord-chart practice (docs/design/chord-practice.md): which chords of a
+ * lyrics chart sounded in what a player played, and when. A chart writes
+ * chords and often no rhythm, so what is checked is each chord change, either
+ * at the player's own pace (`followChords`) or against a click, where the
+ * chart's bar lines say which beat each change is due (`timeChords`).
+ */
+import { ChordProParser } from "chordsheetjs";
+import { clickOptionsOfTimeSignature } from "../click/timing.js";
+import { isBarMark } from "./bar-mark.js";
+import { spell } from "./spelling.js";
+/**
+ * The click a chart asks for: its `{tempo}` as clicks a minute, or null, and
+ * the clicks in a bar of its `{time}`, 4/4 when it writes none.
+ */
+export function chartClick(source) {
+    const song = new ChordProParser().parse(source);
+    const bpm = Number(song.tempo);
+    const meter = /^(\d+)\/(\d+)$/.exec(String(song.time ?? "").trim());
+    const [numerator, denominator] = meter ? [Number(meter[1]), Number(meter[2])] : [4, 4];
+    return {
+        bpm: bpm > 0 ? bpm : null,
+        beatsPerBar: clickOptionsOfTimeSignature(numerator > 0 && denominator > 0 ? { numerator, denominator } : { numerator: 4, denominator: 4 }).beatsPerBar,
+    };
+}
+/** `x2`, `(x3)`: the line is played that many times. */
+const REPEAT = /^\(?x(\d+)\)?$/;
+/**
+ * The chord changes of a drawn chart (`renderLyrics`, so in the key shown).
+ * A bar's chords share it evenly; in a bar with beat slashes, each chord or
+ * slash is one beat. N.C. and names that spell no chord ask for nothing.
+ */
+export function chordPractice(lines, beatsPerBar) {
+    const changes = [];
+    const beats = [];
+    let barred = true;
+    let barStart = 0;
+    for (const line of lines) {
+        const pairs = line.filter((item) => item.kind === "pair");
+        const written = pairs.flatMap(({ chord, start, end }) => chord
+            .split(/\s+/)
+            .filter(Boolean)
+            .map((text) => ({ text, start, end })));
+        const tokens = written.filter((token) => !REPEAT.test(token.text));
+        const barLines = tokens.filter((token) => isBarMark(token.text) && token.text !== "/");
+        const sung = pairs.some((pair) => pair.lyric.trim() !== "");
+        if (barLines.length === 0 && (sung || tokens.length > 0))
+            barred = false;
+        const times = written.reduce((most, token) => Math.max(most, Number(REPEAT.exec(token.text)?.[1] ?? 1)), 1);
+        const bars = barsOf(tokens);
+        for (let time = 0; time < times; time++) {
+            for (const bar of bars) {
+                const slashed = bar.some((token) => token.text === "/");
+                const slots = slashed ? Math.max(beatsPerBar, bar.length) : bar.length;
+                bar.forEach((token, i) => {
+                    const spelling = spell(token.text);
+                    if (spelling === null || changes.at(-1)?.chord === token.text)
+                        return;
+                    changes.push({ chord: token.text, spelling, start: token.start, end: token.end });
+                    beats.push(barStart + (i * beatsPerBar) / slots);
+                });
+                barStart += beatsPerBar;
+            }
+        }
+    }
+    return { changes, beats: barred ? beats : null };
+}
+/**
+ * A line's tokens split at its bar lines. What lies before the first line or
+ * after the last is a bar only when it holds something; between two lines even
+ * an empty cell is a bar, in which the chord before it is held.
+ */
+function barsOf(tokens) {
+    const bars = [[]];
+    for (const token of tokens) {
+        if (isBarMark(token.text) && token.text !== "/")
+            bars.push([]);
+        else
+            bars.at(-1).push(token);
+    }
+    if (bars[0].length === 0)
+        bars.shift();
+    if (bars.at(-1)?.length === 0)
+        bars.pop();
+    return bars;
+}
+/** Notes that start this close after a strum's first note belong to it. */
+const STRUM_MS = 120;
+/** A note that still sounds this long into a strum sounds in it. */
+const RINGING_MS = 40;
+function strumsOf(notes) {
+    const inOrder = [...notes].sort((a, b) => a.atMs - b.atMs);
+    const strums = [];
+    let sounding = [];
+    for (const note of inOrder) {
+        const last = strums.at(-1);
+        if (last && note.atMs - last.atMs <= STRUM_MS)
+            last.struck.push(note.pitch);
+        else {
+            sounding = sounding.filter((earlier) => earlier.atMs + earlier.durationMs >= note.atMs + RINGING_MS);
+            strums.push({ atMs: note.atMs, struck: [note.pitch], ringing: sounding.map((earlier) => earlier.pitch) });
+        }
+        sounding.push(note);
+    }
+    return strums;
+}
+/**
+ * Whether a strum names the chord: the root and the notes that set it apart
+ * all sound, in any octave, and the lowest note sounding is one of the chord's
+ * own, or for a slash chord its bass. Without that last rule an Am would pass
+ * for C, which it holds. Ringing notes count, since a note basic-pitch hears
+ * struck again while the rest ring is not a chord of its own.
+ */
+function names(strum, chord) {
+    const sounding = [...strum.struck, ...strum.ringing];
+    const lowest = Math.min(...sounding) % 12;
+    const fits = chord.bass === chord.root
+        ? chord.required.includes(lowest) || chord.optional.includes(lowest)
+        : lowest === chord.bass;
+    if (!fits)
+        return false;
+    const heard = new Set(sounding.map((pitch) => pitch % 12));
+    return chord.required.every((pitchClass) => heard.has(pitchClass));
+}
+/** How much a chord's name says: the notes it requires, a slash bass counting over none. */
+const detail = (chord) => chord.required.length + (chord.bass === chord.root ? 0 : 0.5);
+/**
+ * For each change, the strums the player changed to it on. A strum is taken
+ * for the chart's chords that say most about it, so a D7 is not also a D, and
+ * a change is where a strum is taken for a chord the one before was not.
+ */
+function changesTo(changes, strums) {
+    const chart = [...new Map(changes.map((change) => [change.chord, change.spelling])).values()];
+    const most = strums.map((strum) => chart.reduce((best, chord) => (names(strum, chord) ? Math.max(best, detail(chord)) : best), 0));
+    return changes.map(({ spelling }) => {
+        const taken = strums.map((strum, j) => detail(spelling) === most[j] && names(strum, spelling));
+        return taken.map((is, j) => is && taken[j - 1] !== true);
+    });
+}
+/**
+ * Practice at the player's own pace: when each change was heard, in the notes'
+ * time, or null for a chord missed or played wrong. The changes are matched in
+ * chart order, as many as can be, each at the earliest place that allows it.
+ * `notes` are what basic-pitch heard (`transcribeAudio`).
+ */
+export function followChords(changes, notes) {
+    const strums = strumsOf(notes);
+    const starts = changesTo(changes, strums);
+    // most[i][j]: how many of the changes from i can be heard in the strums from j.
+    const most = Array.from({ length: changes.length + 1 }, () => new Int32Array(strums.length + 1));
+    for (let i = changes.length - 1; i >= 0; i--) {
+        for (let j = strums.length - 1; j >= 0; j--) {
+            const taken = starts[i][j] ? 1 + most[i + 1][j + 1] : 0;
+            most[i][j] = Math.max(taken, most[i + 1][j], most[i][j + 1]);
+        }
+    }
+    const heard = Array(changes.length).fill(null);
+    for (let i = 0, j = 0; i < changes.length && j < strums.length;) {
+        if (starts[i][j] && most[i][j] === 1 + most[i + 1][j + 1])
+            heard[i++] = strums[j++].atMs;
+        else if (most[i][j] === most[i][j + 1])
+            j++;
+        else
+            i++;
+    }
+    return heard;
+}
+/** The furthest from its beat a change is still taken for that change. */
+const REACH_BEATS = 4;
+/**
+ * Rehearsal along a click: each change heard nearest its beat, between the
+ * beats of the changes either side, or null. `beats` are `chordPractice`'s,
+ * `bpm` the click's, and `notes` are on the click's clock (`transcribeTake`),
+ * where 0 is the chart's first beat.
+ */
+export function timeChords(changes, beats, notes, bpm) {
+    const strums = strumsOf(notes);
+    const starts = changesTo(changes, strums);
+    const beatMs = 60_000 / bpm;
+    const due = beats.map((beat) => beat * beatMs);
+    const reach = REACH_BEATS * beatMs;
+    return due.map((dueMs, i) => {
+        const after = Math.max(due[i - 1] ?? -Infinity, dueMs - reach);
+        const before = Math.min(due[i + 1] ?? Infinity, dueMs + reach);
+        let best = null;
+        for (const [j, { atMs }] of strums.entries()) {
+            if (!starts[i][j] || atMs <= after || atMs >= before)
+                continue;
+            const offsetMs = atMs - dueMs;
+            if (best === null || Math.abs(offsetMs) < Math.abs(best.offsetMs))
+                best = { atMs, offsetMs };
+        }
+        return best;
+    });
+}
