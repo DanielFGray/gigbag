@@ -116,6 +116,12 @@ export interface ScorePlayerActions {
      */
     selectBars: (span: BarSpan | null) => void;
     /**
+     * With the `selectByTap` option, takes the press that just ended on a beat as a tap on its bar: the first tap
+     * selects that bar, the next selects every bar from there to the tapped one, and the one after starts over.
+     * `useScorePlayer` calls this on the host's `click`, which a browser fires for a tap and not for a scroll.
+     */
+    tap: () => void;
+    /**
      * Handles one key press and returns true when it was a score shortcut, so the caller can `preventDefault`.
      * Space plays or pauses (Ctrl: from the start); the arrows move one beat (Ctrl: one bar); Home and End go to
      * the edge of the bar (Ctrl: of the score); Shift with a move extends the selection from the beat it began on.
@@ -158,7 +164,12 @@ export interface ScorePlayerOptions {
      */
     readonly bars?: BarSpan | null;
     /**
-     * Called with the new selection when a drag or a key changes it, null when it ends. It is not called for a change
+     * Selects whole bars by tapping them (see `tap`), for touch screens, where a drag scrolls the page. A drag with a
+     * mouse still selects beats. Read at each tap.
+     */
+    readonly selectByTap?: boolean;
+    /**
+     * Called with the new selection when a drag, a tap or a key changes it, null when it ends. It is not called for a change
      * the app made (`selectBars`, `clearSelection`, a new score, new bars or a track).
      */
     readonly onSelectionChange?: (selection: BeatSpan | null) => void;
@@ -314,6 +325,9 @@ export interface PlayerApi {
     applyPlaybackRangeFromHighlight(): void;
     clearPlaybackRangeHighlight(): void;
     scrollToCursor(): void;
+    /** A press on a beat, and its release; the release has no beat when it lands on none. */
+    readonly beatMouseDown: PlayerEventOf<model.Beat>;
+    readonly beatMouseUp: PlayerEventOf<model.Beat | null | undefined>;
     /** Fires after a drag or `applyPlaybackRangeFromHighlight`, once the highlight event has told which beats. */
     readonly playbackRangeChanged: PlayerEventOf<{
         readonly playbackRange: unknown;

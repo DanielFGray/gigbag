@@ -89,6 +89,10 @@ export function createScorePlayer(api, options = {}, now = () => performance.now
     let highlighted = null;
     // The beat a Shift move extends from. It lasts while the selection grows; any other change drops it.
     let anchor = null;
+    // The bar of a first tap, which the next tap extends from; any other selection drops it.
+    let tappedBar = null;
+    let pressed = null;
+    let released = null;
     // True while a key press makes alphaTab fire range events, so the anchor survives its own selection.
     let extendingByKey = false;
     const update = (patch) => {
@@ -242,10 +246,31 @@ export function createScorePlayer(api, options = {}, now = () => performance.now
     // Drops the highlight and the selection: the drawn bars (else the whole score) play again.
     const dropSelection = () => {
         anchor = null;
+        tappedBar = null;
         finishedRounds = 0;
         setRange(rangeOfBars(drawn));
         api.clearPlaybackRangeHighlight();
         setSelection(null);
+    };
+    // Selects whole bars and makes them the range; null drops the selection.
+    const select = (span) => {
+        if (state.status !== "ready")
+            return;
+        if (sameBars(span, state.selection && barsOfBeatSpan(state.selection)))
+            return;
+        if (span === null)
+            return dropSelection();
+        const range = rangeOfBars(span);
+        const beats = playableBeats();
+        const first = beats.find((beat) => beat.masterBarIndex === span.first);
+        const last = beats.findLast((beat) => beat.masterBarIndex === span.last);
+        if (!range || !first || !last)
+            return;
+        anchor = null;
+        finishedRounds = 0;
+        setRange(range);
+        setSelection(beatSpanOf(first.beat, last.beat));
+        return [first.beat, last.beat];
     };
     // The beats of the drawn track that the keys and the selection can reach: the drawn bars only.
     const playableBeats = () => {
@@ -422,6 +447,13 @@ export function createScorePlayer(api, options = {}, now = () => performance.now
             const { speed, trainer } = state;
             applySpeed(nextSpeed(speed, trainer.stepMode, trainer.stepValue, passageTempo(state.selection)));
         }),
+        api.beatMouseDown.on((beat) => {
+            pressed = beat;
+            released = null;
+        }),
+        api.beatMouseUp.on((beat) => {
+            released = beat;
+        }),
         api.playbackRangeHighlightChanged.on((event) => {
             highlighted = event.startBeat && event.endBeat ? { start: event.startBeat, end: event.endBeat } : null;
         }),
@@ -436,6 +468,9 @@ export function createScorePlayer(api, options = {}, now = () => performance.now
             resume = null;
             if (!extendingByKey)
                 anchor = null;
+            // A tap's own press clears the range before `tap` runs; only another selection drops the first tap.
+            if (range)
+                tappedBar = null;
             finishedRounds = 0;
             // A range with no highlight is alphaTab's own reset, not a selection.
             const selection = range && highlighted ? beatSpanOf(highlighted.start, highlighted.end) : null;
@@ -570,22 +605,23 @@ export function createScorePlayer(api, options = {}, now = () => performance.now
         },
         clearSelection: dropSelection,
         selectBars: (span) => {
-            if (state.status !== "ready")
+            tappedBar = null;
+            select(span);
+        },
+        tap: () => {
+            const beat = pressed;
+            pressed = null;
+            // A release on another beat ends a drag, which selected on its own.
+            if (!options.selectByTap || !beat || released !== beat)
                 return;
-            if (sameBars(span, state.selection && barsOfBeatSpan(state.selection)))
-                return;
-            if (span === null)
-                return dropSelection();
-            const range = rangeOfBars(span);
-            const beats = playableBeats();
-            const first = beats.find((beat) => beat.masterBarIndex === span.first);
-            const last = beats.findLast((beat) => beat.masterBarIndex === span.last);
-            if (!range || !first || !last)
-                return;
-            anchor = null;
-            finishedRounds = 0;
-            setRange(range);
-            setSelection(beatSpanOf(first.beat, last.beat));
+            const bar = beat.voice.bar.masterBar.index;
+            const from = tappedBar;
+            tappedBar = from === null ? bar : null;
+            const ends = select({ first: Math.min(from ?? bar, bar), last: Math.max(from ?? bar, bar) });
+            // alphaTab draws what was dragged over; a tap has to ask for its highlight.
+            if (ends)
+                api.highlightPlaybackRange(...ends);
+            options.onSelectionChange?.(state.selection);
         },
         setBars: (span) => {
             if (sameBars(span, drawn))
