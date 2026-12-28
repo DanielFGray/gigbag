@@ -188,5 +188,5 @@ const LOOKAHEAD_SECONDS = 0.15;
 const CLICK_VOLUME = 0.8;
 /** Mic blocks per Level event: 5 blocks of 1024 frames is about 10 a second. */
 const LEVEL_BLOCKS = 5;
-/** Envelope levels per event: 100 ms, about as often as the level meter, so the take re-renders no faster. */
+/** Envelope levels per event: 100 ms, about ten events a second beside the level meter's ten, so the take re-renders about twenty times a second. */
 const ENVELOPE_CHUNK_LEVELS = 10;

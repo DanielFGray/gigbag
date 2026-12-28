@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, setDefaultTimeout } from "bun:test"
+import { afterEach, describe, expect, it } from "bun:test"
 import { Deferred, Effect, Fiber, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { installFakeMic, makeFakeAudioContext, restoreAudio } from "../../test/fake-mic.ts"
@@ -9,9 +9,6 @@ import { ENVELOPE_FLOOR_DB, envelopeDb } from "./envelope.ts"
 import { Session, type SessionPlan } from "./session.ts"
 import { mixClick, noise, SAMPLE_RATE } from "./synth.ts"
 import { NEW_TAKE, takeStep } from "./take.ts"
-
-// The envelope test runs a synthetic take through the session analysis.
-setDefaultTimeout(30_000)
 
 const originalSetTimeout = globalThis.setTimeout
 const originalClearTimeout = globalThis.clearTimeout
@@ -225,5 +222,59 @@ describe("clickTrack", () => {
     expect(db[0]).toBe(ENVELOPE_FLOOR_DB)
     expect(db.indexOf(Math.max(...db))).toBe(50)
     expect(take.latencyMs).toBeCloseTo(50, 0)
+  })
+
+  it("keeps the envelope on the browser's reported delay when the count-in missed the click", async () => {
+    // Headphones: the mic hears no click, so the browser's own estimate is the
+    // only delay to remove. The envelope must still exist and stay aligned.
+    const mic = installFakeMic()
+    mic.context.outputLatency = 0.05
+    const events: Array<ClickEvent> = []
+    const started = Deferred.makeUnsafe<SessionPlan>()
+    const enough = Deferred.makeUnsafe<void>()
+    let levels = 0
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* clickTrack({ clicks: steadyClicks(240, 2), listen: true }).pipe(
+          Stream.runForEach((event) => {
+            events.push(event)
+            if (event._tag === "Started") return Deferred.succeed(started, event.plan)
+            if (event._tag === "Envelope") {
+              levels += event.levels.length
+              // Chunks of ten levels leave the last partial chunk undelivered;
+              // 140 bins complete, so 130 is safely under it.
+              if (levels >= 130) return Deferred.succeed(enough, undefined)
+            }
+            return Effect.void
+          }),
+          Effect.forkScoped,
+        )
+        const plan = yield* Deferred.await(started)
+        yield* Deferred.await(mic.open)
+        // Near-silence through the count-in, then a note at 0.5 s on the
+        // click's clock, which the mic hears one reported delay after it
+        // sounded.
+        const base = plan.startFrame + Math.round(0.05 * SAMPLE_RATE)
+        const soundAt = base + Math.round(0.5 * SAMPLE_RATE)
+        const signal = noise(soundAt + SAMPLE_RATE, 0.0005, 17)
+        for (let i = 0; i < Math.round(0.03 * SAMPLE_RATE); i++)
+          signal[soundAt + i]! += 0.25 * Math.sin((2 * Math.PI * 440 * i) / SAMPLE_RATE)
+        for (let start = 0; start < signal.length; start += 1024)
+          mic.play(start, signal.subarray(start, Math.min(signal.length, start + 1024)))
+        yield* Deferred.await(enough)
+        yield* Fiber.interrupt(fiber)
+      }).pipe(Effect.scoped),
+    )
+
+    const take = events.reduce(takeStep, NEW_TAKE)
+    expect(take.missedClick).toBe(true)
+    expect(take.latencyMs).toBeNull()
+    expect(take.reportedLatencyMs).toBe(50)
+    expect(take.envelope.levels.length).toBeGreaterThanOrEqual(130)
+    const db = envelopeDb(take.envelope)
+    // Time 0 sits where the browser's estimate puts it: the bins before the note are silence.
+    expect(db[0]).toBe(ENVELOPE_FLOOR_DB)
+    expect(db[49]).toBe(ENVELOPE_FLOOR_DB)
+    expect(db.indexOf(Math.max(...db))).toBe(50)
   })
 })

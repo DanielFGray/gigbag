@@ -26,8 +26,11 @@ describe("EnvelopeBuilder", () => {
     // A little past two seconds after the first beat, so 200 bins complete.
     const signalEnd = base + RATE * 2.01
     const signal = pcm(signalEnd - signalStart, RATE)
-    // A sound in the count-in, before time 0, must not appear in the envelope.
-    put(signal, startFrame - RATE * 0.1 - signalStart, tone(RATE * 0.03, RATE, 0.5))
+    // A sound in the count-in, ending in the same mic block that time 0 opens,
+    // must not enter the first bin: the block is split at time 0.
+    const blockStart = signalStart + Math.floor((base - signalStart) / 1024) * 1024
+    expect(blockStart).toBeLessThan(base)
+    put(signal, blockStart + 24 - signalStart, tone(base - (blockStart + 24) - 1, RATE, 0.5))
     // A clear sound at 500 ms on the click's clock, and a quiet one at 1.5 s.
     put(signal, base + RATE * 0.5 - signalStart, tone(RATE * 0.03, RATE, 0.25))
     put(signal, base + RATE * 1.5 - signalStart, tone(RATE * 0.03, RATE, 0.025))
@@ -48,7 +51,7 @@ describe("EnvelopeBuilder", () => {
 
     expect(levels.length).toBe(200)
     const db = envelopeDb({ rateHz: ENVELOPE_HZ, levels })
-    // Time 0 is the first beat, not the count-in sound 100 ms before it.
+    // Time 0 is the first beat: the count-in sound's block is split there, so bin 0 stays silent.
     expect(db[0]).toBe(ENVELOPE_FLOOR_DB)
     const loudest = db.indexOf(Math.max(...db))
     expect(loudest).toBe(50)
