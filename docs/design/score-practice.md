@@ -19,6 +19,14 @@ A saved take keeps what the player sounded like: a teacher listens back, and a l
 
 **The kit** encodes the captured blocks to mono Opus at about 32 kbit/s (about 0.25 MB a minute). The audio starts at the report's time zero, with the measured latency already taken out, so a note time in the report is a position in the audio. The mic hears the click, so the recording holds it too. The kit stores and uploads nothing.
 
+`encodeOpus` (click/opus) takes a `RecordedTake` and gives one Ogg Opus file:
+
+- Ogg, because it states the encoder's lead-in and the true length, so a decoder gives the take back to the sample. WebKit plays it from iOS 18.4.
+- The browser encodes (WebCodecs `AudioEncoder`; the kit writes the Ogg pages itself). Safari has it from 26. A browser without it fails the call, and the app saves the report without audio.
+- A take with no measured latency fails too: it has no report to line up with.
+- Everything before time zero is cut: the count-in, and the start of a first note played early.
+- A browser resamples a 44.1 kHz take to Opus's 48 kHz; Chromium's audio is then about 0.7 ms late.
+
 The rest is the app's. These are dfg.rocks' rules.
 
 **Upload.** Only _Save to practice log_ sends audio, after the report: a signed-in student, their own take, a library material. A take that is not saved, a signed-out reader's take and a `/click` take never leave the browser. A save whose audio upload fails keeps the report and offers to send the audio again while the page holds it.
