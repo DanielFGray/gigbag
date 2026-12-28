@@ -32,7 +32,8 @@ describe("onsetPitches", () => {
   })
 
   test("drops a stray quiet note that is no overtone of the one played", () => {
-    // From the five-over-four SoundFont render: a short D4 at half the loudness of the A3 played there.
+    // The model's notes around the A3 of the five-over-four SoundFont render: a short D4 at half its
+    // loudness. The onset is 4 ms earlier than in the render, where the D4 starts just outside the A3's window.
     const notes = [note(1080, 62, 0.36), note(1173, 57, 0.72)]
     expect(onsetPitches([1200], notes, { singleLine: false })).toEqual([{ pitches: [57], shape: "single" }])
   })
