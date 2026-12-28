@@ -13,6 +13,7 @@ import { LEAD_SECONDS, listen, matchOnsets } from "../../scripts/onsets.ts"
 import { readWav, SAMPLE_RATE } from "../../scripts/soundfont.ts"
 import { readPhrase } from "./phrase.ts"
 import { type ScoreOnset, scoreOnsets } from "./score-onsets.ts"
+import { readTake } from "./take.ts"
 
 const DIR = join(import.meta.dir, "../../test/fixtures/soundfont")
 /** The same match window scripts/checkOnsets.ts uses. */
@@ -135,4 +136,43 @@ describe("soundfont fixtures", () => {
     expect(onsets.some((onset) => onset.pitches.length === 3)).toBe(true)
     expect(onsets.some((onset) => onset.pitches.length === 4)).toBe(true)
   })
+
+  const rhythmOf = (score: model.Score) =>
+    score.tracks[0]!.staves[0]!.bars.map((bar) =>
+      bar.voices[0]!.beats.map(
+        (b) =>
+          `${b.duration}${b.isRest ? "r" : ""}${".".repeat(b.dots)}${b.tupletNumerator > 0 ? `[${b.tupletNumerator}/${b.tupletDenominator}]` : ""}${b.notes.some((n) => n.isTieDestination) ? "~" : ""}`,
+      ).join(" "),
+    ).join(" | ")
+
+  for (const name of ["straight-16ths", "triplets", "quintuplets", "five-over-four"]) {
+    test(`${name} reads back with the rhythm of its alphaTex`, () => {
+      const fixture = fixtures.find((f) => f.name === name)!
+      // The listener's note rise in dB is the onset's strength, as a mic take gives it.
+      const heard = listen(fixture.audio, SAMPLE_RATE, 0).flatMap((p) =>
+        p.frame === undefined
+          ? []
+          : [
+              {
+                atMs: (p.frame / SAMPLE_RATE - LEAD_SECONDS) * 1000,
+                strength: Math.max(...p.error.db, ...p.sound.db),
+              },
+            ],
+      )
+      const reading = readTake(heard, { bpm: fixture.score.tempo, expectedDelayMs: 0, shift: 0 })
+      expect(reading.tex).not.toBeNull()
+      const read = readPhrase(reading.tex!, fixture.score.tempo)
+      if (!("score" in read)) throw new Error(read.problems.map((p) => p.message).join("; "))
+      expect(rhythmOf(read.score)).toBe(rhythmOf(fixture.score))
+      const onsets = scoreOnsets(read.score, {
+        track: 0,
+        bars: { first: 0, last: read.score.masterBars.length - 1 },
+        speed: 1,
+      })
+      expect(onsets.map((o) => [Math.round(o.atMs), Math.round(o.durationMs)])).toEqual(
+        fixture.onsets.map((o) => [Math.round(o.atMs), Math.round(o.durationMs)]),
+      )
+      expect(reading.unsureBeats).toEqual([])
+    })
+  }
 })

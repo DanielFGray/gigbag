@@ -15,7 +15,7 @@ const options = (o: Partial<TakeOptions> = {}): TakeOptions => ({ bpm: BPM, expe
 const rhythmOf = (slots: ReadonlyArray<number>, extra: ReadonlyArray<number> = []) =>
   rhythm(readTake(notesAt(slots, 30, extra), options()).tex)
 
-/** What alphaTab reads from the take's alphaTex, bar by bar: duration, then "r" for a rest, "." for a dot, "~" for a tie. */
+/** What alphaTab reads from the take's alphaTex, bar by bar: duration, then "r" for a rest, "." for a dot, "[n/d]" for a tuplet, "~" for a tie. */
 function rhythm(tex: string | null): string {
   if (tex === null) throw new Error("no phrase")
   const read = readPhrase(tex, null)
@@ -26,11 +26,21 @@ function rhythm(tex: string | null): string {
     .map((bar) =>
       bar.voices[0]!.beats.map(
         (b) =>
-          `${b.duration}${b.isRest ? "r" : ""}${".".repeat(b.dots)}${b.notes.some((n) => n.isTieDestination) ? "~" : ""}`,
+          `${b.duration}${b.isRest ? "r" : ""}${".".repeat(b.dots)}${b.tupletNumerator > 0 ? `[${b.tupletNumerator}/${b.tupletDenominator}]` : ""}${b.notes.some((n) => n.isTieDestination) ? "~" : ""}`,
       ).join(" "),
     )
     .join(" | ")
 }
+
+const BEAT_MS = 60_000 / BPM
+
+/** Note times (ms after the first beat) for notes at `beats`, heard `delayMs` late, with the same small jitter. */
+function notesAtBeats(beats: ReadonlyArray<number>, delayMs = 30): ReadonlyArray<number> {
+  const jitter = (i: number) => ((i * 7) % 5) * 4 - 8
+  return beats.map((b, i) => b * BEAT_MS + delayMs + jitter(i)).sort((a, b) => a - b)
+}
+
+const repeat = (token: string, count: number) => Array.from({ length: count }, () => token).join(" ")
 
 describe("readTake", () => {
   test("snaps notes to 16ths and rests until the first note", () => {
@@ -77,5 +87,66 @@ describe("readTake", () => {
 
   test("a take with no notes after the count-in has no phrase", () => {
     expect(readTake([], options()).tex).toBeNull()
+  })
+
+  test("a beat of sextuplets reads as sextuplet sixteenths", () => {
+    const beats = Array.from({ length: 24 }, (_, i) => i / 6)
+    const reading = readTake(notesAtBeats(beats), options())
+    expect(rhythm(reading.tex)).toBe(repeat("16[6/4]", 24))
+    expect(reading.unsureBeats).toEqual([])
+  })
+
+  test("a bar of three even pulses reads as half-note triplets over the bar", () => {
+    const reading = readTake(notesAtBeats([0, 4 / 3, 8 / 3]), options())
+    expect(rhythm(reading.tex)).toBe(repeat("2[3/2]", 3))
+    expect(reading.unsureBeats).toEqual([])
+  })
+
+  test("a bar of five even pulses snaps to its grid when the expected delay is off", () => {
+    const reading = readTake(
+      [0, 0.8, 1.6, 2.4, 3.2].map((b) => b * BEAT_MS + 30),
+      options({ expectedDelayMs: 0 }),
+    )
+    expect(rhythm(reading.tex)).toBe(repeat("4[5/4]", 5))
+    expect(reading.delayMs).toBeCloseTo(30, 0)
+    expect(reading.unsureBeats).toEqual([])
+  })
+
+  test("beats in one bar choose their own grids", () => {
+    const beats = [0, 0.25, 0.5, 0.75, 1, 1 + 1 / 3, 1 + 2 / 3, 2, 2.2, 2.4, 2.6, 2.8, 3, 3.25, 3.5, 3.75]
+    const reading = readTake(notesAtBeats(beats), options())
+    expect(rhythm(reading.tex)).toBe(
+      `${repeat("16", 4)} ${repeat("8[3/2]", 3)} ${repeat("16[5/4]", 5)} ${repeat("16", 4)}`,
+    )
+    expect(reading.unsureBeats).toEqual([])
+  })
+
+  test("a stray note on a quintuplet point does not turn a 16th beat into a quintuplet, and flags the beat", () => {
+    const beats = Array.from({ length: 16 }, (_, i) => i / 4)
+    beats.push(1.4)
+    const reading = readTake(notesAtBeats(beats), options())
+    expect(rhythm(reading.tex)).toBe(repeat("16", 16))
+    expect(reading.unsureBeats).toEqual([{ bar: 0, beat: 1, subdivision: 4 }])
+  })
+
+  test("a single stray note at a tuplet point stays on 16ths and flags the beat", () => {
+    const reading = readTake([30, 0.2 * BEAT_MS + 30], options({ expectedDelayMs: 30 }))
+    expect(rhythm(reading.tex)).toBe("16 16 8~ 4~ 2~")
+    expect(reading.unsureBeats).toEqual([{ bar: 0, beat: 0, subdivision: 4 }])
+  })
+
+  test("onset strengths tip a beat between grids with equal hit counts", () => {
+    const times = [0, 0.25, 0.4, 0.6, 0.75].map((b) => b * BEAT_MS + 30)
+    const uniform = readTake(
+      times.map((atMs) => ({ atMs, strength: 1 })),
+      options({ expectedDelayMs: 30 }),
+    )
+    expect(uniform.unsureBeats).toEqual([{ bar: 0, beat: 0, subdivision: 4 }])
+    const strengths = [1, 1, 10, 10, 1]
+    const weighted = readTake(
+      times.map((atMs, i) => ({ atMs, strength: strengths[i]! })),
+      options({ expectedDelayMs: 30 }),
+    )
+    expect(weighted.unsureBeats).toEqual([{ bar: 0, beat: 0, subdivision: 5 }])
   })
 })

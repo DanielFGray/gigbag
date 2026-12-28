@@ -3,6 +3,27 @@
  * read only takes clicked at four beats to a bar (`beatsPerBar` 4).
  */
 export declare const BEATS_PER_BAR = 4;
+/**
+ * Reading a take's rhythm (docs/adr/0013): the notes of a recording played to
+ * the click become a slash staff in alphaTex. Each beat chooses a grid of 4
+ * (sixteenths), 3 (triplet eighths), 5 (quintuplet sixteenths) or 6
+ * (sextuplet sixteenths) before its notes are snapped; a bar whose onsets all
+ * fall on 5 or 3 even pulses gets that tuplet across the bar. The grid is
+ * counted from the first beat after the click's count-in.
+ */
+/** The grids a beat can choose: notes per beat. */
+export type BeatSubdivision = 3 | 4 | 5 | 6;
+/** A note or chord onset in a take. */
+export type TakeNote = {
+    /** Ms after the first beat after the count-in was scheduled to sound. */
+    readonly atMs: number;
+    /**
+     * How strongly the onset sounded, relative to the take's other notes. The
+     * grid choice weights its points by this, so a note is judged against the
+     * take's typical note; when omitted every note weighs 1.
+     */
+    readonly strength?: number;
+};
 export type TakeOptions = {
     readonly bpm: number;
     /**
@@ -25,12 +46,19 @@ export type TakeReading = {
         readonly bar: number;
         readonly drift: number;
     }>;
+    /** Beats whose grid choice was unsure, for the review panel; bar 0 is the phrase's first. */
+    readonly unsureBeats: ReadonlyArray<{
+        readonly bar: number;
+        readonly beat: number;
+        readonly subdivision: BeatSubdivision;
+    }>;
 };
 /**
- * The rhythm of a take whose notes started `notesMs` after the first beat
- * after the count-in was scheduled to sound (the click engine's Note events).
- * Its delay is the notes' common offset from the grid (their circular mean, so
- * notes on either side of a slot pull it the same way), placed in the grid
- * slot nearest the expected delay. Sounds during the count-in are not notes.
+ * The rhythm of a take whose notes started `notesMs` (or `TakeNote.atMs`)
+ * after the first beat after the count-in was scheduled to sound (the click
+ * engine's Note events). Its delay is the notes' common offset from the grid
+ * (their circular mean when they sit on a 16th grid, else the expected delay,
+ * then refined by their grid), placed nearest the expected delay.
+ * Sounds during the count-in are not notes.
  */
-export declare function readTake(notesMs: ReadonlyArray<number>, { bpm, expectedDelayMs, shift }: TakeOptions): TakeReading;
+export declare function readTake(notesInput: ReadonlyArray<number | TakeNote>, { bpm, expectedDelayMs, shift }: TakeOptions): TakeReading;
