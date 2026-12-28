@@ -9,8 +9,42 @@ A student plays a passage of an alphaTab score to the click. The kit grades each
 - Accents mark the start of each bar and of each beat group (`beatGroups`). The groups are the score's beaming where it writes one; otherwise an odd meter of 5 beats or more is 2s ending in a 3 (7/8 is 2+2+3). 15/8 and 15/16 are odd meters: they click every written beat. Groups no longer than a click add no accents.
 - `readTake` (charts/take) writes a take in the same bars and groups: it takes each bar's meter (`barTimeSignature` reads one from a score), writes `\ts`, and ties a note rather than hide a group's start.
 - The click engine's AudioContext is the one clock. The engine measures latency on it. alphaTab stays silent during a take.
-- Audio never leaves the browser and is never saved. The engine keeps the take's loudness envelope, about 100 values a second, which cannot be played back as audio.
-- The engine's `Captured` events carry the raw mic blocks, for the grader in the browser. Only the developer take recorder (`bun run record`) writes them to a file, on the developer's own machine, to build the real-take test set. An app saves the report and the envelope, never the blocks.
+- A take's audio stays in the browser until the player saves the take. A saved take keeps its audio (see Saved audio).
+- The engine's `Captured` events carry the raw mic blocks, for the grader in the browser. The developer take recorder (`bun run record`) writes them out as WAV, lossless, to the developer's own computer, to build the real-take test set.
+
+## Saved audio
+
+A saved take keeps what the player sounded like: a teacher listens back, and a later grader can grade it again.
+
+**The kit** encodes the captured blocks to mono Opus at about 32 kbit/s (about 0.25 MB a minute). The audio starts at the report's time zero, with the measured latency already taken out, so a note time in the report is a position in the audio. The mic hears the click, so the recording holds it too. The kit stores and uploads nothing.
+
+The rest is the app's. These are dfg.rocks' rules.
+
+**Upload.** Only _Save to practice log_ sends audio, after the report: a signed-in student, their own take, a library material. A take that is not saved, a signed-out reader's take and a `/click` take never leave the browser. A save whose audio upload fails keeps the report and offers to send the audio again while the page holds it.
+
+**Storage.** The app's file storage (local disk or S3), one private object per take, named by the take's id. It is read through an API that checks the rule below, never through a public URL. It is left out of backups and object versioning, so a deleted recording is gone.
+
+**Who plays it.** Whoever may read the take: the student, their family members, teachers and admins.
+
+**Retention.** 30 days from the day the server stored the audio. After that nobody can play it in the app, and a daily sweep deletes it. The report, note times and envelope stay, so the take still draws.
+
+**Pin.** A teacher or admin pins a take that can still be played, to keep its audio playable past 30 days. Any teacher or admin unpins it. Unpinning a take older than 30 days ends playback at once, and the page says so first. A pin does not stop the student or a guardian deleting the audio.
+
+**Minors.** A guardian is a parent account in the student's family.
+
+- A student whose family has a guardian counts as a minor until a guardian says the student is 18 or older.
+- Any other student is asked once, before the first save with audio, whether they are 18 or older. The answer is their own word.
+- A minor's audio is kept only after a guardian allows it, and used for training only after a guardian's second, separate yes. A minor with no guardian saves reports without audio.
+
+**Training opt-in.** Off by default. An adult switches it on for themself; for a minor a guardian does. It covers takes saved while it is on: their audio and report may be used to tune, test and train the grader. That audio is kept until the opt-in is withdrawn, past the 30 days. The app still stops playing it at 30 days unless pinned. Withdrawing releases every take the opt-in covered, and opting in again does not take them back. Takes used for tuning outside the app are a mirror of what the app holds for training: each tuning run first brings it up to date, removing what was withdrawn or deleted. A model already trained is not retrained.
+
+**Deletion.** The audio object lives while something holds it: the 30 days, a pin, or the training opt-in. When nothing does, the sweep deletes it. These delete it whatever holds it:
+
+- the student or a guardian deletes the take's audio;
+- a guardian withdraws the permission to keep a minor's audio (every take of that student, and their training opt-in);
+- the take is deleted, including with its account or material.
+
+**Consent record.** Each answer (18 or older, keep audio, train) is kept with who gave it, when, and the version of the wording shown. A change adds a row; the latest one counts.
 
 ## Timing
 
@@ -39,7 +73,7 @@ A student plays a passage of an alphaTab score to the click. The kit grades each
 
 ## Report
 
-The kit returns plain, JSON-serializable data with a version number, and stores nothing; the app saves it. It covers the whole piece, each bar (with drift) and each rhythm figure (ranked worst first). It includes every played note's time and the envelope, so a saved take can be drawn again. A report from before pitch existed reads "timing only".
+The kit returns plain, JSON-serializable data with a version number, and stores nothing; the app saves it, with the audio beside it (see Saved audio). It covers the whole piece, each bar (with drift) and each rhythm figure (ranked worst first). It includes every played note's time and the envelope, so a saved take can be drawn again. A report from before pitch existed reads "timing only".
 
 ## Display
 
