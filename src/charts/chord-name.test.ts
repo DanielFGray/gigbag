@@ -96,6 +96,29 @@ describe("nameChord", () => {
     ])
   })
 
+  test("a tie goes to the root nearest above the bass", () => {
+    named([
+      // C6/9 without its 5th costs what Asus4/C does.
+      ["C D E A", "C6/9"],
+      // An augmented triad over E is as much F's as Db's or A's.
+      ["E F A Db", "Faug/E"],
+    ])
+  })
+
+  test("the notes may come in any order", () => {
+    expect(nameChord([64, 62, 60])).toBe("Cadd9")
+  })
+
+  test("a bass outside the chord needs every tone of a chord of three notes above it", () => {
+    named([
+      // Over C, D E F is only part of Dmadd9, so C is the 7th of a Dm9.
+      ["C D E F", "Dm9/C"],
+      ["C Db D F", null],
+      // D and A are two notes, not a D5 over C.
+      ["C D A", null],
+    ])
+  })
+
   test("roots are spelled as charts write them", () => {
     named([
       ["Db F Ab", "Db"],

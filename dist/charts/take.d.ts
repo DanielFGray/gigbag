@@ -60,8 +60,9 @@ export type TakeStaff = {
 /**
  * The staff of a reading with a chord name above each note that has one:
  * `chords` holds a name, or null, for each of `onsetsMs` (`nameChord` in
- * charts/chord-name gives them). A name is written where it differs from the
- * note before. Null when the reading has no staff.
+ * charts/chord-name gives them). A name is written where it changes the chord
+ * sounding, the last one written (`unchanged` in charts/spelling); a note with
+ * no name does not end it. Null when the reading has no staff.
  */
 export declare function takeTex({ staff }: TakeReading, chords: ReadonlyArray<string | null>): string | null;
 /**

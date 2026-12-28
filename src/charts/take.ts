@@ -1,5 +1,6 @@
 import { beatGroups, type TimeSignature } from "../click/timing.ts"
 import { TICKS_PER_QUARTER } from "./score-bars.ts"
+import { unchanged } from "./spelling.ts"
 
 /**
  * Reading a take's rhythm: the notes of a recording played to the click become
@@ -98,8 +99,9 @@ export type TakeStaff = {
 /**
  * The staff of a reading with a chord name above each note that has one:
  * `chords` holds a name, or null, for each of `onsetsMs` (`nameChord` in
- * charts/chord-name gives them). A name is written where it differs from the
- * note before. Null when the reading has no staff.
+ * charts/chord-name gives them). A name is written where it changes the chord
+ * sounding, the last one written (`unchanged` in charts/spelling); a note with
+ * no name does not end it. Null when the reading has no staff.
  */
 export function takeTex({ staff }: TakeReading, chords: ReadonlyArray<string | null>): string | null {
   return staff && slashStaff(staff, chords)
@@ -454,9 +456,12 @@ function slashStaff({ starts, bars, tuplets }: TakeStaff, chords: ReadonlyArray<
     })
   if (starts[0]! > written[0]!.start) write(written[0]!.start, starts[0]!, false, null)
   const end = written.at(-1)!.start + written.at(-1)!.length
+  let sounding: string | null = null
   starts.forEach((start, i) => {
     const chord = chords[i] ?? null
-    write(start, starts[i + 1] ?? end, true, chord === chords[i - 1] ? null : chord)
+    const changes = chord !== null && (sounding === null || !unchanged(sounding, chord))
+    if (changes) sounding = chord
+    write(start, starts[i + 1] ?? end, true, changes ? chord : null)
   })
   const signature = ({ meter }: Bar) => `\\ts ${meter.numerator} ${meter.denominator}`
   const tex = written.map((bar, i) => {

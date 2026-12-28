@@ -69,12 +69,18 @@ describe("takeTex", () => {
     )
   }
 
-  test("writes each chord name above its note, once while it lasts", () => {
+  test("writes each chord name above its note, where the chord changes", () => {
     // A rest, a dotted note, a note that ties on, then triplets over the last beat.
     const reading = readTake(notesAtBeats([0.5, 1.25, 1.5, 3, 3 + 1 / 3, 3 + 2 / 3]), options())
-    const tex = takeTex(reading, ["Am", "Am", "D/F#", null, "D/F#", "Cm(maj7)"])
-    expect(namesIn(tex)).toEqual(["-", "Am", "-", "-", "D/F#", "-", "-", "D/F#", "Cm(maj7)"])
+    const tex = takeTex(reading, ["Am", "Am", "D/F#", null, "G", "Cm(maj7)"])
+    expect(namesIn(tex)).toEqual(["-", "Am", "-", "-", "D/F#", "-", "-", "G", "Cm(maj7)"])
     expect(rhythm(tex)).toBe(rhythm(reading.tex))
+  })
+
+  test("keeps the chord through a single note and a power chord on its root", () => {
+    const reading = readTake(notesAtBeats([0, 1, 2, 3, 4, 5]), options())
+    const tex = takeTex(reading, ["Em", null, "Em", "E5", "Em", "A5"])
+    expect(namesIn(tex).filter((name) => name !== "-")).toEqual(["Em", "A5"])
   })
 
   test("has nothing to write for a take with no notes", () => {

@@ -1,5 +1,6 @@
 import { beatGroups } from "../click/timing.js";
 import { TICKS_PER_QUARTER } from "./score-bars.js";
+import { unchanged } from "./spelling.js";
 /**
  * Reading a take's rhythm: the notes of a recording played to the click become
  * a slash staff in alphaTex, in bars of the meters given, counted from the
@@ -39,8 +40,9 @@ const DELAY_OFFSETS = Array.from({ length: 21 }, (_, i) => ((i % 2 === 0 ? 1 : -
 /**
  * The staff of a reading with a chord name above each note that has one:
  * `chords` holds a name, or null, for each of `onsetsMs` (`nameChord` in
- * charts/chord-name gives them). A name is written where it differs from the
- * note before. Null when the reading has no staff.
+ * charts/chord-name gives them). A name is written where it changes the chord
+ * sounding, the last one written (`unchanged` in charts/spelling); a note with
+ * no name does not end it. Null when the reading has no staff.
  */
 export function takeTex({ staff }, chords) {
     return staff && slashStaff(staff, chords);
@@ -333,9 +335,13 @@ function slashStaff({ starts, bars, tuplets }, chords) {
     if (starts[0] > written[0].start)
         write(written[0].start, starts[0], false, null);
     const end = written.at(-1).start + written.at(-1).length;
+    let sounding = null;
     starts.forEach((start, i) => {
         const chord = chords[i] ?? null;
-        write(start, starts[i + 1] ?? end, true, chord === chords[i - 1] ? null : chord);
+        const changes = chord !== null && (sounding === null || !unchanged(sounding, chord));
+        if (changes)
+            sounding = chord;
+        write(start, starts[i + 1] ?? end, true, changes ? chord : null);
     });
     const signature = ({ meter }) => `\\ts ${meter.numerator} ${meter.denominator}`;
     const tex = written.map((bar, i) => {

@@ -40,8 +40,7 @@ const QUALITIES: ReadonlyArray<readonly [suffix: string, cost: number]> = [
 
 /** What each tone a name has and the notes lack costs: a missing 5th is common, but it is still a guess. */
 const NO_FIFTH_COST = 2.5
-const NO_THIRD_COST = 1
-const NO_EXTENSION_COST = 0.25
+const NO_OTHER_COST = 0.25
 /** A bass on another note of the chord (an inversion). */
 const INVERSION_COST = 3
 /**
@@ -60,9 +59,9 @@ const OUTSIDE_BASS_STEPS = [0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6]
 
 type Template = {
   readonly root: PitchClass
+  /** The root as written, which says whether to spell the bass with sharps or flats. */
+  readonly rootName: string
   readonly name: string
-  /** The root's name with the chord's mode, which says whether to spell the bass with sharps or flats. */
-  readonly key: string
   readonly spelling: Spelling
   readonly cost: number
 }
@@ -71,8 +70,8 @@ const TEMPLATES: ReadonlyArray<Template> = QUALITIES.flatMap(([suffix, cost]) =>
   const minor = spell(`C${suffix}`)!.tones.get(3) === 3
   return (minor ? MINOR_ROOTS : MAJOR_ROOTS).map((rootName, root) => ({
     root,
+    rootName,
     name: rootName + suffix,
-    key: minor ? `${rootName}m` : rootName,
     spelling: spell(rootName + suffix)!,
     cost,
   }))
@@ -90,8 +89,8 @@ export function nameChord(pitches: ReadonlyArray<number>): string | null {
   const bass = pitchClass(low!)
   const upper = new Set(above.map(pitchClass))
   const sounding = new Set([bass, ...upper])
-  // A bass heard only at the bottom can be a note outside the chord above it.
-  const outside = !upper.has(bass) && upper.size >= 3
+  // The bass can be a note outside a chord of three or more above it.
+  const outside = upper.size >= 3
 
   // Roots nearest above the bass first, so a tie goes to the one the bass names.
   const candidates = TEMPLATES.toSorted((a, b) => rank(a, bass) - rank(b, bass)).flatMap(
@@ -101,7 +100,7 @@ export function nameChord(pitches: ReadonlyArray<number>): string | null {
       const step = OUTSIDE_BASS_STEPS[(bass - template.root + 12) % 12]!
       return [
         {
-          name: `${template.name}/${spellNote(bass, step, template.key)}`,
+          name: `${template.name}/${spellNote(bass, step, template.rootName)}`,
           cost: template.cost + OUTSIDE_BASS_COST,
         },
       ]
@@ -116,7 +115,7 @@ function within(template: Template, bass: PitchClass, sounding: ReadonlySet<Pitc
   if (bass === template.root) return { name: template.name, cost }
   const [degree] = [...template.spelling.tones].find(([, semitones]) => (template.root + semitones) % 12 === bass)!
   return {
-    name: `${template.name}/${spellNote(bass, (degree - 1) % 7, template.key)}`,
+    name: `${template.name}/${spellNote(bass, (degree - 1) % 7, template.rootName)}`,
     cost: cost + INVERSION_COST,
   }
 }
@@ -131,7 +130,7 @@ function omissionCost({ root, spelling }: Template, notes: ReadonlySet<PitchClas
   let cost = 0
   for (const [degree, semitones] of spelling.tones) {
     if (notes.has((root + semitones) % 12)) continue
-    cost += degree === 5 ? NO_FIFTH_COST : degree === 3 ? NO_THIRD_COST : NO_EXTENSION_COST
+    cost += degree === 5 ? NO_FIFTH_COST : NO_OTHER_COST
   }
   return cost
 }
