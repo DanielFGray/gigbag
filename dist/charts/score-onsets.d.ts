@@ -23,6 +23,12 @@ export type ScoreOnset = {
     readonly durationMs: number;
     /** The written beats these notes come from: one per voice and staff that plays here. */
     readonly beats: ReadonlyArray<model.Beat>;
+    /**
+     * Whether these notes may start without an attack a mic can hear: every one
+     * that starts here is a hammer-on or pull-off destination, a slide's
+     * destination, tapped or slurred. A slide in from nowhere is picked.
+     */
+    readonly legato: boolean;
     /** The onset's position in MIDI ticks in alphaTab's played timeline: the tick `atMs` reads through the run's tempo map and speed. */
     readonly tick: number;
     /** The onset's offset in MIDI ticks from the start of the played bar slice it sounds in; it measures the slice, not the onset's written bar (a grace note before a bar line sounds in the previous slice, near its end). */
