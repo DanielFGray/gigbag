@@ -23,7 +23,7 @@ import { ALPHATAB_BASE, ALPHATAB_PACKAGE } from "./index.js";
  * `/alphatab/<content hash>/`, and alphaTab's module is rewritten to start them
  * from there. Their names are fixed by alphaTab, so without the hash folder a
  * browser that cached an older copy would run an old worker beside a new main
- * thread after an alphaTab or patch upgrade.
+ * thread after an alphaTab upgrade.
  *
  * It serves the click module's capture worklet the same way, at
  * `CAPTURE_WORKLET_PATH`. A worklet falls under `script-src`, and a file on the

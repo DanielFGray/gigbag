@@ -4,7 +4,7 @@
   "license": "GPL-2.0-only",
   "private": true,
   "type": "module",
-  "description": "Shared alphaTab customizations: Vite plugin, patches and React player parts.",
+  "description": "Shared alphaTab code: Vite plugin, score player and React player parts.",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -67,7 +67,7 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
-    "@coderline/alphatab": "1.9.0",
+    "@coderline/alphatab": "https://github.com/DanielFGray/alphaTab/releases/download/v1.9.0-dfg.2/coderline-alphatab-1.9.0-dfg.2.tgz",
     "@effect/tsgo": "0.67.7",
     "@happy-dom/global-registrator": "21.0.4",
     "@types/bun": "^1.4.4",
@@ -85,12 +85,8 @@
     "vite": "^8.1.5"
   },
   "files": [
-    "dist",
-    "patches"
+    "dist"
   ],
-  "bin": {
-    "gigbag": "./dist/bin.js"
-  },
   "peerDependenciesMeta": {
     "effect": {
       "optional": true
@@ -103,9 +99,6 @@
     "chordsheetjs": "18.0.0",
     "diff-match-patch": "1.0.5",
     "perfect-freehand": "1.2.3"
-  },
-  "patchedDependencies": {
-    "@coderline/alphatab@1.9.0": "patches/alphatab-1.9.0.patch"
   },
   "overrides": {
     "@tensorflow/tfjs": "4.22.0"
