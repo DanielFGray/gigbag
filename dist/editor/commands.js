@@ -3,7 +3,8 @@
  * properties, rests and bars. A command checks its target against the score it is
  * applied to, so a note or beat that an earlier edit took out is refused.
  */
-import { model } from "@coderline/alphatab";
+import { model, Settings } from "@coderline/alphatab";
+import { articulationOf } from "./rows.js";
 import { holdsBeat, holdsNote, holdsVoice, isPlaced } from "./settle.js";
 /** The command that puts a built note into a beat: tab and drum entry over a chosen beat. */
 export function addNote(beat, note) {
@@ -15,6 +16,47 @@ export function addNote(beat, note) {
                 throw new Error("the note already belongs to a beat");
             beat.notes.push(note);
             // A voice with nothing in it holds one beat marked empty, which alphaTab does not draw or play.
+            beat.isEmpty = false;
+        },
+    };
+}
+/** The command that hits a drum piece on a beat. */
+export function addHit(beat, articulation) {
+    return {
+        label: `hit ${articulation.elementType}`,
+        apply(score) {
+            checkBeat(score, beat);
+            const note = new model.Note();
+            note.percussionArticulation = beat.voice.bar.staff.track.getOrRegisterPercussionArticulation(articulation);
+            beat.notes.push(note);
+            beat.isEmpty = false;
+        },
+    };
+}
+/**
+ * The command that moves a note to a beat of the same staff and, on a stringed
+ * staff, to a string there. It keeps its fret and takes the place of a note
+ * already on that string, or playing the same drum piece. A tie does not move
+ * with it.
+ */
+export function moveNote(note, beat, string = note.string) {
+    return {
+        label: "move note",
+        apply(score) {
+            checkNote(score, note);
+            checkBeat(score, beat);
+            if (beat.voice.bar.staff !== note.beat.voice.bar.staff)
+                throw new Error("a note stays on its staff");
+            if (beat === note.beat && Object.is(string, note.string))
+                return;
+            const sameRow = note.isStringed
+                ? (held) => held.string === string
+                : (held) => articulationOf(held) === articulationOf(note);
+            untie(note);
+            note.beat.notes.splice(note.index, 1);
+            note.string = string;
+            const kept = beat.notes.filter((held) => held !== note && !sameRow(held));
+            beat.notes = [...kept, note];
             beat.isEmpty = false;
         },
     };
@@ -212,6 +254,50 @@ export function setTuplet(beat, tuplet) {
             beat.isEmpty = false;
             beat.tupletNumerator = tuplet?.numerator ?? -1;
             beat.tupletDenominator = tuplet?.denominator ?? -1;
+        },
+    };
+}
+/** Takes a copy of a bar, for {@link pasteBar}. */
+export function copyBar(bar) {
+    const { staff, masterBar } = bar;
+    return {
+        score: model.JsonConverter.scoreToJsObject(staff.track.score),
+        track: staff.track.index,
+        staff: staff.index,
+        bar: bar.index,
+        timeSignature: { numerator: masterBar.timeSignatureNumerator, denominator: masterBar.timeSignatureDenominator },
+    };
+}
+/**
+ * The command that inserts a bar at `index`, as {@link insertBar} does, with a
+ * copied bar's time signature and, on `staff`, its beats. Other staves get a rest.
+ */
+export function pasteBar(staff, index, copy) {
+    return {
+        label: "paste bar",
+        apply(score) {
+            if (staff.track.score !== score)
+                throw new Error("the staff is not in the score");
+            const read = model.JsonConverter.jsObjectToScore(copy.score, new Settings());
+            const from = read.tracks[copy.track].staves[copy.staff].bars[copy.bar];
+            const { numerator, denominator } = copy.timeSignature;
+            const near = score.masterBars[Math.max(index - 1, 0)];
+            const same = near.timeSignatureNumerator === numerator && near.timeSignatureDenominator === denominator;
+            insertBar(index, same ? undefined : copy.timeSignature).apply(score);
+            const bar = staff.bars[index];
+            from.voices.forEach((source, i) => {
+                for (const note of source.beats.flatMap((beat) => beat.notes)) {
+                    if (!note.isPercussion)
+                        continue;
+                    // The track's list can have changed since the copy, so the note names its piece again.
+                    const articulation = read.tracks[copy.track].percussionArticulations[note.percussionArticulation];
+                    if (articulation)
+                        note.percussionArticulation = staff.track.getOrRegisterPercussionArticulation(articulation);
+                }
+                const voice = bar.voices[i] ?? new model.Voice();
+                bar.voices[i] = voice;
+                voice.beats = source.beats;
+            });
         },
     };
 }

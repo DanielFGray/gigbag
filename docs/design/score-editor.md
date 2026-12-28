@@ -42,6 +42,7 @@ Limits of the record:
 - A voice always has a beat, because alphaTab cannot finish one without. Removing the only one leaves a full-bar rest.
 - alphaTab keeps the song's starting tempo and instruments in the first bar. Inserting or removing the first bar carries them over.
 - A tied note cannot be given a fret: it has its origin's.
+- A moved note takes the place of a note already on its new string.
 
 ## Hit testing
 
@@ -65,11 +66,21 @@ Measured with `bun run bench:render`: Chromium 390 px wide, tablature, alphaTab'
 
 An edit in the first bar costs the same both ways. The kit adds no narrower re-layout: redrawing one system alone would have to know that no later system moves and no tie or slur into it changes, and drawing a long score costs about as much as the engine's own work on an edit (below).
 
-## Tab entry
+## Note entry
 
-`tab-session.ts` is the keyboard tab editor without its view: a cursor over one stringed staff and what each key does there. It changes the score only through `ScoreEditor`, so it has no undo of its own. It keeps, for each history node it made, where the cursor was before and after the edit. The second digit of a two-digit fret is its own edit, marked as joined, and undo and redo cross both.
+`entry-session.ts` is an editor without its view: a cursor over one tab or drum staff and what each key or button does there. The cursor is on a beat and a row (`rows.ts`): a string of a tab staff, or a piece of a drum staff. The two staves differ only in how a row finds and writes its note, so the keyboard tab editor and the notation editor share the session. It changes the score only through `ScoreEditor`, so it has no undo of its own. It keeps, for each history node it made, where the cursor was before and after the edit. The second digit of a two-digit fret is its own edit, marked as joined, and undo and redo cross both.
 
-The techniques a key toggles are one table (`tab-techniques.ts`) that the key map, the toolbar and the session read.
+The techniques a key toggles are one table (`tab-techniques.ts`) that the key map, the toolbars and the session read.
+
+## The two editors
+
+Both draw with `use-score-surface.ts`, which finds the slot under a point with `hitScore` and places the cursor from the staff lines. `TabEditor` takes alphaTex and hands alphaTex back. `NotationEditor` takes the score object, because alphaTex does not keep all of a Guitar Pro file.
+
+- The pad has two placements, by the note or docked under the score (the touch prototype's result). By the note it goes beside the cursor where it fits and under the bar where it does not.
+- A tap acts when the finger lifts, so a swipe scrolls the page. A press on a placed note holds the page still, and the move becomes a drag.
+- A drum drag changes the beat only: drum lines are 5 to 9 pixels apart, too close for a finger to choose a piece by height. A tap takes the piece from the note head it hits, else from the line.
+- A drum piece's row comes from the kit, and from the staff itself for any other articulation a file uses, so every hit can be reached.
+- A pasted bar goes after the cursor's bar, so it overwrites nothing. The copy is the score in alphaTab's plain form, and each paste reads new objects from it.
 
 ## Cost
 

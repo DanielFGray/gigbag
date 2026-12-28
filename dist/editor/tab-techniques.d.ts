@@ -5,7 +5,7 @@
  */
 import { model } from "@coderline/alphatab";
 import type { ScoreCommand } from "./change.ts";
-import { setBend, setDead, setHammerPull, setHarmonic, setPalmMute, setSlide, setTie, setVibrato } from "./commands.ts";
+import { setBend, setDead, setGhost, setHammerPull, setHarmonic, setPalmMute, setSlide, setTie, setVibrato } from "./commands.ts";
 interface TechniqueRow {
     /** The letter that toggles it. */
     readonly key: string;
@@ -14,6 +14,8 @@ interface TechniqueRow {
     readonly label: string;
     /** Why it did not hold on a note, for a technique that needs a second note. */
     readonly needs?: string;
+    /** Whether a drum hit can carry it too. */
+    readonly drums?: true;
     readonly isOn: (note: model.Note) => boolean;
     readonly set: (note: model.Note, on: boolean) => ScoreCommand;
 }
@@ -76,6 +78,22 @@ declare const ROWS: {
         label: string;
         isOn: (note: model.Note) => boolean;
         set: typeof setHarmonic;
+    };
+    ghost: {
+        key: string;
+        name: string;
+        label: string;
+        drums: true;
+        isOn: (note: model.Note) => boolean;
+        set: typeof setGhost;
+    };
+    accent: {
+        key: string;
+        name: string;
+        label: string;
+        drums: true;
+        isOn: (note: model.Note) => boolean;
+        set: (note: model.Note, on: boolean) => ScoreCommand;
     };
 };
 /** What a technique command toggles on the note under the cursor. */

@@ -1,6 +1,5 @@
-import { Settings } from "@coderline/alphatab";
+import type { Settings } from "@coderline/alphatab";
 import { type Parts } from "../player/parts.ts";
-import { type TabPosition } from "./tab-session.ts";
 export type TabEditorSlot = "root" | "toolbar" | "group" | "button" | "frame" | "score" | "column" | "cursor" | "status" | "warnings" | "hint" | "help";
 export type TabEditorProps = {
     /**
@@ -35,7 +34,3 @@ export type TabEditorProps = {
  * The cursor and column are absolutely placed inside the frame, which the app should leave positioned.
  */
 export declare function TabEditor(props: TabEditorProps): import("react").JSX.Element;
-/** The status line: where the cursor is and what it is on. */
-export declare function describe(position: TabPosition): string;
-/** A length in ticks as words: "a quarter note", "2 eighth notes". */
-export declare function lengthWords(ticks: number): string;

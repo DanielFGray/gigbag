@@ -7,6 +7,15 @@ import { model } from "@coderline/alphatab";
 import type { ScoreCommand } from "./change.ts";
 /** The command that puts a built note into a beat: tab and drum entry over a chosen beat. */
 export declare function addNote(beat: model.Beat, note: model.Note): ScoreCommand;
+/** The command that hits a drum piece on a beat. */
+export declare function addHit(beat: model.Beat, articulation: model.InstrumentArticulation): ScoreCommand;
+/**
+ * The command that moves a note to a beat of the same staff and, on a stringed
+ * staff, to a string there. It keeps its fret and takes the place of a note
+ * already on that string, or playing the same drum piece. A tie does not move
+ * with it.
+ */
+export declare function moveNote(note: model.Note, beat: model.Beat, string?: number): ScoreCommand;
 /** The command that takes a note out of its beat. A beat left without notes is a rest. */
 export declare function removeNote(note: model.Note): ScoreCommand;
 /** The command that puts a note on a fret. Fret 0 is the nut. A tied note has the fret of the note it holds on. */
@@ -63,6 +72,25 @@ export interface Tuplet {
     readonly numerator: number;
     readonly denominator: number;
 }
+/** The content of one bar of one staff, as it was when copied. */
+export interface BarCopy {
+    /** The score as it was, in alphaTab's plain form; each paste reads new objects from it. */
+    readonly score: unknown;
+    readonly track: number;
+    readonly staff: number;
+    readonly bar: number;
+    readonly timeSignature: {
+        readonly numerator: number;
+        readonly denominator: number;
+    };
+}
+/** Takes a copy of a bar, for {@link pasteBar}. */
+export declare function copyBar(bar: model.Bar): BarCopy;
+/**
+ * The command that inserts a bar at `index`, as {@link insertBar} does, with a
+ * copied bar's time signature and, on `staff`, its beats. Other staves get a rest.
+ */
+export declare function pasteBar(staff: model.Staff, index: number, copy: BarCopy): ScoreCommand;
 /** How long a beat is: its note value, dots and tuplet. A beat is one of these. */
 export type Rhythm = Pick<model.Beat, "duration" | "dots" | "tupletNumerator" | "tupletDenominator">;
 /**
