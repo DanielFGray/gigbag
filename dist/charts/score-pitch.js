@@ -2,7 +2,7 @@ import { model } from "@coderline/alphatab";
 import { MERGE_SECONDS } from "../click/listener.js";
 import { attackGroups } from "./score-onsets.js";
 /** Overtone false notes basic-pitch reports above a low note, in semitones: the 2nd to the 8th harmonic. */
-const OVERTONE_SEMITONES = [12, 19, 24, 28, 31, 34, 36];
+export const OVERTONE_SEMITONES = [12, 19, 24, 28, 31, 34, 36];
 /** How far a transcribed note may start from the played note it belongs to. */
 const NOTE_WINDOW_MS = 120;
 /** A bend or slide target counts as reached within this many cents. */
@@ -16,7 +16,7 @@ const MIN_VIBRATO_FRAMES = 5;
  */
 const SLIDE_IN_SEMITONES = 5;
 /** A note that still sounds this long after an onset sounds through it, rather than ends at it. */
-const SOUNDS_THROUGH_MS = 40;
+export const SOUNDS_THROUGH_MS = 40;
 /** Attacks closer together than this are one played note, so a note this far before an attack is not that attack. */
 const SAME_ATTACK_MS = MERGE_SECONDS * 1000;
 /** What a pair whose heard pitch disagrees with its written pitch costs in the alignment, in ms of offset change. */
@@ -120,9 +120,9 @@ export function pitchMatcher(onsets) {
  * Ties each transcribed note to the played note it starts nearest, within
  * `NOTE_WINDOW_MS`, so a chord's notes or a low note's overtones join the one
  * played note. `notes` and `playedMs` must be on the same clock. This is the
- * one owner of that assignment for both alignment and grading.
+ * one owner of that assignment for alignment, grading and `onsetPitches`.
  */
-function notesByPlayed(playedMs, notes) {
+export function notesByPlayed(playedMs, notes) {
     const attached = playedMs.map(() => []);
     for (const note of notes) {
         let best = -1;
