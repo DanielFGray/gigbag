@@ -10,6 +10,7 @@ export interface OpusPacket {
 }
 /**
  * `head` is the encoder's OpusHead, which says how many samples of lead-in (its pre-skip) a decoder drops.
- * `length` is how many samples at 48 kHz play after them; the packets must hold at least that many.
+ * `length` is how many samples at 48 kHz play after them; the packets must hold at least the two together, and
+ * those after that point are left out.
  */
 export declare const oggOpus: (head: Uint8Array, packets: ReadonlyArray<OpusPacket>, length: number) => Blob;

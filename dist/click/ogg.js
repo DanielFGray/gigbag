@@ -5,7 +5,8 @@
  */
 /**
  * `head` is the encoder's OpusHead, which says how many samples of lead-in (its pre-skip) a decoder drops.
- * `length` is how many samples at 48 kHz play after them; the packets must hold at least that many.
+ * `length` is how many samples at 48 kHz play after them; the packets must hold at least the two together, and
+ * those after that point are left out.
  */
 export const oggOpus = (head, packets, length) => {
     const preSkip = new DataView(head.buffer, head.byteOffset, head.byteLength).getUint16(10, true);
@@ -14,11 +15,17 @@ export const oggOpus = (head, packets, length) => {
     let held = [];
     let position = 0;
     let segments = 0;
-    packets.forEach((packet, i) => {
+    // Only the last page may be cut short, so it must hold the packet the sound ends in: no packet follows that one.
+    const needed = [];
+    for (let samples = 0, i = 0; samples < preSkip + length; i++) {
+        needed.push(packets[i]);
+        samples += packets[i].samples;
+    }
+    needed.forEach((packet, i) => {
         held.push(packet.data);
         position += packet.samples;
         segments += segmentsOf(packet.data);
-        const next = packets[i + 1];
+        const next = needed[i + 1];
         if (next !== undefined && segments + segmentsOf(next.data) <= MAX_SEGMENTS && held.length < PACKETS_PER_PAGE)
             return;
         // The last page's position falls short of its packets' total: the decoder cuts the rest off the end.

@@ -72,7 +72,9 @@ const syntheticTake = async (sampleRate: number, around: ReadonlyArray<number>):
   const startFrame = sampleRate
   const latencyFrames = Math.round(0.137 * sampleRate)
   const audioStartFrame = 1000
-  const signal = noise(startFrame + latencyFrames + 4 * sampleRate - audioStartFrame, 0.001, 5)
+  // Just short of 4 s: the file's last samples then fall in its 200th packet, and the padding after them would
+  // start a page of its own.
+  const signal = noise(startFrame + latencyFrames + Math.round(3.99 * sampleRate) - audioStartFrame, 0.001, 5)
   for (const seconds of around)
     mixClick(signal, startFrame + latencyFrames - audioStartFrame + seconds * sampleRate, 0.5, sampleRate)
   const recorder = new TakeRecorder()
