@@ -1,5 +1,13 @@
+import { type TimeSignature } from "../click/timing.ts";
 /** MIDI ticks in a quarter note, as alphaTab counts them (its MidiUtils.QuarterTime, which it does not export). */
 export declare const TICKS_PER_QUARTER = 960;
+/**
+ * The ticks one beat of the practice grid spans in a bar of this time signature:
+ * the written beat in a simple meter, the dotted beat in a compound one, as
+ * `clickOptionsOfTimeSignature` maps the meter. The click's `ticksPerClick` and
+ * the rhythm labels' beat unit are both this.
+ */
+export declare function ticksPerBeatOf({ numerator, denominator }: TimeSignature): number;
 /** A bar's span in MIDI ticks: `start` is inclusive, `end` is where the next bar starts. */
 export type BarTicks = {
     readonly start: number;

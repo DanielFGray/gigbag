@@ -10,7 +10,7 @@
 import { midi } from "@coderline/alphatab";
 import { countInBeats } from "../click/click.js";
 import { clickOptionsOfTimeSignature } from "../click/timing.js";
-import { TICKS_PER_QUARTER } from "./score-bars.js";
+import { TICKS_PER_QUARTER, ticksPerBeatOf } from "./score-bars.js";
 /** The onsets of `track` over `bars`, in play order. Empty when the run never plays. */
 export function scoreOnsets(score, options) {
     const run = playRun(score, options);
@@ -40,6 +40,8 @@ export function scoreOnsets(score, options) {
                 pitches: [...new Set(notes.map((note) => note.key))].sort((a, b) => a - b),
                 durationMs: Math.max(...notes.map((note) => time(note.start + note.length) - time(note.start))),
                 beats,
+                tick: start,
+                barTick: beatSlice.start,
             });
         }
     }
@@ -94,11 +96,11 @@ export function scoreClicks(score, options) {
 }
 /** A bar's clicks: how many, and how far apart in ticks. */
 function clickOfBar({ masterBar: bar }) {
-    const { beatsPerBar, subdivision } = clickOptionsOfTimeSignature({
-        numerator: bar.timeSignatureNumerator,
-        denominator: bar.timeSignatureDenominator,
-    });
-    return { beatsPerBar, ticksPerClick: ((TICKS_PER_QUARTER * 4) / bar.timeSignatureDenominator) * subdivision };
+    const meter = { numerator: bar.timeSignatureNumerator, denominator: bar.timeSignatureDenominator };
+    return {
+        beatsPerBar: clickOptionsOfTimeSignature(meter).beatsPerBar,
+        ticksPerClick: ticksPerBeatOf(meter),
+    };
 }
 /**
  * alphaTab's playback of `track`, the slices of the run of `bars` in it, and

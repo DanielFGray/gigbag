@@ -23,6 +23,10 @@ export type ScoreOnset = {
     readonly durationMs: number;
     /** The written beats these notes come from: one per voice and staff that plays here. */
     readonly beats: ReadonlyArray<model.Beat>;
+    /** The onset's position in MIDI ticks in alphaTab's played timeline: the tick `atMs` reads through the run's tempo map and speed. */
+    readonly tick: number;
+    /** The onset's offset in MIDI ticks from the start of the played bar it falls in; a grace note before a bar's first beat is negative. */
+    readonly barTick: number;
 };
 export type ScoreOnsetOptions = {
     /** The track's index in `score.tracks`. All its staves and voices count. */

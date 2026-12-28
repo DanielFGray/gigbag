@@ -11,7 +11,7 @@ import { midi, type model } from "@coderline/alphatab"
 import { countInBeats } from "../click/click.ts"
 import type { Click, Clicks } from "../click/clicks.ts"
 import { clickOptionsOfTimeSignature } from "../click/timing.ts"
-import { type BarSpan, TICKS_PER_QUARTER } from "./score-bars.ts"
+import { type BarSpan, TICKS_PER_QUARTER, ticksPerBeatOf } from "./score-bars.ts"
 
 export type ScoreOnset = {
   /**
@@ -26,6 +26,10 @@ export type ScoreOnset = {
   readonly durationMs: number
   /** The written beats these notes come from: one per voice and staff that plays here. */
   readonly beats: ReadonlyArray<model.Beat>
+  /** The onset's position in MIDI ticks in alphaTab's played timeline: the tick `atMs` reads through the run's tempo map and speed. */
+  readonly tick: number
+  /** The onset's offset in MIDI ticks from the start of the played bar it falls in; a grace note before a bar's first beat is negative. */
+  readonly barTick: number
 }
 
 export type ScoreOnsetOptions = {
@@ -67,6 +71,8 @@ export function scoreOnsets(score: model.Score, options: ScoreOnsetOptions): Rea
         pitches: [...new Set(notes.map((note) => note.key))].sort((a, b) => a - b),
         durationMs: Math.max(...notes.map((note) => time(note.start + note.length) - time(note.start))),
         beats,
+        tick: start,
+        barTick: beatSlice.start,
       })
     }
   }
@@ -122,11 +128,11 @@ export function scoreClicks(score: model.Score, options: ScoreOnsetOptions): Cli
 
 /** A bar's clicks: how many, and how far apart in ticks. */
 function clickOfBar({ masterBar: bar }: midi.MasterBarTickLookup) {
-  const { beatsPerBar, subdivision } = clickOptionsOfTimeSignature({
-    numerator: bar.timeSignatureNumerator,
-    denominator: bar.timeSignatureDenominator,
-  })
-  return { beatsPerBar, ticksPerClick: ((TICKS_PER_QUARTER * 4) / bar.timeSignatureDenominator) * subdivision }
+  const meter = { numerator: bar.timeSignatureNumerator, denominator: bar.timeSignatureDenominator }
+  return {
+    beatsPerBar: clickOptionsOfTimeSignature(meter).beatsPerBar,
+    ticksPerClick: ticksPerBeatOf(meter),
+  }
 }
 
 /**
