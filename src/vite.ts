@@ -219,6 +219,8 @@ async function bundlePitchWorker(): Promise<string> {
     configFile: false,
     logLevel: "silent",
     // basic-pitch declares TensorFlow 3 and the kit uses 4; one copy keeps the wasm backend it registered.
+    // Vite looks for the one copy from its root, and an app's own folder may not reach the kit's dependencies.
+    root: path.dirname(fileURLToPath(import.meta.url)),
     resolve: { dedupe: ["@tensorflow/tfjs"] },
     build: {
       write: false,
