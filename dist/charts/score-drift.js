@@ -3,14 +3,24 @@
  * the offsets of the notes played on a beat (docs/design/score-practice.md,
  * "Timing"). Each segment costs the absolute distances of its points from its
  * line, plus SEGMENT_COST_MS, so a change of pulse is believed only when it
- * saves more than that. Absolute distances, unlike squares, let one wrong note
- * stay wrong instead of bending the line towards it.
+ * saves more than that.
+ *
+ * One wrong note must stay wrong, so a segment's line is one that a single
+ * point cannot move: a median. That sets how few points a segment may hold,
+ * and nothing else does: a bar with two notes on its beats can change the
+ * pulse as a bar with four can.
  */
 const SEGMENT_COST_MS = 45;
-/** A shorter segment could follow a single wrong note: a line through it and a neighbour halves its error. */
-const MIN_SEGMENT = 4;
-/** Bounds the fitting work. A longer steady stretch takes several segments that agree. */
-const MAX_SEGMENT = 16;
+/** A segment of one point would follow a wrong note. Of two points, the median is no closer to them than the line it left. */
+const MIN_SEGMENT = 2;
+/** The fewest points whose median slope one wrong note cannot move: it is in 4 of their 10 pairs. */
+const MIN_SLOPED = 5;
+/**
+ * Bounds the fitting work: a longer ramp takes several sloped segments. A flat
+ * segment has no limit. With one, a long steady take must split somewhere, and
+ * a split that must happen can be put beside a wrong note at no cost.
+ */
+const MAX_SLOPED = 16;
 /**
  * The drift in ms at any written time, fitted to `points` in time order. A
  * segment's line holds until the next segment starts; before the first point
@@ -29,12 +39,17 @@ export function fitDrift(points, slipsMs) {
     const last = [];
     for (let to = shortest; to <= n; to++) {
         best[to] = Infinity;
-        for (let from = to - shortest; from >= Math.max(0, to - MAX_SEGMENT); from--) {
+        // The offsets of the points from `from` up to `to`, in order of size.
+        const sorted = [];
+        for (let from = to - 1; from >= 0; from--) {
+            const offsetMs = points[from].offsetMs;
+            const above = sorted.findIndex((other) => other > offsetMs);
+            sorted.splice(above < 0 ? sorted.length : above, 0, offsetMs);
             // Undefined where the points before `from` are too few for a segment of their own.
             const before = best[from];
-            if (before === undefined)
+            if (to - from < shortest || before === undefined)
                 continue;
-            const line = fitLine(points.slice(from, to));
+            const line = closer(flatLine(sorted), to - from > MAX_SLOPED ? undefined : slopedLine(points.slice(from, to)));
             const cost = before + SEGMENT_COST_MS + line.cost;
             if (cost >= best[to])
                 continue;
@@ -54,26 +69,25 @@ export function fitDrift(points, slipsMs) {
         return segments.findLast((segment) => segment.startMs <= ms).line.at(ms);
     };
 }
-/**
- * The line closest to the points by summed absolute distance: the flat median,
- * unless a sloped line is closer. A closest line passes through two points.
- */
-function fitLine(points) {
-    const sorted = points.map((p) => p.offsetMs).sort((a, b) => a - b);
-    const median = (sorted[(sorted.length - 1) >> 1] + sorted[sorted.length >> 1]) / 2;
-    const costOf = (at) => points.reduce((sum, p) => sum + Math.abs(p.offsetMs - at(p.atMs)), 0);
-    let line = { cost: costOf(() => median), at: () => median };
-    if (points.length < MIN_SEGMENT)
-        return line;
-    points.forEach((a, i) => {
-        for (const b of points.slice(i + 1)) {
-            const slope = (b.offsetMs - a.offsetMs) / (b.atMs - a.atMs);
-            const at = (ms) => a.offsetMs + slope * (ms - a.atMs);
-            const cost = costOf(at);
-            // The margin keeps a line that is only as close as the flat one from winning on rounding.
-            if (cost < line.cost - 1e-6)
-                line = { cost, at };
-        }
-    });
-    return line;
+/** The flat line at the median of `sorted`, a segment's offsets in order of size. */
+function flatLine(sorted) {
+    const level = middle(sorted);
+    return { cost: sorted.reduce((sum, offsetMs) => sum + Math.abs(offsetMs - level), 0), at: () => level };
 }
+/**
+ * The sloped line through the points, if they are enough for one. Its slope is
+ * the median of the slopes between every two points, and it lies at the median
+ * of what is left (a Theil-Sen line). The line closest of all by summed
+ * distance is not used: it tilts to pass through a wrong note at a segment's end.
+ */
+function slopedLine(points) {
+    if (points.length < MIN_SLOPED)
+        return undefined;
+    const slope = median(points.flatMap((a, i) => points.slice(i + 1).map((b) => (b.offsetMs - a.offsetMs) / (b.atMs - a.atMs))));
+    const base = median(points.map((p) => p.offsetMs - slope * p.atMs));
+    const at = (ms) => base + slope * ms;
+    return { cost: points.reduce((sum, p) => sum + Math.abs(p.offsetMs - at(p.atMs)), 0), at };
+}
+const closer = (flat, sloped) => sloped !== undefined && sloped.cost < flat.cost ? sloped : flat;
+const median = (values) => middle(values.toSorted((a, b) => a - b));
+const middle = (sorted) => (sorted[(sorted.length - 1) >> 1] + sorted[sorted.length >> 1]) / 2;

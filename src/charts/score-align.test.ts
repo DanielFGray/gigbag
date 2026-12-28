@@ -173,6 +173,40 @@ describe("alignTake", () => {
       expect(placements(take)).toEqual(fourBars.map((o) => late(o.atMs)))
     })
 
+    test("one mistake after a rest stays a placement error, and moves no other note", () => {
+      // The note on beat 3 of bar 2 (3000 ms) follows two beats of rest, 200 ms late.
+      const onsets = onsetsOf(`0.6.4 0.6.4 0.6.4 r.4 | r.2 0.6.4 0.6.4 | ${QUARTERS}`)
+      const late = (at: number) => (at === 3000 ? 200 : 0)
+      const take = alignTake(playing(onsets, late), onsets)
+      expect(drifts(take)).toEqual(Array(onsets.length).fill(0))
+      expect(placements(take)).toEqual(onsets.map((o) => late(o.atMs)))
+    })
+
+    test("one mistake on the last beat of a long steady take stays a placement error", () => {
+      // 18 beats: more than one sloped line may span, so a fit that could not span them flat either would split here.
+      const onsets = onsetsOf(`${Array<string>(4).fill(QUARTERS).join(" | ")} | 0.6.4 0.6.4 r.2`)
+      const early = (at: number) => (at === 8500 ? -60 : 0)
+      const take = alignTake(playing(onsets, early), onsets)
+      expect(drifts(take)).toEqual(Array(onsets.length).fill(0))
+      expect(placements(take)).toEqual(onsets.map((o) => early(o.atMs)))
+    })
+
+    test("a dragged bar with a rest on one beat does not leak into the steady bar after it", () => {
+      const onsets = onsetsOf(`0.6.4 0.6.4 0.6.4 r.4 | ${QUARTERS}`)
+      const dragged = (at: number) => (at < 2000 ? 100 : 0)
+      const take = alignTake(playing(onsets, dragged), onsets)
+      expect(drifts(take)).toEqual(onsets.map((o) => dragged(o.atMs)))
+      expect(placements(take)).toEqual(Array(onsets.length).fill(0))
+    })
+
+    test("a dragged bar of two half notes between steady ones does not leak into them", () => {
+      const onsets = onsetsOf(Array<string>(4).fill("0.6.2 0.6.2").join(" | "))
+      const dragged = (at: number) => (at >= 2000 && at < 4000 ? 60 : 0)
+      const take = alignTake(playing(onsets, dragged), onsets)
+      expect(drifts(take)).toEqual(onsets.map((o) => dragged(o.atMs)))
+      expect(placements(take)).toEqual(Array(onsets.length).fill(0))
+    })
+
     test("a gradual speed-up across a bar is drift", () => {
       // Bar 3 gains 80 ms, evenly, and bar 4 stays there.
       const gained = (at: number) => -Math.min(80, Math.max(0, (at - 4000) * 0.04))

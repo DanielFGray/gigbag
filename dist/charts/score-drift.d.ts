@@ -3,8 +3,12 @@
  * the offsets of the notes played on a beat (docs/design/score-practice.md,
  * "Timing"). Each segment costs the absolute distances of its points from its
  * line, plus SEGMENT_COST_MS, so a change of pulse is believed only when it
- * saves more than that. Absolute distances, unlike squares, let one wrong note
- * stay wrong instead of bending the line towards it.
+ * saves more than that.
+ *
+ * One wrong note must stay wrong, so a segment's line is one that a single
+ * point cannot move: a median. That sets how few points a segment may hold,
+ * and nothing else does: a bar with two notes on its beats can change the
+ * pulse as a bar with four can.
  */
 /** An on-beat note: its written time and its offset from the click. */
 export type BeatOffset = {
