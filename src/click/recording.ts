@@ -71,6 +71,12 @@ export class TakeRecorder {
   }
 }
 
+const WAV_HEADER_BYTES = 44
+
+/** The samples of a `RecordedTake`'s audio, which this module writes: 16-bit, in the machine's byte order. */
+export const pcmOf = async (audio: Blob): Promise<Int16Array<ArrayBuffer>> =>
+  new Int16Array(await audio.slice(WAV_HEADER_BYTES).arrayBuffer())
+
 /** The blocks as one WAV from the first block's frame. */
 const wavOf = (blocks: ReadonlyArray<{ start: number; samples: Float32Array }>, sampleRate: number): Blob => {
   const startFrame = blocks[0]!.start
@@ -80,7 +86,7 @@ const wavOf = (blocks: ReadonlyArray<{ start: number; samples: Float32Array }>, 
     block.samples.forEach((sample, i) => {
       pcm[block.start - startFrame + i] = Math.max(-32768, Math.min(32767, Math.round(sample * 32767)))
     })
-  const header = new DataView(new ArrayBuffer(44))
+  const header = new DataView(new ArrayBuffer(WAV_HEADER_BYTES))
   const text = (at: number, s: string) =>
     new TextEncoder().encode(s).forEach((byte, i) => header.setUint8(at + i, byte))
   text(0, "RIFF")
