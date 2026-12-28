@@ -133,14 +133,18 @@ try {
 
     // A chip loops its bar in the player.
     await page.locator("button[data-part=chip]", { hasText: "bar 4:" }).click()
-    await page.waitForFunction(
-      () => {
-        const { practice } = window as unknown as { practice: { playing: boolean; selection: string } }
-        return practice.playing && practice.selection !== ""
-      },
-      null,
-      { timeout: 15_000 },
-    )
+    await page
+      .waitForFunction(
+        () => {
+          const { practice } = window as unknown as {
+            practice: { playing: boolean; loop: boolean; bars: { first: number; last: number } | null }
+          }
+          return practice.playing && practice.loop && practice.bars?.first === 3 && practice.bars.last === 3
+        },
+        null,
+        { timeout: 15_000 },
+      )
+      .catch(() => failures.push("the chip does not loop bar 4"))
 
     // The next take takes the marks off the score and stops the player; Stop grades nothing.
     await listen.click()

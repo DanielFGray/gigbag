@@ -1,5 +1,5 @@
 import { Effect, Fiber, Stream } from "effect"
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import type { model } from "@coderline/alphatab"
 import { type Clicks, playOrder } from "../click/clicks.ts"
 import { type ClickEvent, clickTrack } from "../click/engine.ts"
@@ -107,9 +107,10 @@ export function ScorePractice({ score, player, bars, micId, transcribe, onTake, 
     setPitch(feed)
     const runEndMs = attempt.bars.at(-1)!.endMs
     let plan: SessionPlan | undefined
-    // The take is over once the mic has passed the run's end, or at once when it cannot be graded.
+    // The take is over once the mic has passed the run's end, or at once when it cannot be graded. A failed
+    // analysis sends no more blocks and leaves the stream open.
     const over = (event: ClickEvent) => {
-      if (event._tag === "MissedClick") return true
+      if (event._tag === "MissedClick" || event._tag === "Failed") return true
       const { latencyMs } = recorder.take
       if (event._tag !== "Captured" || plan === undefined || latencyMs === null) return false
       const last = plan.startFrame + ((runEndMs + latencyMs + TAIL_MS) / 1000) * plan.sampleRate
@@ -139,7 +140,8 @@ export function ScorePractice({ score, player, bars, micId, transcribe, onTake, 
     })
 
     const { micId } = latest.current
-    // One fiber hears the take and grades it, so Stop ends either. The stream's end releases the mic.
+    // One fiber hears the take and grades it: Stop ends the hearing, a new score or an unmount ends either.
+    // The stream's end releases the mic.
     const attempted = Effect.runFork(
       clickTrack({ clicks, listen: true, ...(micId ? { micId } : {}) }).pipe(
         Stream.tap((event) =>
@@ -152,6 +154,17 @@ export function ScorePractice({ score, player, bars, micId, transcribe, onTake, 
         Stream.takeUntil(over),
         Stream.runDrain,
         Effect.andThen(grade),
+        // The app's `onTake`, or a bug: the player is told, and the part listens again.
+        Effect.catchDefect((defect) =>
+          Effect.logError("The take failed", defect).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                const reason = defect instanceof Error ? defect.message : String(defect)
+                setNotice(`This take failed: ${reason}. Press Listen to try again.`)
+              }),
+            ),
+          ),
+        ),
         Effect.andThen(Effect.sync(() => setAttempt(null))),
       ),
     )
@@ -180,13 +193,17 @@ export function ScorePractice({ score, player, bars, micId, transcribe, onTake, 
     }
   }, [score, report, actions])
 
-  const loopBar = (bar: number) => {
-    actions.stop()
-    actions.clearSelection()
-    actions.selectBars({ first: bar, last: bar })
-    actions.setLoop(true)
-    actions.play()
-  }
+  // Stable, so that the result, which is costly to draw, renders only for a new report.
+  const loopBar = useCallback(
+    (bar: number) => {
+      actions.stop()
+      actions.clearSelection()
+      actions.selectBars({ first: bar, last: bar })
+      actions.setLoop(true)
+      actions.play()
+    },
+    [actions],
+  )
 
   const running = attempt !== null && !grading
   return (

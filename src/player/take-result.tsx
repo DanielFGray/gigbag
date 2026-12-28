@@ -1,5 +1,5 @@
 import { Option } from "effect"
-import { useMemo, useState } from "react"
+import { memo, useMemo, useState } from "react"
 import type { model } from "@coderline/alphatab"
 import { type Envelope, envelopeDb } from "../click/envelope.ts"
 import { barsLabel } from "../charts/score-bars.ts"
@@ -32,8 +32,12 @@ export interface TakeResultProps {
   readonly parts?: TakeResultParts
 }
 
-/** A take's result: a summary line, the bars to work on, and one of three views of the bars. */
-export function TakeResult({ score, report, onBar, parts }: TakeResultProps) {
+/**
+ * A take's result: a summary line, the bars to work on, and one of three views
+ * of the bars. A long take is costly to draw, so it renders again only when a
+ * prop changes: keep `onBar` and `parts` the same between renders.
+ */
+export const TakeResult = memo(function TakeResult({ score, report, onBar, parts }: TakeResultProps) {
   const bars = useMemo(() => takeBars(score, report), [score, report])
   const levels = useMemo(() => envelopeDb(report.envelope), [report])
   const [view, setView] = useState<View>(rememberedView)
@@ -102,7 +106,7 @@ export function TakeResult({ score, report, onBar, parts }: TakeResultProps) {
       )}
     </section>
   )
-}
+})
 
 function ZoomedBar({
   bars,

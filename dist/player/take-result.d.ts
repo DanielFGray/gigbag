@@ -15,5 +15,9 @@ export interface TakeResultProps {
     readonly onBar?: (bar: number) => void;
     readonly parts?: TakeResultParts;
 }
-/** A take's result: a summary line, the bars to work on, and one of three views of the bars. */
-export declare function TakeResult({ score, report, onBar, parts }: TakeResultProps): import("react").JSX.Element;
+/**
+ * A take's result: a summary line, the bars to work on, and one of three views
+ * of the bars. A long take is costly to draw, so it renders again only when a
+ * prop changes: keep `onBar` and `parts` the same between renders.
+ */
+export declare const TakeResult: import("react").MemoExoticComponent<({ score, report, onBar, parts }: TakeResultProps) => import("react").JSX.Element>;

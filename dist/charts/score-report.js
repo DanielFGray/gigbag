@@ -86,23 +86,24 @@ function meanDrift(onsets) {
     const played = onsets.filter((onset) => onset.status === "played");
     return played.length === 0 ? 0 : played.reduce((sum, onset) => sum + onset.driftMs, 0) / played.length;
 }
-/** Each extra note belongs to the bar of the written onset nearest it in time. */
+/**
+ * The written onset nearest `atMs`, the earlier of two as near. An extra note
+ * has no written bar of its own: it counts, and is drawn, in this onset's.
+ */
+export function nearestOnset(onsets, atMs) {
+    let nearest;
+    for (const onset of onsets)
+        if (nearest === undefined || Math.abs(onset.atMs - atMs) < Math.abs(nearest.atMs - atMs))
+            nearest = onset;
+    return nearest;
+}
 function assignExtras(take, entries) {
+    const onsets = entries.map(({ onset, bar }) => ({ atMs: onset.written.atMs, bar }));
     const counts = new Map();
-    if (entries.length === 0)
-        return counts;
     for (const atMs of take.extra) {
-        let nearest = entries[0];
-        let distance = Math.abs(nearest.onset.written.atMs - atMs);
-        for (let i = 1; i < entries.length; i++) {
-            const entry = entries[i];
-            const next = Math.abs(entry.onset.written.atMs - atMs);
-            if (next < distance) {
-                nearest = entry;
-                distance = next;
-            }
-        }
-        counts.set(nearest.bar, (counts.get(nearest.bar) ?? 0) + 1);
+        const bar = nearestOnset(onsets, atMs)?.bar;
+        if (bar !== undefined)
+            counts.set(bar, (counts.get(bar) ?? 0) + 1);
     }
     return counts;
 }

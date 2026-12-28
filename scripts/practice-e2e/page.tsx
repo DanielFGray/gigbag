@@ -1,10 +1,11 @@
 import { createRoot } from "react-dom/client"
 import { readPhrase } from "../../src/charts/phrase.ts"
+import { type BarSpan, barsOfBeatSpan } from "../../src/charts/score-bars.ts"
 import { ScorePractice } from "../../src/player/score-practice.tsx"
 import { useScorePlayer } from "../../src/player/use-score-player.ts"
 
 /** The player's state and the reports taken; run.ts reads them from `window.practice`. */
-const seen = { playing: false, selection: "", reports: [] as Array<unknown> }
+const seen = { playing: false, loop: false, bars: null as BarSpan | null, reports: [] as Array<unknown> }
 Object.assign(window, { practice: seen })
 
 // Four bars of open A at 120 BPM: a note on every click.
@@ -15,7 +16,8 @@ const { score } = read
 function Page() {
   const player = useScorePlayer({ source: { score } })
   seen.playing = player.state.playing
-  seen.selection = player.state.selection === null ? "" : JSON.stringify(player.state.selection)
+  seen.loop = player.state.trainer.loop
+  seen.bars = player.state.selection === null ? null : barsOfBeatSpan(player.state.selection)
   return (
     <main style={{ fontFamily: "sans-serif", maxWidth: 900, margin: "0 auto", padding: 8 }}>
       <div ref={player.host} data-test="score" />

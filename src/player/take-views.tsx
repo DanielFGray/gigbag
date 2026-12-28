@@ -148,7 +148,8 @@ export function OnsetLane({ bar, large, parts }: BarViewProps) {
           )}
         </g>
       ))}
-      {bar.extras.map((ms) => mark(`extra-${ms}`, ms, "+", "Extra note"))}
+      {/* An extra counted here but played outside the bar is drawn at its edge. */}
+      {bar.extras.map((ms) => mark(`extra-${ms}`, Math.min(bar.endMs, Math.max(bar.startMs, ms)), "+", "Extra note"))}
     </svg>
   )
 }

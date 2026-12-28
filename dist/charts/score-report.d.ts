@@ -95,3 +95,10 @@ export interface ScoreTakeReportDetails<Envelope = unknown> {
  * gap. `extra` notes are counted in the bar of the nearest written onset.
  */
 export declare function scoreTakeReport<Envelope>(take: Alignment, labels: ReadonlyArray<RhythmLabel>, band: Band, { envelope, run, pitch }: ScoreTakeReportDetails<Envelope>): ScoreTakeReport<Envelope>;
+/**
+ * The written onset nearest `atMs`, the earlier of two as near. An extra note
+ * has no written bar of its own: it counts, and is drawn, in this onset's.
+ */
+export declare function nearestOnset<T extends {
+    readonly atMs: number;
+}>(onsets: ReadonlyArray<T>, atMs: number): T | undefined;

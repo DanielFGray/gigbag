@@ -27,7 +27,7 @@ export function markTake(score, report) {
             return;
         for (const note of onset.beats.flatMap((beat) => beat.notes)) {
             // A tied note starts nothing, and a voice still ringing under this onset holds pitches it does not start.
-            if (note.isTieDestination || !onset.pitches.includes(note.realValueWithoutHarmonic))
+            if (note.isTieDestination || !onset.pitches.includes(note.realValue))
                 continue;
             const before = notes.get(note);
             if (before === undefined || SEVERITY.indexOf(mark) > SEVERITY.indexOf(before))

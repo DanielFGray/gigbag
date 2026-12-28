@@ -4,11 +4,11 @@
  */
 import type { model } from "@coderline/alphatab"
 import { type RunBar, scoreRunBars } from "./score-onsets.ts"
-import type { BarReport, OnsetReport, ScoreTakeReport } from "./score-report.ts"
+import { nearestOnset, type OnsetReport, type ScoreTakeReport } from "./score-report.ts"
 
 export type TakeBar = RunBar & {
   readonly onsets: ReadonlyArray<OnsetReport>
-  /** Notes played for no written onset, at these times. */
+  /** Notes played for no written onset, at these times: those whose nearest written onset is this bar's. */
   readonly extras: ReadonlyArray<number>
 }
 
@@ -20,21 +20,26 @@ export function takeBars(score: model.Score, report: ScoreTakeReport): ReadonlyA
     extras: [] as Array<number>,
   }))
   const distance = ({ startMs, endMs }: RunBar, atMs: number) => Math.max(startMs - atMs, atMs - endMs, 0)
-  const nearest = (among: ReadonlyArray<(typeof bars)[number]>, atMs: number) =>
-    among.reduce<(typeof bars)[number] | undefined>(
-      (best, bar) => (best === undefined || distance(bar, atMs) < distance(best, atMs) ? bar : best),
-      undefined,
-    )
   // What is on a bar line belongs to the bar it opens, so the later bar is asked first.
   const later = bars.toReversed()
+  const placed = new Map<OnsetReport, (typeof bars)[number]>()
   // A grace note sounds before its bar, so an onset goes by its written bar, then by time among that bar's passes.
-  for (const onset of report.onsets)
-    nearest(
-      later.filter((bar) => bar.bar === onset.bar),
-      onset.atMs,
-    )?.onsets.push(onset)
+  for (const onset of report.onsets) {
+    const passes = later.filter((bar) => bar.bar === onset.bar)
+    const home = passes.reduce<(typeof bars)[number] | undefined>(
+      (best, bar) => (best === undefined || distance(bar, onset.atMs) < distance(best, onset.atMs) ? bar : best),
+      undefined,
+    )
+    if (home === undefined) continue
+    home.onsets.push(onset)
+    placed.set(onset, home)
+  }
   const paired = new Set(report.onsets.map((onset) => onset.playedMs))
-  for (const atMs of report.notes) if (!paired.has(atMs)) nearest(later, atMs)?.extras.push(atMs)
+  for (const atMs of report.notes) {
+    if (paired.has(atMs)) continue
+    const onset = nearestOnset(report.onsets, atMs)
+    if (onset !== undefined) placed.get(onset)?.extras.push(atMs)
+  }
   return bars
 }
 
@@ -57,25 +62,28 @@ export interface WorkOn {
 /** The written bars with the most to fix, worst first: at most `limit`, and none that went well. */
 export function workOn(report: ScoreTakeReport, limit = 3): ReadonlyArray<WorkOn> {
   return report.bars
-    .map((bar) => ({ bar, off: offCount(bar), pulse: pulseWords(bar.driftMs) }))
-    .map(({ bar, off, pulse }) => ({
-      bar: bar.bar,
-      drift: Math.abs(bar.driftMs),
-      trouble: bar.missed + bar.extra + off + (pulse === undefined ? 0 : 1),
-      why: [
-        bar.missed > 0 ? `${bar.missed} missed` : undefined,
-        off > 0 ? `${off} ${bar.meanMs < 0 ? "early" : "late"}` : undefined,
-        bar.extra > 0 ? `${bar.extra} extra` : undefined,
-        pulse,
-      ]
-        .filter((part) => part !== undefined)
-        .join(", "),
-    }))
+    .map((bar) => {
+      const off = report.onsets.filter((onset) => onset.bar === bar.bar && onset.grade === "off")
+      const early = off.filter((onset) => (onset.placementMs ?? 0) < 0).length
+      const late = off.length - early
+      const pulse = pulseWords(bar.driftMs)
+      return {
+        bar: bar.bar,
+        drift: Math.abs(bar.driftMs),
+        trouble: bar.missed + bar.extra + off.length + (pulse === undefined ? 0 : 1),
+        why: [
+          bar.missed > 0 ? `${bar.missed} missed` : undefined,
+          early > 0 ? `${early} early` : undefined,
+          late > 0 ? `${late} late` : undefined,
+          bar.extra > 0 ? `${bar.extra} extra` : undefined,
+          pulse,
+        ]
+          .filter((part) => part !== undefined)
+          .join(", "),
+      }
+    })
     .filter(({ trouble }) => trouble > 0)
     .sort((a, b) => b.trouble - a.trouble || b.drift - a.drift || a.bar - b.bar)
     .slice(0, limit)
     .map(({ bar, why }) => ({ bar, why }))
 }
-
-/** The bar's played notes outside the ok window. */
-const offCount = ({ count, bands }: BarReport) => Math.round(count * (1 - bands.ok))

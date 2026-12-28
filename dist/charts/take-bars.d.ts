@@ -4,10 +4,10 @@
  */
 import type { model } from "@coderline/alphatab";
 import { type RunBar } from "./score-onsets.ts";
-import type { OnsetReport, ScoreTakeReport } from "./score-report.ts";
+import { type OnsetReport, type ScoreTakeReport } from "./score-report.ts";
 export type TakeBar = RunBar & {
     readonly onsets: ReadonlyArray<OnsetReport>;
-    /** Notes played for no written onset, at these times. */
+    /** Notes played for no written onset, at these times: those whose nearest written onset is this bar's. */
     readonly extras: ReadonlyArray<number>;
 };
 /** The bars of `report`'s run in play order; a repeat lists its bar once for each pass. */

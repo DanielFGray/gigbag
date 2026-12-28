@@ -1,6 +1,6 @@
 import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
 import { Effect, Fiber, Stream } from "effect";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { playOrder } from "../click/clicks.js";
 import { clickTrack } from "../click/engine.js";
 import { PitchFeed } from "../click/live-pitch.js";
@@ -65,9 +65,10 @@ export function ScorePractice({ score, player, bars, micId, transcribe, onTake, 
         setPitch(feed);
         const runEndMs = attempt.bars.at(-1).endMs;
         let plan;
-        // The take is over once the mic has passed the run's end, or at once when it cannot be graded.
+        // The take is over once the mic has passed the run's end, or at once when it cannot be graded. A failed
+        // analysis sends no more blocks and leaves the stream open.
         const over = (event) => {
-            if (event._tag === "MissedClick")
+            if (event._tag === "MissedClick" || event._tag === "Failed")
                 return true;
             const { latencyMs } = recorder.take;
             if (event._tag !== "Captured" || plan === undefined || latencyMs === null)
@@ -93,13 +94,19 @@ export function ScorePractice({ score, player, bars, micId, transcribe, onTake, 
             latest.current.onTake?.(graded, recorded);
         });
         const { micId } = latest.current;
-        // One fiber hears the take and grades it, so Stop ends either. The stream's end releases the mic.
+        // One fiber hears the take and grades it: Stop ends the hearing, a new score or an unmount ends either.
+        // The stream's end releases the mic.
         const attempted = Effect.runFork(clickTrack({ clicks, listen: true, ...(micId ? { micId } : {}) }).pipe(Stream.tap((event) => Effect.sync(() => {
             if (event._tag === "Started")
                 plan = event.plan;
             feed.hear(event);
             setTake(recorder.hear(event));
-        })), Stream.takeUntil(over), Stream.runDrain, Effect.andThen(grade), Effect.andThen(Effect.sync(() => setAttempt(null)))));
+        })), Stream.takeUntil(over), Stream.runDrain, Effect.andThen(grade), 
+        // The app's `onTake`, or a bug: the player is told, and the part listens again.
+        Effect.catchDefect((defect) => Effect.logError("The take failed", defect).pipe(Effect.andThen(Effect.sync(() => {
+            const reason = defect instanceof Error ? defect.message : String(defect);
+            setNotice(`This take failed: ${reason}. Press Listen to try again.`);
+        })))), Effect.andThen(Effect.sync(() => setAttempt(null)))));
         return () => {
             Effect.runFork(Fiber.interrupt(attempted));
             feed.end();
@@ -123,13 +130,14 @@ export function ScorePractice({ score, player, bars, micId, transcribe, onTake, 
             actions.redraw();
         };
     }, [score, report, actions]);
-    const loopBar = (bar) => {
+    // Stable, so that the result, which is costly to draw, renders only for a new report.
+    const loopBar = useCallback((bar) => {
         actions.stop();
         actions.clearSelection();
         actions.selectBars({ first: bar, last: bar });
         actions.setLoop(true);
         actions.play();
-    };
+    }, [actions]);
     const running = attempt !== null && !grading;
     return (_jsxs("div", { ...partProps(parts, "practice"), children: [_jsx("button", { ...partProps(parts, "listen"), type: "button", "aria-pressed": running, disabled: grading || state.track === null, title: state.track === null ? "The score is still loading." : undefined, onClick: running ? stop : listen, children: grading ? "Grading…" : running ? "Stop" : "Listen" }), _jsx("p", { ...partProps(parts, "status"), role: "status", children: grading ? "Grading the take…" : running ? takeWords(take, attempt.clicks.countIn.beats) : "" }), notice !== null && (_jsx("p", { ...partProps(parts, "notice"), role: "alert", children: notice })), running && (_jsx(PitchTrace, { ...pageOf(attempt, take.beat), expected: attempt.expected, pitch: pitch, latencyMs: take.latencyMs, parts: { root: parts?.trace ?? {} } })), report !== null && _jsx(TakeResult, { score: score, report: report, onBar: loopBar, parts: parts })] }));
 }
