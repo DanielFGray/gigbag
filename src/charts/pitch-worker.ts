@@ -1,7 +1,7 @@
 import { BasicPitch } from "@spotify/basic-pitch"
 import * as tf from "@tensorflow/tfjs"
 import { setWasmPaths } from "@tensorflow/tfjs-backend-wasm"
-import { pitchNotesOf, resampleForPitch } from "./pitch-notes.ts"
+import { transcribePitch } from "./pitch-notes.ts"
 import type { PitchWorkerMessage, PitchWorkerRequest } from "./take-pitch.ts"
 
 /**
@@ -29,18 +29,8 @@ async function run(request: PitchWorkerRequest): Promise<void> {
   await tf.ready()
   const model = await tf.loadGraphModel(request.modelUrl)
   const basicPitch = new BasicPitch(Promise.resolve(model))
-  const audio = resampleForPitch(request.samples, request.sampleRate)
-  const frames: Array<number[]> = []
-  const onsets: Array<number[]> = []
-  const contours: Array<number[]> = []
-  await basicPitch.evaluateModel(
-    audio,
-    (frameChunk, onsetChunk, contourChunk) => {
-      for (const row of frameChunk) frames.push(row)
-      for (const row of onsetChunk) onsets.push(row)
-      for (const row of contourChunk) contours.push(row)
-    },
-    (value) => post({ type: "progress", value }),
+  const notes = await transcribePitch(basicPitch, request.samples, request.sampleRate, (value) =>
+    post({ type: "progress", value }),
   )
-  post({ type: "done", notes: pitchNotesOf(frames, onsets, contours) })
+  post({ type: "done", notes })
 }

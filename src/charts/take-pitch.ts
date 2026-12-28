@@ -1,14 +1,6 @@
 import type { RecordedTake } from "../click/recording.ts"
 import type { PitchNote } from "./pitch-notes.ts"
 
-/**
- * Transcribes a finished take with basic-pitch in a browser module worker
- * (docs/design/score-practice.md, "Pitch"). The model and its wasm runtime are
- * served by the kit's Vite plugin under `/gigbag/pitch/`; the worker itself is
- * served at `/gigbag/pitch-worker.js`. Nothing here runs on a server: it
- * touches `Worker` only when called in the browser.
- */
-
 export const PITCH_WORKER_PATH = "/gigbag/pitch-worker.js"
 export const PITCH_MODEL_PATH = "/gigbag/pitch/model/model.json"
 export const PITCH_WASM_PATH = "/gigbag/pitch/wasm/"
@@ -65,11 +57,6 @@ export async function transcribeAudio(
   })
 }
 
-/**
- * Transcribes a recorded take and puts its note times on the take's click
- * clock, after the measured latency, like an aligned onset's `playedMs`. The
- * take's WAV is the mono 16-bit PCM `TakeRecorder` writes.
- */
 /** The clock facts a recorded take gives, which place its notes on the click clock. */
 export interface ClockedTake {
   readonly audioStartFrame: number
@@ -77,6 +64,15 @@ export interface ClockedTake {
   readonly latency: { readonly measuredMs: number | null }
 }
 
+/**
+ * Transcribes a recorded take with basic-pitch in a browser module worker
+ * (docs/design/score-practice.md, "Pitch") and puts its note times on the
+ * take's click clock, after the measured latency, like an aligned onset's
+ * `playedMs`. The model and wasm files are served under `/gigbag/pitch/`, and
+ * the worker at `/gigbag/pitch-worker.js`, by the kit's Vite plugin. The
+ * take's WAV is the mono 16-bit PCM `TakeRecorder` writes. Nothing here runs
+ * on a server: it touches `Worker` only when called in the browser.
+ */
 export async function transcribeTake(
   take: Pick<RecordedTake, "audio" | "sampleRate"> & ClockedTake,
   options: TranscribeOptions = {},

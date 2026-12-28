@@ -73,6 +73,41 @@ export function resampleForPitch(samples: Float32Array, sampleRate: number): Flo
   return out
 }
 
+/** The part of basic-pitch the take pipeline calls: its model evaluation. */
+export interface PitchEvaluator {
+  evaluateModel(
+    audio: Float32Array,
+    onComplete: (frames: number[][], onsets: number[][], contours: number[][]) => void,
+    onProgress: (fraction: number) => void,
+  ): Promise<void>
+}
+
+/**
+ * The one owner of turning a take's samples into transcribed notes: resample
+ * to the model's rate, run the model, gather its output rows, and read them
+ * as notes. The worker and the model tests both call this.
+ */
+export async function transcribePitch(
+  evaluator: PitchEvaluator,
+  samples: Float32Array,
+  sampleRate: number,
+  onProgress?: (fraction: number) => void,
+): Promise<ReadonlyArray<PitchNote>> {
+  const frames: Array<number[]> = []
+  const onsets: Array<number[]> = []
+  const contours: Array<number[]> = []
+  await evaluator.evaluateModel(
+    resampleForPitch(samples, sampleRate),
+    (frameChunk, onsetChunk, contourChunk) => {
+      for (const row of frameChunk) frames.push(row)
+      for (const row of onsetChunk) onsets.push(row)
+      for (const row of contourChunk) contours.push(row)
+    },
+    (value) => onProgress?.(value),
+  )
+  return pitchNotesOf(frames, onsets, contours)
+}
+
 /**
  * Turns basic-pitch's model output into notes. `frames`, `onsets` and
  * `contours` are the rows the model returns (frames per analysis step); the

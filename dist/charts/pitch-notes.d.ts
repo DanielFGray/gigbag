@@ -20,6 +20,16 @@ export declare const PITCH_SAMPLE_RATE = 22050;
  * so a 44.1 or 48 kHz take does not alias high partials into false notes.
  */
 export declare function resampleForPitch(samples: Float32Array, sampleRate: number): Float32Array;
+/** The part of basic-pitch the take pipeline calls: its model evaluation. */
+export interface PitchEvaluator {
+    evaluateModel(audio: Float32Array, onComplete: (frames: number[][], onsets: number[][], contours: number[][]) => void, onProgress: (fraction: number) => void): Promise<void>;
+}
+/**
+ * The one owner of turning a take's samples into transcribed notes: resample
+ * to the model's rate, run the model, gather its output rows, and read them
+ * as notes. The worker and the model tests both call this.
+ */
+export declare function transcribePitch(evaluator: PitchEvaluator, samples: Float32Array, sampleRate: number, onProgress?: (fraction: number) => void): Promise<ReadonlyArray<PitchNote>>;
 /**
  * Turns basic-pitch's model output into notes. `frames`, `onsets` and
  * `contours` are the rows the model returns (frames per analysis step); the

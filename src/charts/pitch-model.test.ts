@@ -10,7 +10,7 @@ import { readWav, SAMPLE_RATE } from "../../scripts/soundfont.ts"
 import { SUNG_TAKES } from "../../scripts/sungTake.ts"
 import { readPhrase } from "./phrase.ts"
 import type { PitchNote } from "./pitch-notes.ts"
-import { pitchNotesOf, resampleForPitch } from "./pitch-notes.ts"
+import { transcribePitch } from "./pitch-notes.ts"
 import { alignTake } from "./score-align.ts"
 import { scoreOnsets } from "./score-onsets.ts"
 import { attachPitches, gradePitch } from "./score-pitch.ts"
@@ -39,21 +39,8 @@ const model = await tf.loadGraphModel(`file://${join(packageDir("@spotify/basic-
 })
 const transcribeModel = new BasicPitch(Promise.resolve(model))
 
-async function transcribe(samples: Float32Array, sampleRate: number): Promise<ReadonlyArray<PitchNote>> {
-  const frames: Array<number[]> = []
-  const onsets: Array<number[]> = []
-  const contours: Array<number[]> = []
-  await transcribeModel.evaluateModel(
-    resampleForPitch(samples, sampleRate),
-    (f, o, c) => {
-      for (const row of f) frames.push(row)
-      for (const row of o) onsets.push(row)
-      for (const row of c) contours.push(row)
-    },
-    () => {},
-  )
-  return pitchNotesOf(frames, onsets, contours)
-}
+const transcribe = (samples: Float32Array, sampleRate: number): Promise<ReadonlyArray<PitchNote>> =>
+  transcribePitch(transcribeModel, samples, sampleRate)
 
 function writtenOnsets(tex: string) {
   const read = readPhrase(tex, null)

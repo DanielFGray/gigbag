@@ -55,6 +55,25 @@ export function resampleForPitch(samples, sampleRate) {
     return out;
 }
 /**
+ * The one owner of turning a take's samples into transcribed notes: resample
+ * to the model's rate, run the model, gather its output rows, and read them
+ * as notes. The worker and the model tests both call this.
+ */
+export async function transcribePitch(evaluator, samples, sampleRate, onProgress) {
+    const frames = [];
+    const onsets = [];
+    const contours = [];
+    await evaluator.evaluateModel(resampleForPitch(samples, sampleRate), (frameChunk, onsetChunk, contourChunk) => {
+        for (const row of frameChunk)
+            frames.push(row);
+        for (const row of onsetChunk)
+            onsets.push(row);
+        for (const row of contourChunk)
+            contours.push(row);
+    }, (value) => onProgress?.(value));
+    return pitchNotesOf(frames, onsets, contours);
+}
+/**
  * Turns basic-pitch's model output into notes. `frames`, `onsets` and
  * `contours` are the rows the model returns (frames per analysis step); the
  * notes are in time order with their contours read from `contours`.

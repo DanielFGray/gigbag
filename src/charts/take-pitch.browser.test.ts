@@ -11,7 +11,7 @@ import { PITCH_WASM_PATH, PITCH_WORKER_PATH } from "./take-pitch.ts"
 const CHROMIUM = process.env.CHROMIUM ?? "/usr/bin/chromium"
 
 /**
- * Transcribes a clean 440 Hz take through the real browser worker
+ * Transcribes a clean 440 Hz take at 48 kHz through the real browser worker
  * (`src/charts/pitch-worker.ts` bundled as a module worker), with the model
  * and wasm files at the paths the Vite plugin serves. The unit tests cannot
  * reach the worker boundary, the bundled TensorFlow wasm backend, or the
@@ -65,7 +65,7 @@ test.skipIf(!existsSync(CHROMIUM))(
   const bytes = new Uint8Array(await (await fetch("/tone.wav")).arrayBuffer())
   const take = {
     audio: new Blob([bytes], { type: "audio/wav" }),
-    sampleRate: 22050,
+    sampleRate: 48000,
     audioStartFrame: 0,
     click: { startFrame: 0 },
     latency: { measuredMs: 0 },
@@ -103,9 +103,9 @@ test.skipIf(!existsSync(CHROMIUM))(
   120_000,
 )
 
-/** A 1.2 s 440 Hz mono 16-bit WAV at 22.05 kHz. */
+/** A 1.2 s 440 Hz mono 16-bit WAV at 48 kHz: the worker must resample it to the model's 22.05 kHz. */
 function toneWav(): Buffer {
-  const sampleRate = 22050
+  const sampleRate = 48000
   const samples = Math.round(1.2 * sampleRate)
   const out = Buffer.alloc(44 + samples * 2)
   out.write("RIFF", 0)
