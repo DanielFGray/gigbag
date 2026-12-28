@@ -34,6 +34,8 @@ function tabOf(notes: ReadonlyArray<Heard>, tuning?: ReadonlyArray<number>) {
     ...tab,
     staff,
     rhythm: rhythmOfScore(read.score),
+    /** The chord name above each beat, or "-". */
+    names: beats.map((b) => b.chord?.name ?? "-"),
     /** The pitches of each beat that is not a rest. */
     sounded: beats.filter((b) => !b.isRest).map((b) => b.notes.map((n) => n.realValue).toSorted((x, y) => x - y)),
   }
@@ -63,6 +65,27 @@ describe("takeTab", () => {
     const notes = [0, 2 * third, 4, 4 + third, 4 + 2 * third].map((slot) => ({ slot, slots: third, pitches: [40] }))
     const { rhythm } = tabOf([...notes, { slot: 8, slots: 8, pitches: [45] }])
     expect(rhythm).toBe("8[3/2] 8r[3/2] 8[3/2] 8[3/2] 8[3/2] 8[3/2] 2")
+  })
+
+  test("a note shorter than a 16th is still written, as a 16th", () => {
+    const { rhythm, sounded } = tabOf([
+      { slot: 0, slots: 0.2, pitches: [40] },
+      { slot: 8, slots: 8, pitches: [45] },
+    ])
+    expect(rhythm).toBe("16 16r 8r 4r 2")
+    expect(sounded).toEqual([[40], [45]])
+  })
+
+  test("a chord is written as its notes, with its name above where it changes", () => {
+    const eMinor = [40, 47, 52, 55, 59, 64]
+    const { names, sounded } = tabOf([
+      { slot: 0, slots: 4, pitches: eMinor },
+      { slot: 4, slots: 4, pitches: [52] },
+      { slot: 8, slots: 4, pitches: eMinor },
+      { slot: 12, slots: 4, pitches: [45, 52, 57, 61, 64] },
+    ])
+    expect(sounded[0]).toEqual(eMinor)
+    expect(names).toEqual(["Em", "-", "-", "A"])
   })
 
   test("strings and frets follow the track's tuning", () => {

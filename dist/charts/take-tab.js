@@ -1,9 +1,10 @@
 /**
  * A take as tab in alphaTex (docs/design/take-rhythm.md, "Tab"): the rhythm
- * `readTake` read, the pitches `onsetPitches` heard, and a string and fret for
- * each (`fingering`).
+ * `readTake` read, the pitches `onsetPitches` heard, a string and fret for each
+ * (`fingering`), and the name of each chord (`nameChord`).
  */
 import { model } from "@coderline/alphatab";
+import { nameChord } from "./chord-name.js";
 import { fingering } from "./fingering.js";
 import { writeStaff } from "./take.js";
 import { STANDARD_TUNING } from "./voicing.js";
@@ -31,7 +32,7 @@ export function takeTab({ staff, onsetsMs }, heard, tuning = STANDARD_TUNING) {
             return notes.length === 1 ? notes[0] : `(${notes.join(" ")})`;
         },
         soundsMs: (i) => (shapes[i].length === 0 ? undefined : heard[i].soundsMs),
-        chords: [],
+        chords: heard.map((note) => note && nameChord(note.pitches)),
     });
     const leftOut = heard.flatMap((note, onset) => {
         const played = new Set(shapes[onset].map((p) => tuning[p.string] + p.fret));

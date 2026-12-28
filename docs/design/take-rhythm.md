@@ -49,7 +49,7 @@ Drum takes need a model that tells the drums apart; there is none here.
 
 ## Tab
 
-`takeTab` (charts/take-tab) writes a reading as a tab staff: the rhythm of the slash staff, the pitches of each note and a string and fret for each. The slash staff says when a note was attacked. The tab also says when it stopped.
+`takeTab` (charts/take-tab) writes a reading as a tab staff: the rhythm of the slash staff, the pitches of each note, a string and fret for each, and the [name of each chord](#chord-names) above it. The slash staff says when a note was attacked. The tab also says when it stopped.
 
 ### Note ends and rests
 
@@ -67,7 +67,7 @@ The tuning is the track's. Pitches it cannot hold together are left out and repo
 
 ## Chord names
 
-`nameChord` (charts/chord-name) names a set of three or more notes, and `takeTex` (charts/take) writes the names above the staff's notes, in alphaTex's `ch` beat property. A name is written where it changes the chord sounding, as in worked-out chords: a note with no name does not end a chord, and a power chord on its root is no change.
+`nameChord` (charts/chord-name) names a set of three or more notes. `takeTab` writes the names above the tab's chords, and `takeTex` (charts/take) above a slash staff's notes, both in alphaTex's `ch` beat property. A name is written where it changes the chord sounding, as in worked-out chords: a note with no name does not end a chord, and a power chord on its root is no change.
 
 The namer is the reverse of `spell`: it spells every root with every quality it knows and takes the simplest spelling that holds exactly the notes heard. Simplest means, in cost: a plainer suffix, fewer tones the name has and the notes lack (a missing 5th costs most), and the root in the bass. So C E G A is C6 over a C and Am7 over an A. On a tie the root nearest above the bass wins. A lowest note outside the chord above it is a slash bass (C/D), when every tone of that chord sounds, in three notes or more.
 
