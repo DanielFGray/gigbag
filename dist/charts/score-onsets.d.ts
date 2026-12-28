@@ -29,6 +29,10 @@ export type ScoreOnset = {
      * destination, tapped or slurred. A slide in from nowhere is picked.
      */
     readonly legato: boolean;
+    /** The onset's position in MIDI ticks in alphaTab's played timeline: the tick `atMs` reads through the run's tempo map and speed. */
+    readonly tick: number;
+    /** The onset's offset in MIDI ticks from the start of the played bar slice it sounds in; it measures the slice, not the onset's written bar (a grace note before a bar line sounds in the previous slice, near its end). */
+    readonly barTick: number;
 };
 export type ScoreOnsetOptions = {
     /** The track's index in `score.tracks`. All its staves and voices count. */
@@ -47,12 +51,13 @@ export declare function scoreOnsets(score: model.Score, options: ScoreOnsetOptio
 /**
  * The click for a run of `bars` at `speed`, as the score counts it: each bar's
  * meter gives its clicks (`clickOptionsOfTimeSignature`: a compound meter
- * clicks dotted beats), the first of each bar accented, and the tempo map
- * gives their times, through repeats and tempo changes as alphaTab plays
- * them. The count-in is `countInBeats` of the first bar's clicks at the run's
- * opening tempo, and the run starts one count-in beat after its last click,
- * where `scoreOnsets` counts from. The clicks end with the run. Undefined
- * when the run never plays.
+ * clicks dotted beats), the first of each bar and of each beat group
+ * (`beatGroups`, from the score's beaming when it writes one) accented, and
+ * the tempo map gives their times, through repeats and tempo changes as
+ * alphaTab plays them. The count-in is `countInBeats` of the first bar's
+ * clicks, accented as that bar, at the run's opening tempo, and the run starts
+ * one count-in beat after its last click, where `scoreOnsets` counts from. The
+ * clicks end with the run. Undefined when the run never plays.
  *
  * A pick-up bar's clicks are counted back from its end, so they fall on the
  * beats of the full bar it stands for, and none is accented. A run that opens
