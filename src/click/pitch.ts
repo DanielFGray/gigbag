@@ -15,10 +15,8 @@
  * answered within about 50 ms.
  */
 
-/** One YIN reading, timed on the AudioContext frame clock. */
-export interface PitchReading {
-  /** Context frame just past the newest sample the reading used. */
-  readonly frame: number
+/** What the tracker heard at one moment. */
+export interface Pitch {
   /** Fundamental frequency in Hz. */
   readonly hz: number
   /** Fractional MIDI note number: A4 is 69, 440 Hz. */
@@ -27,22 +25,22 @@ export interface PitchReading {
   readonly clarity: number
 }
 
-/** A pitch point on a take's clock, for a trace or a tuner. */
-export interface PitchPoint {
+/** A pitch timed on the AudioContext frame clock. */
+export interface PitchReading extends Pitch {
+  /** Context frame just past the newest sample the reading used. */
+  readonly frame: number
+}
+
+/** A pitch on a take's clock, for a trace or a tuner. */
+export interface PitchPoint extends Pitch {
   /** Milliseconds after the run's first beat, like `Note.atMs`; includes speaker-to-mic latency. */
   readonly atMs: number
-  /** Fundamental frequency in Hz. */
-  readonly hz: number
-  /** Fractional MIDI note number: A4 is 69, 440 Hz. */
-  readonly midi: number
-  /** YIN's clarity, 0 to 1: 1 is a perfectly periodic waveform. */
-  readonly clarity: number
 }
 
 /** Fractional MIDI note number of `hz`, with A4 (69) at 440 Hz. */
-export const midiOfHz = (hz: number): number => 69 + 12 * Math.log2(hz / 440)
+const midiOfHz = (hz: number): number => 69 + 12 * Math.log2(hz / 440)
 
-/** At least 65 Hz (C2): below the lowest note of standard guitar tuning with margin. */
+/** Just under C2: below the lowest note of standard guitar tuning with margin, and above 60 Hz mains hum. */
 const MIN_HZ = 65
 /** Guitar's high E6 is 1318.5 Hz; the click's 2 kHz tone stays above this and is ignored. */
 const MAX_HZ = 1500
@@ -67,6 +65,7 @@ export class PitchTracker {
   private readonly ring: Float32Array
   /** Chronological copy of the ring for analysis, oldest first. */
   private readonly window: Float64Array
+  /** One lag longer than `maxLag`, to tell a dip at `maxLag` from a slope that falls on past it. */
   private readonly difference: Float64Array
   private readonly normalised: Float64Array
   private position = 0
@@ -85,11 +84,11 @@ export class PitchTracker {
     this.maxLag = Math.max(2, Math.round(this.analysisRate / MIN_HZ))
     this.minLag = Math.max(1, Math.floor(this.analysisRate / MAX_HZ))
     this.hop = Math.max(1, Math.round(this.analysisRate * HOP_SECONDS))
-    this.bufferSize = this.windowSize + this.maxLag
+    this.bufferSize = this.windowSize + this.maxLag + 1
     this.ring = new Float32Array(this.bufferSize)
     this.window = new Float64Array(this.bufferSize)
-    this.difference = new Float64Array(this.maxLag + 1)
-    this.normalised = new Float64Array(this.maxLag + 1)
+    this.difference = new Float64Array(this.maxLag + 2)
+    this.normalised = new Float64Array(this.maxLag + 2)
     this.untilAnalysis = this.hop
   }
 
@@ -125,9 +124,9 @@ export class PitchTracker {
   private analyse(frame: number): PitchReading | undefined {
     const { ring, position, bufferSize, window, windowSize, maxLag, difference, normalised } = this
     for (let i = 0; i < bufferSize; i++) window[i] = ring[(position + i) % bufferSize]!
-    const first = maxLag
-    const end = maxLag + windowSize
-    for (let lag = 1; lag <= maxLag; lag++) {
+    const first = maxLag + 1
+    const end = first + windowSize
+    for (let lag = 1; lag <= maxLag + 1; lag++) {
       let sum = 0
       for (let i = first; i < end; i++) {
         const delta = window[i]! - window[i - lag]!
@@ -137,19 +136,21 @@ export class PitchTracker {
     }
     normalised[0] = 1
     let cumulative = 0
-    for (let lag = 1; lag <= maxLag; lag++) {
+    for (let lag = 1; lag <= maxLag + 1; lag++) {
       cumulative += difference[lag]!
       normalised[lag] = cumulative > 0 ? (difference[lag]! * lag) / cumulative : 1
     }
     for (let lag = 1; lag <= maxLag; lag++) {
       if (normalised[lag]! >= THRESHOLD) continue
-      while (lag < maxLag && normalised[lag + 1]! < normalised[lag]!) lag++
+      while (lag <= maxLag && normalised[lag + 1]! < normalised[lag]!) lag++
       // A dip before minLag is a pitch above MAX_HZ (such as the click's
       // 2 kHz tone). Reject the note rather than taking its octave below.
       if (lag < this.minLag) return undefined
-      const before = difference[lag > 1 ? lag - 1 : lag]!
+      // Still falling at the longest lag: a pitch below MIN_HZ, such as mains hum.
+      if (lag > maxLag) return undefined
+      const before = difference[lag - 1]!
       const at = difference[lag]!
-      const after = difference[lag < maxLag ? lag + 1 : lag]!
+      const after = difference[lag + 1]!
       const curvature = before - 2 * at + after
       let shift = curvature !== 0 ? (0.5 * (before - after)) / curvature : 0
       if (!(shift >= -1 && shift <= 1)) shift = 0

@@ -8,7 +8,7 @@ export declare const random: (seed: number) => () => number;
 /** Adds `sound` into `signal` from frame `at` on, times `gain`. */
 export declare const mix: (signal: Float32Array, sound: Float32Array, at: number, gain?: number) => void;
 /** Adds the room click into `signal` so that it sounds at frame `at`, times `gain`. */
-export declare const mixClick: (signal: Float32Array, at: number, gain: number) => void;
+export declare const mixClick: (signal: Float32Array, at: number, gain: number, sampleRate?: number) => void;
 /** The click as the mic hears it from a speaker: some distortion, then three room reflections. */
 export declare const roomClick: (sampleRate: number) => Float32Array;
 export declare const noise: (length: number, level: number, seed: number) => Float32Array;

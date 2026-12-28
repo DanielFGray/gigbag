@@ -5,6 +5,7 @@
  */
 import { useState } from "react"
 import { createRoot } from "react-dom/client"
+import { countInBeats } from "../../src/click/click.ts"
 import { BeatsPerBarSelect, BpmInput, ClickButton, MicPicker, SubdivisionSelect } from "../../src/click/controls.tsx"
 import { PitchTrace } from "../../src/click/pitch-trace.tsx"
 import { MicMeter, OffsetChart, TakeSummary } from "../../src/click/readouts.tsx"
@@ -21,8 +22,11 @@ function Practice() {
   const [subdivision, setSubdivision] = useState<Subdivision>(1)
   const [micId, setMicId] = useState(new URLSearchParams(location.search).get("mic"))
   const [tuningMode, setTuningMode] = useState<TuningMode>("guitar")
-  const { take, hits, mics } = useClickTrack({ mode, bpm, beatsPerBar, subdivision, micId })
+  const { take, hits, pitch, mics } = useClickTrack({ mode, bpm, beatsPerBar, subdivision, micId })
   const toggle = (pressed: ClickMode) => setMode(mode === pressed ? "off" : pressed)
+  // The trace turns a page every 8 beats of the run, against one long A2.
+  const pageMs = (8 * 60_000) / bpm
+  const fromMs = pageMs * Math.floor(Math.max(0, (take.beat ?? 0) - countInBeats(beatsPerBar)) / 8)
   return (
     <main>
       <BpmInput bpm={bpm} onBpm={setBpm} parts={{ input: { "data-test": "bpm" } }} />
@@ -43,7 +47,7 @@ function Practice() {
       <OffsetChart hits={hits} />
       <TakeSummary hits={hits} />
       <Tuner
-        reading={take.pitch.at(-1) ?? null}
+        pitch={pitch}
         mode={tuningMode}
         onMode={setTuningMode}
         parts={{
@@ -53,9 +57,11 @@ function Practice() {
         }}
       />
       <PitchTrace
-        expected={[]}
-        readings={take.pitch}
-        latencyMs={take.latencyMs ?? 0}
+        expected={[{ atMs: fromMs, durationMs: pageMs, pitches: [45] }]}
+        pitch={pitch}
+        fromMs={fromMs}
+        toMs={fromMs + pageMs}
+        latencyMs={take.latencyMs}
         parts={{ root: { "data-test": "pitch-trace" } }}
       />
     </main>

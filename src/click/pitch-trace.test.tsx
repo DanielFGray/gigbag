@@ -1,5 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
+import { act } from "react"
 import { render } from "../../test/render.tsx"
+import { KEPT_READINGS, PitchFeed } from "./live-pitch.ts"
 import { PitchTrace } from "./pitch-trace.tsx"
 
 let mounted: ReturnType<typeof render> | undefined
@@ -8,56 +10,49 @@ afterEach(() => {
   mounted = undefined
 })
 
-const expected = [
+const parts = (name: string) => [...mounted!.host.querySelectorAll<SVGElement>(`[data-part='${name}']`)]
+const num = (el: Element, attribute: string) => Number.parseFloat(el.getAttribute(attribute)!)
+const feed = (...readings: ReadonlyArray<readonly [atMs: number, midi: number]>) => {
+  const pitch = new PitchFeed()
+  for (const [atMs, midi] of readings) pitch.add({ atMs, midi, hz: 440 * 2 ** ((midi - 69) / 12), clarity: 1 })
+  return pitch
+}
+
+const written = [
   { atMs: 0, durationMs: 500, pitches: [40] },
   { atMs: 500, durationMs: 500, pitches: [45, 52] },
 ]
-const readings = [
-  { atMs: 10, midi: 40.2 },
-  { atMs: 40, midi: 40.1 },
-  { atMs: 480, midi: 45 },
-]
 
-test("draws written notes hollow at their pitches and the live pitch over them", () => {
-  mounted = render(<PitchTrace expected={expected} readings={readings} parts={{ root: { className: "trace" } }} />)
-  expect(mounted.host.querySelector(".trace")).not.toBeNull()
-  expect(mounted.host.querySelector("svg")?.getAttribute("aria-label")).toBe(
-    "3 live pitch readings against 2 expected notes",
-  )
-  const notes = [...mounted.host.querySelectorAll<SVGRectElement>("[data-part='expected']")]
-  expect(notes.map((note) => note.dataset.midi)).toEqual(["40", "45", "52"])
-  expect(notes.every((note) => note.getAttribute("fill") === "none")).toBe(true)
-  // A chord's pitches share an x; the higher pitch is drawn higher up the page.
-  expect(notes[1]!.getAttribute("x")).toBe(notes[2]!.getAttribute("x"))
-  expect(Number(notes[1]!.getAttribute("y"))).toBeGreaterThan(Number(notes[2]!.getAttribute("y")))
-  // The second onset is to the right of the first.
-  expect(Number(notes[1]!.getAttribute("x"))).toBeGreaterThan(Number(notes[0]!.getAttribute("x")))
-  const traces = [...mounted.host.querySelectorAll("[data-part='trace']")]
-  expect(traces.map((trace) => trace.getAttribute("data-points"))).toEqual(["2", "1"])
-  const points = traces[0]!
-    .getAttribute("d")!
-    .match(/-?\d+\.\d+/g)!
-    .map(Number)
-  // First two readings: time moves right and the slightly lower pitch moves down.
-  expect(points[2]!).toBeGreaterThan(points[0]!)
-  expect(points[3]!).toBeGreaterThan(points[1]!)
-  const latest = mounted.host.querySelector<SVGCircleElement>("[data-part='point']")
-  expect(latest?.dataset.midi).toBe("45.00")
-  expect(latest?.dataset.atMs).toBe("480.00")
+test("a pitch played as written runs along its note's bar, once the latency is taken off", () => {
+  const pitch = feed([100, 40], [140, 40])
+  mounted = render(<PitchTrace expected={written} pitch={pitch} fromMs={0} toMs={1000} latencyMs={100} />)
+  const [low, , high] = parts("expected")
+  expect([num(low!, "x"), num(low!, "width")]).toEqual([0, 50])
+  expect(num(high!, "x")).toBe(50)
+  expect(num(high!, "y")).toBeLessThan(num(low!, "y"))
+  const middle = (bar: SVGElement) => num(bar, "y") + num(bar, "height") / 2
+  // Heard at 140 ms, played at 40 ms: 4% of the way along.
+  expect(num(parts("point")[0]!, "cx")).toBe(4)
+  expect(num(parts("point")[0]!, "cy")).toBeCloseTo(middle(low!), 5)
+
+  act(() => pitch.add({ atMs: 700, midi: 52, hz: 164.81, clarity: 1 }))
+  expect(num(parts("point")[0]!, "cx")).toBe(60)
+  expect(num(parts("point")[0]!, "cy")).toBeCloseTo(middle(high!), 5)
+  // The silence between the notes breaks the line.
+  expect(parts("trace").map((stroke) => stroke.dataset.points)).toEqual(["2", "1"])
 })
 
-test("shifts readings by the measured speaker-to-mic latency", () => {
-  mounted = render(<PitchTrace expected={expected} readings={readings} latencyMs={100} />)
-  const latest = mounted.host.querySelector<SVGCircleElement>("[data-part='point']")
-  expect(latest?.dataset.atMs).toBe("380.00")
+test("draws only what lies in the window, however long the piece and the session", () => {
+  const piece = Array.from({ length: 2000 }, (_, i) => ({ atMs: i * 500, durationMs: 500, pitches: [40 + (i % 12)] }))
+  const session = feed(...Array.from({ length: KEPT_READINGS }, (_, i) => [900_000 + i * 10, 45] as const))
+  mounted = render(<PitchTrace expected={piece} pitch={session} fromMs={920_000} toMs={921_000} latencyMs={0} />)
+  expect(parts("expected").map((bar) => num(bar, "x"))).toEqual([0, 50])
+  // Every 10 ms from 920 to 921 s, both ends included.
+  expect(parts("trace").map((stroke) => stroke.dataset.points)).toEqual(["101"])
 })
 
-test("still shows the expected notes before any live pitch arrives", () => {
-  mounted = render(<PitchTrace expected={expected} readings={[]} />)
-  expect(mounted.host.querySelectorAll("[data-part='expected']")).toHaveLength(3)
-  expect(mounted.host.querySelectorAll("[data-part='trace']")).toHaveLength(0)
-  expect(mounted.host.querySelector("[data-part='point']")).toBeNull()
-  expect(mounted.host.querySelector("svg")?.getAttribute("aria-label")).toBe(
-    "0 live pitch readings against 2 expected notes",
-  )
+test("shows the notes to come before any pitch is heard", () => {
+  mounted = render(<PitchTrace expected={written} pitch={feed()} fromMs={0} toMs={1000} latencyMs={null} />)
+  expect(parts("expected")).toHaveLength(3)
+  expect([...parts("trace"), ...parts("point")]).toEqual([])
 })

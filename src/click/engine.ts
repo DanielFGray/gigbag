@@ -195,17 +195,8 @@ const hearMic = (
       }
       try {
         for (const heard of session.hear(event.data.samples, event.data.start)) emit(heard)
-        for (const reading of pitches.push(event.data.samples, event.data.start)) {
-          emit({
-            _tag: "Pitch",
-            pitch: {
-              atMs: ((reading.frame - plan.startFrame) / plan.sampleRate) * 1000,
-              hz: reading.hz,
-              midi: reading.midi,
-              clarity: reading.clarity,
-            },
-          })
-        }
+        for (const { frame, ...pitch } of pitches.push(event.data.samples, event.data.start))
+          emit({ _tag: "Pitch", pitch: { ...pitch, atMs: ((frame - plan.startFrame) / plan.sampleRate) * 1000 } })
       } catch (cause) {
         // A fault in the analysis ends the take where the player can see it, not in silence.
         capture.port.onmessage = null

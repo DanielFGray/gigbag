@@ -7,7 +7,6 @@ export const NEW_TAKE = {
     reportedLatencyMs: null,
     missedClick: false,
     notesMs: [],
-    pitch: [],
     dropouts: 0,
     failure: null,
 };
@@ -25,23 +24,22 @@ export const takeStep = (take, event) => {
             return { ...take, missedClick: true };
         case "Note":
             return { ...take, notesMs: [...take.notesMs, event.atMs] };
-        case "Pitch":
-            return { ...take, pitch: [...take.pitch, event.pitch] };
         case "Dropout":
             return { ...take, dropouts: take.dropouts + 1 };
         case "Failed":
             return { ...take, failure: event.reason };
-        // The take keeps no audio and needs no clock plan: the same take comes back, so a hook renders nothing for them.
+        // The take keeps no audio or live pitch and needs no clock plan: the same take comes back, so a hook renders
+        // nothing for them.
         case "Started":
         case "Captured":
+        case "Pitch":
             return take;
     }
 };
 /**
  * The take's notes against the click the player heard. Only the measured
  * delay places a note to the millisecond; the browser's estimate is too rough
- * to score with, so a take without a measured delay has no hits. Live pitch
- * (`take.pitch`) is never read here: the saved grade comes from basic-pitch.
+ * to score with, so a take without a measured delay has no hits.
  */
 export const takeHits = (take, bpm, subdivision) => {
     const { latencyMs } = take;

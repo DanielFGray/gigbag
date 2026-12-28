@@ -1,3 +1,4 @@
+import { type LivePitch } from "./live-pitch.ts";
 import { type Take } from "./take.ts";
 import type { Hit, Subdivision } from "./timing.ts";
 /** Off; the click alone; or the click with the mic open, timing each note. */
@@ -19,10 +20,12 @@ export interface UseClickTrackOptions {
     readonly micId: string | null;
 }
 export interface UseClickTrack {
-    /** The current take, or the last one after the click stops, until the next starts; live pitch is in `take.pitch`. */
+    /** The current take, or the last one after the click stops, until the next starts. */
     readonly take: Take;
     /** The take's notes against the click, once the count-in has measured the delay. */
     readonly hits: ReadonlyArray<Hit>;
+    /** The pitch the mic hears, for `Tuner` and `PitchTrace`: feedback only, never graded. Cleared when a take starts. */
+    readonly pitch: LivePitch;
     /** Every input the browser offers; empty on the server and on a page that is not secure. */
     readonly mics: ReadonlyArray<Mic>;
 }

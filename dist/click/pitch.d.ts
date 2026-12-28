@@ -14,30 +14,25 @@
  * most every 10 ms once the 37 ms history buffer has filled, so a new note is
  * answered within about 50 ms.
  */
-/** One YIN reading, timed on the AudioContext frame clock. */
-export interface PitchReading {
+/** What the tracker heard at one moment. */
+export interface Pitch {
+    /** Fundamental frequency in Hz. */
+    readonly hz: number;
+    /** Fractional MIDI note number: A4 is 69, 440 Hz. */
+    readonly midi: number;
+    /** YIN's clarity, 0 to 1: 1 is a perfectly periodic waveform. */
+    readonly clarity: number;
+}
+/** A pitch timed on the AudioContext frame clock. */
+export interface PitchReading extends Pitch {
     /** Context frame just past the newest sample the reading used. */
     readonly frame: number;
-    /** Fundamental frequency in Hz. */
-    readonly hz: number;
-    /** Fractional MIDI note number: A4 is 69, 440 Hz. */
-    readonly midi: number;
-    /** YIN's clarity, 0 to 1: 1 is a perfectly periodic waveform. */
-    readonly clarity: number;
 }
-/** A pitch point on a take's clock, for a trace or a tuner. */
-export interface PitchPoint {
+/** A pitch on a take's clock, for a trace or a tuner. */
+export interface PitchPoint extends Pitch {
     /** Milliseconds after the run's first beat, like `Note.atMs`; includes speaker-to-mic latency. */
     readonly atMs: number;
-    /** Fundamental frequency in Hz. */
-    readonly hz: number;
-    /** Fractional MIDI note number: A4 is 69, 440 Hz. */
-    readonly midi: number;
-    /** YIN's clarity, 0 to 1: 1 is a perfectly periodic waveform. */
-    readonly clarity: number;
 }
-/** Fractional MIDI note number of `hz`, with A4 (69) at 440 Hz. */
-export declare const midiOfHz: (hz: number) => number;
 export declare class PitchTracker {
     readonly sampleRate: number;
     private readonly analysisRate;
@@ -50,6 +45,7 @@ export declare class PitchTracker {
     private readonly ring;
     /** Chronological copy of the ring for analysis, oldest first. */
     private readonly window;
+    /** One lag longer than `maxLag`, to tell a dip at `maxLag` from a slope that falls on past it. */
     private readonly difference;
     private readonly normalised;
     private position;

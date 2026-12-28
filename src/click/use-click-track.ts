@@ -2,6 +2,7 @@ import { Effect, Fiber, Stream } from "effect"
 import { useEffect, useMemo, useState } from "react"
 import { steadyClicks } from "./clicks.ts"
 import { clickTrack } from "./engine.ts"
+import { type LivePitch, PitchFeed } from "./live-pitch.ts"
 import { NEW_TAKE, type Take, takeHits, takeStep } from "./take.ts"
 import type { Hit, Subdivision } from "./timing.ts"
 
@@ -27,10 +28,12 @@ export interface UseClickTrackOptions {
 }
 
 export interface UseClickTrack {
-  /** The current take, or the last one after the click stops, until the next starts; live pitch is in `take.pitch`. */
+  /** The current take, or the last one after the click stops, until the next starts. */
   readonly take: Take
   /** The take's notes against the click, once the count-in has measured the delay. */
   readonly hits: ReadonlyArray<Hit>
+  /** The pitch the mic hears, for `Tuner` and `PitchTrace`: feedback only, never graded. Cleared when a take starts. */
+  readonly pitch: LivePitch
   /** Every input the browser offers; empty on the server and on a page that is not secure. */
   readonly mics: ReadonlyArray<Mic>
 }
@@ -43,30 +46,37 @@ export interface UseClickTrack {
  */
 export function useClickTrack({ mode, bpm, beatsPerBar, subdivision, micId }: UseClickTrackOptions): UseClickTrack {
   const [take, setTake] = useState<Take>(NEW_TAKE)
+  const [pitch] = useState(() => new PitchFeed())
   const mics = useMics(take.device)
 
   useEffect(() => {
     if (mode === "off") return
     setTake(NEW_TAKE)
+    pitch.clear()
     const options = {
       clicks: steadyClicks(bpm, beatsPerBar),
       listen: mode === "listen",
       ...(micId === null ? {} : { micId }),
     }
     const fiber = Effect.runFork(
-      Stream.runForEach(clickTrack(options), (event) => Effect.sync(() => setTake((take) => takeStep(take, event)))),
+      Stream.runForEach(clickTrack(options), (event) =>
+        Effect.sync(() => {
+          if (event._tag === "Pitch") pitch.add(event.pitch)
+          else setTake((take) => takeStep(take, event))
+        }),
+      ),
     )
     return () => {
       Effect.runFork(Fiber.interrupt(fiber))
       // The take stays on show; only what is live about it ends.
       setTake((take) => ({ ...take, beat: null, level: 0 }))
     }
-  }, [mode, bpm, beatsPerBar, micId])
+  }, [mode, bpm, beatsPerBar, micId, pitch])
 
   // The mic level updates the take about ten times a second; the hits change only with a note.
   const { notesMs, latencyMs } = take
   const hits = useMemo(() => takeHits({ notesMs, latencyMs }, bpm, subdivision), [notesMs, latencyMs, bpm, subdivision])
-  return { take, hits, mics }
+  return { take, hits, pitch, mics }
 }
 
 /**

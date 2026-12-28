@@ -1,5 +1,4 @@
 import type { ClickEvent } from "./engine.ts"
-import type { PitchPoint } from "./pitch.ts"
 import { type Hit, placeHit, type Subdivision } from "./timing.ts"
 
 /**
@@ -21,8 +20,6 @@ export interface Take {
   readonly missedClick: boolean
   /** Each note's `atMs` (the Note event). */
   readonly notesMs: ReadonlyArray<number>
-  /** Live pitch readings from the tracker (the Pitch event), for feedback only; never graded. */
-  readonly pitch: ReadonlyArray<PitchPoint>
   readonly dropouts: number
   /** Why the engine stopped, in words for the player. */
   readonly failure: string | null
@@ -36,7 +33,6 @@ export const NEW_TAKE: Take = {
   reportedLatencyMs: null,
   missedClick: false,
   notesMs: [],
-  pitch: [],
   dropouts: 0,
   failure: null,
 }
@@ -55,15 +51,15 @@ export const takeStep = (take: Take, event: ClickEvent): Take => {
       return { ...take, missedClick: true }
     case "Note":
       return { ...take, notesMs: [...take.notesMs, event.atMs] }
-    case "Pitch":
-      return { ...take, pitch: [...take.pitch, event.pitch] }
     case "Dropout":
       return { ...take, dropouts: take.dropouts + 1 }
     case "Failed":
       return { ...take, failure: event.reason }
-    // The take keeps no audio and needs no clock plan: the same take comes back, so a hook renders nothing for them.
+    // The take keeps no audio or live pitch and needs no clock plan: the same take comes back, so a hook renders
+    // nothing for them.
     case "Started":
     case "Captured":
+    case "Pitch":
       return take
   }
 }
@@ -71,8 +67,7 @@ export const takeStep = (take: Take, event: ClickEvent): Take => {
 /**
  * The take's notes against the click the player heard. Only the measured
  * delay places a note to the millisecond; the browser's estimate is too rough
- * to score with, so a take without a measured delay has no hits. Live pitch
- * (`take.pitch`) is never read here: the saved grade comes from basic-pitch.
+ * to score with, so a take without a measured delay has no hits.
  */
 export const takeHits = (
   take: Pick<Take, "notesMs" | "latencyMs">,

@@ -3,6 +3,8 @@ import { Deferred, Effect, Fiber, Stream } from "effect"
 import { CLICK_ONSET_SECONDS, clickWaveform } from "./click.ts"
 import type { Clicks } from "./clicks.ts"
 import { clickTrack } from "./engine.ts"
+import type { PitchPoint } from "./pitch.ts"
+import type { SessionPlan } from "./session.ts"
 
 const originalAudioContext = globalThis.AudioContext
 const originalSetTimeout = globalThis.setTimeout
@@ -49,6 +51,37 @@ const makeFakeAudioContext = (sampleRate = 48000) => {
       start: () => {},
     }),
   }
+}
+
+/** Installs a browser whose mic the test plays: `play` hands the engine one captured block once the mic is `open`. */
+const installFakeMic = () => {
+  const context = makeFakeAudioContext()
+  const port: { onmessage: ((event: { data: unknown }) => void) | null } = { onmessage: null }
+  const open = Deferred.makeUnsafe<void>()
+  const mic = { context, open, stopped: false, play }
+  function play(start: number, samples: Float32Array) {
+    port.onmessage!({ data: { start, samples } })
+  }
+  Object.assign(context, {
+    audioWorklet: { addModule: () => Promise.resolve() },
+    createMediaStreamSource: () => ({ connect: () => Deferred.doneUnsafe(open, Effect.void) }),
+  })
+  globalThis.AudioContext = class {
+    constructor() {
+      return context
+    }
+  } as unknown as typeof AudioContext
+  globalThis.AudioWorkletNode = class {
+    port = port
+    connect() {}
+    disconnect() {}
+  } as unknown as typeof AudioWorkletNode
+  const track = { label: "fake mic", getSettings: () => ({}), stop: () => (mic.stopped = true) }
+  Object.defineProperty(navigator, "mediaDevices", {
+    configurable: true,
+    value: { getUserMedia: () => Promise.resolve({ getTracks: () => [track], getAudioTracks: () => [track] }) },
+  })
+  return mic
 }
 
 const finiteClicks = (beats: number, secondsPerBeat = 0.01): Clicks => ({
@@ -100,29 +133,7 @@ describe("clickTrack", () => {
   })
 
   it("keeps the mic open after the last click of a finite run, until interrupted", async () => {
-    const context = makeFakeAudioContext()
-    let micStopped = false
-    const port: { onmessage: ((event: { data: unknown }) => void) | null } = { onmessage: null }
-    Object.assign(context, {
-      audioWorklet: { addModule: () => Promise.resolve() },
-      createMediaStreamSource: () => ({ connect: () => {} }),
-    })
-    globalThis.AudioContext = class {
-      constructor() {
-        return context
-      }
-    } as unknown as typeof AudioContext
-    globalThis.AudioWorkletNode = class {
-      port = port
-      connect() {}
-      disconnect() {}
-    } as unknown as typeof AudioWorkletNode
-    const track = { label: "fake mic", getSettings: () => ({}), stop: () => (micStopped = true) }
-    Object.defineProperty(navigator, "mediaDevices", {
-      configurable: true,
-      value: { getUserMedia: () => Promise.resolve({ getTracks: () => [track], getAudioTracks: () => [track] }) },
-    })
-
+    const mic = installFakeMic()
     const lastBeat = Deferred.makeUnsafe<void>()
     const captured = Deferred.makeUnsafe<void>()
     await Effect.runPromise(
@@ -137,48 +148,24 @@ describe("clickTrack", () => {
         )
         yield* Deferred.await(lastBeat)
         yield* Effect.sleep("100 millis")
-        expect(micStopped).toBe(false)
+        expect(mic.stopped).toBe(false)
         // A note played on the last beat still reaches the take.
-        port.onmessage!({ data: { start: 0, samples: new Float32Array(1024) } })
+        mic.play(0, new Float32Array(1024))
         yield* Deferred.await(captured)
         yield* Fiber.interrupt(fiber)
       }).pipe(Effect.scoped),
     )
-    expect(micStopped).toBe(true)
-    expect(context.closed).toBe(true)
+    expect(mic.stopped).toBe(true)
+    expect(mic.context.closed).toBe(true)
   })
 
-  it("emits a live pitch event from the captured mic blocks", async () => {
-    const context = makeFakeAudioContext()
-    const port: { onmessage: ((event: { data: unknown }) => void) | null } = { onmessage: null }
-    const captureReady = Deferred.makeUnsafe<void>()
-    Object.assign(context, {
-      audioWorklet: { addModule: () => Promise.resolve() },
-      createMediaStreamSource: () => ({
-        connect: () => Deferred.doneUnsafe(captureReady, Effect.void),
-      }),
-    })
-    globalThis.AudioContext = class {
-      constructor() {
-        return context
-      }
-    } as unknown as typeof AudioContext
-    globalThis.AudioWorkletNode = class {
-      port = port
-      connect() {}
-      disconnect() {}
-    } as unknown as typeof AudioWorkletNode
-    const track = { label: "fake mic", getSettings: () => ({}), stop: () => {} }
-    Object.defineProperty(navigator, "mediaDevices", {
-      configurable: true,
-      value: { getUserMedia: () => Promise.resolve({ getTracks: () => [track], getAudioTracks: () => [track] }) },
-    })
-
-    const started = Deferred.makeUnsafe<{ readonly startFrame: number; readonly sampleRate: number }>()
-    const heard = Deferred.makeUnsafe<{ readonly atMs: number; readonly hz: number; readonly midi: number }>()
+  it("times live pitch on the run's clock, counted from its first beat", async () => {
+    const mic = installFakeMic()
+    const started = Deferred.makeUnsafe<SessionPlan>()
+    const heard = Deferred.makeUnsafe<PitchPoint>()
     await Effect.runPromise(
       Effect.gen(function* () {
-        const fiber = yield* clickTrack({ clicks: finiteClicks(2, 0.01), listen: true }).pipe(
+        yield* clickTrack({ clicks: finiteClicks(2, 0.01), listen: true }).pipe(
           Stream.runForEach((event) => {
             if (event._tag === "Started") return Deferred.succeed(started, event.plan)
             if (event._tag === "Pitch") return Deferred.succeed(heard, event.pitch)
@@ -187,20 +174,14 @@ describe("clickTrack", () => {
           Effect.forkScoped,
         )
         const plan = yield* Deferred.await(started)
-        yield* Deferred.await(captureReady)
-        for (let block = 0; block < 3; block++) {
-          const samples = Float32Array.from(
-            { length: 1024 },
-            (_, i) => 0.2 * Math.sin((2 * Math.PI * 440 * (block * 1024 + i)) / 48000),
-          )
-          port.onmessage!({ data: { start: plan.startFrame + block * 1024, samples } })
-        }
+        yield* Deferred.await(mic.open)
+        // An A4 that starts a second into the run.
+        const a4 = Float32Array.from({ length: 4096 }, (_, i) => 0.2 * Math.sin((2 * Math.PI * 440 * i) / 48000))
+        mic.play(plan.startFrame + 48000, a4)
         const pitch = yield* Deferred.await(heard)
-        expect(pitch.atMs).toBeGreaterThan(0)
-        expect(pitch.atMs).toBeLessThan(100)
-        expect(pitch.hz).toBeCloseTo(440, 0)
         expect(pitch.midi).toBeCloseTo(69, 1)
-        yield* Fiber.interrupt(fiber)
+        expect(pitch.atMs).toBeGreaterThan(1000)
+        expect(pitch.atMs).toBeLessThan(1050)
       }).pipe(Effect.scoped),
     )
   })

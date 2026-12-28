@@ -9,7 +9,8 @@
  * the clicks, and later a clean A2 tone for the tuner and pitch trace. The
  * page's own clicks do not reach the fake mic, so the file's clicks stand in
  * for them; the session measures their phase as the latency. Run with
- * `bun run e2e`; it needs /usr/bin/chromium, or CHROMIUM=<path>.
+ * `bun run e2e`; it needs /usr/bin/chromium, or CHROMIUM=<path>. SHOTS=<folder>
+ * also saves a screenshot of the tuner and trace.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -23,7 +24,10 @@ const BPM = 100
 const PATTERN_MS = [-20, -10, 0, 10, 20, 5, -5, 0]
 const SECONDS = 40
 const FIRST_HIT_SECONDS = 8
-const LISTEN_MS = 16_000
+/** The timing check waits for this many notes: the pattern once through, and half again. */
+const NOTES = 12
+/** From the file's start to the end of its tone, and room for a slow machine. */
+const TAKE_TIMEOUT_MS = 40_000
 /** After the drum take, a sustained A2 tone for the tuner and pitch trace. */
 const TONE_SECONDS = 22
 const TONE_LENGTH_SECONDS = 5
@@ -92,7 +96,11 @@ try {
     if (chosen === undefined) failures.push("no fake input besides the default to choose")
     else await page.selectOption("[data-test=mic]", chosen.id)
     await page.click("[data-test=listen]")
-    await page.waitForTimeout(LISTEN_MS)
+    await page
+      .waitForFunction((notes) => document.querySelectorAll("circle[data-offset-ms]").length >= notes, NOTES, {
+        timeout: TAKE_TIMEOUT_MS,
+      })
+      .catch(() => failures.push(`did not hear ${NOTES} notes`))
     const device = await text(page, "device")
     console.log(`listening on: ${device}; status: ${await text(page, "status")}`)
     if (chosen !== undefined && device !== chosen.label) failures.push(`listened on ${device}, not ${chosen.label}`)
@@ -107,31 +115,29 @@ try {
       ),
     )
     console.log(`worst error against the played pattern: ${worst.toFixed(2)} ms over ${offsets.length} notes`)
-    if (offsets.length < 10) failures.push(`heard only ${offsets.length} notes`)
     if (!(worst <= TOLERANCE_MS)) failures.push(`worst note ${worst.toFixed(2)} ms off, over ${TOLERANCE_MS} ms`)
 
-    // Later in the same take a clean A2 tone plays: the tracker, tuner and trace should hear it.
-    const tuned = await page
+    // Later in the same take a clean A2 plays: the tuner names it, and the trace draws half a second of it unbroken.
+    await page
       .waitForFunction(
-        () =>
-          document.querySelector("[data-test=tuner-note]")?.textContent === "A2" &&
-          document.querySelector("[data-test=tuner-status]")?.textContent === "in tune",
+        () => {
+          const shown = (test: string) => document.querySelector(`[data-test=${test}]`)?.textContent
+          const trace = document.querySelector("[data-test=pitch-trace]")
+          const stroke = [...(trace?.querySelectorAll<SVGElement>("[data-part=trace]") ?? [])].at(-1)
+          const newest = trace?.querySelector<SVGElement>("[data-part=point]")
+          return (
+            shown("tuner-note") === "A2" &&
+            shown("tuner-status") === "in tune" &&
+            Number(stroke?.dataset.points) >= 50 &&
+            Math.abs(Number(newest?.dataset.midi) - 45) < 0.05
+          )
+        },
         null,
-        { timeout: 20_000 },
+        { timeout: TAKE_TIMEOUT_MS },
       )
-      .then(() => true)
-      .catch(() => false)
-    const tracePoints = await page.$$eval("[data-test=pitch-trace] [data-part=trace]", (paths) =>
-      paths.reduce((sum, path) => sum + Number((path as SVGElement).dataset.points ?? 0), 0),
-    )
-    console.log(
-      `tuner: ${await text(page, "tuner-note")} (${await text(page, "tuner-status")}); pitch trace: ${tracePoints} points`,
-    )
-    if (!tuned)
-      failures.push(
-        `the tuner never showed A2 in tune: ${await text(page, "tuner-note")} (${await text(page, "tuner-status")})`,
-      )
-    if (tracePoints < 2) failures.push("the pitch trace drew no live readings")
+      .catch(() => failures.push("the tuner and the trace did not both show the A2"))
+    console.log(`tuner: ${await text(page, "tuner-note")} (${await text(page, "tuner-status")})`)
+    if (process.env.SHOTS !== undefined) await page.screenshot({ path: join(process.env.SHOTS, "pitch.png") })
   } finally {
     await browser.close()
     void server.stop(true)
