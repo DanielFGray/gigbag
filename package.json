@@ -82,9 +82,6 @@
     "dist",
     "patches"
   ],
-  "bin": {
-    "gigbag": "./dist/bin.js"
-  },
   "peerDependenciesMeta": {
     "effect": {
       "optional": true
