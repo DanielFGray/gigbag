@@ -64,6 +64,16 @@ type Finished = {
 /** What leaving the score would cost: the take being recorded, or one that is neither uploaded nor downloaded. */
 type AtRisk = "recording" | "unsaved" | null
 
+type TakeHalf = "audio" | "sidecar"
+
+/** A finished take and what has happened to it. */
+type Held = {
+  readonly take: Finished
+  readonly upload: Upload
+  /** Which of the take's two files were downloaded: it is off the page only with both. */
+  readonly downloaded: ReadonlySet<TakeHalf>
+}
+
 /** Where a finished take's upload stands: `failed` says why it is not on the computer. */
 type Upload = { readonly state: "sending" | "saved" } | { readonly state: "failed"; readonly reason: string }
 
@@ -117,9 +127,7 @@ function Recording({ loaded, onAtRisk }: { loaded: Loaded; onAtRisk: (atRisk: At
   const [running, setRunning] = useState<Running | null>(null)
   const [stopping, setStopping] = useState(false)
   const [heard, setHeard] = useState<Take>(NEW_TAKE)
-  const [finished, setFinished] = useState<Finished | null>(null)
-  const [upload, setUpload] = useState<Upload>({ state: "sending" })
-  const [downloaded, setDownloaded] = useState(false)
+  const [held, setHeld] = useState<Held | null>(null)
   const [message, setMessage] = useState("")
 
   useEffect(() => {
@@ -132,7 +140,7 @@ function Recording({ loaded, onAtRisk }: { loaded: Loaded; onAtRisk: (atRisk: At
   const first = loaded.score.masterBars[bars.first]
   const meter = first === undefined ? "?" : `${first.timeSignatureNumerator}/${first.timeSignatureDenominator}`
   // The take that would be lost: neither on the computer nor downloaded.
-  const unsaved = finished !== null && upload.state !== "saved" && !downloaded
+  const unsaved = held !== null && held.upload.state !== "saved" && held.downloaded.size < 2
   const atRisk: AtRisk = running !== null ? "recording" : unsaved ? "unsaved" : null
   useEffect(() => onAtRisk(atRisk), [atRisk, onAtRisk])
 
@@ -142,7 +150,7 @@ function Recording({ loaded, onAtRisk }: { loaded: Loaded; onAtRisk: (atRisk: At
     const clicks = scoreClicks(loaded.score, { track: state.track, bars, speed: state.speed })
     if (clicks === undefined) return setMessage(`${barsLabel(bars)} never plays.`)
     const recorder = new TakeRecorder()
-    setFinished(null)
+    setHeld(null)
     setHeard(NEW_TAKE)
     const fiber = Effect.runFork(
       Stream.runForEach(clickTrack({ clicks, listen: true, ...(micId === null ? {} : { micId }) }), (event) =>
@@ -164,8 +172,13 @@ function Recording({ loaded, onAtRisk }: { loaded: Loaded; onAtRisk: (atRisk: At
     })
   }
 
-  const send = async ({ stem, audio, sidecar }: Finished) => {
-    setUpload({ state: "sending" })
+  // An upload can answer after the next take replaced its own: what happens to a take changes that take only.
+  const update = (take: Finished, change: (held: Held) => Partial<Held>) =>
+    setHeld((held) => (held?.take === take ? { ...held, ...change(held) } : held))
+
+  const send = async (take: Finished) => {
+    const { stem, audio, sidecar } = take
+    update(take, () => ({ upload: { state: "sending" } }))
     const next = await Effect.runPromise(
       uploadTake("/takes", { name: stem, audio, report: sidecar, score: loaded.file }).pipe(
         Effect.match({
@@ -174,7 +187,7 @@ function Recording({ loaded, onAtRisk }: { loaded: Loaded; onAtRisk: (atRisk: At
         }),
       ),
     )
-    setUpload(next)
+    update(take, () => ({ upload: next }))
   }
 
   const stop = async () => {
@@ -208,13 +221,11 @@ function Recording({ loaded, onAtRisk }: { loaded: Loaded; onAtRisk: (atRisk: At
       sidecar,
       summary: `${latency} · ${take.notesMs.length} notes heard · ${take.dropouts} dropouts`,
     }
-    setDownloaded(false)
-    setFinished(next)
+    setHeld({ take: next, upload: { state: "sending" }, downloaded: new Set() })
     await send(next)
   }
 
-  const status =
-    running !== null ? liveLine(heard, running.clicks) : finished ? finishedLine(finished, upload) : message
+  const status = running !== null ? liveLine(heard, running.clicks) : held ? finishedLine(held) : message
 
   return (
     <div ref={keyRoot}>
@@ -264,12 +275,19 @@ function Recording({ loaded, onAtRisk }: { loaded: Loaded; onAtRisk: (atRisk: At
               ■ Stop and save
             </button>
           )}
-          {finished !== null && upload.state === "failed" && (
-            <button type="button" onClick={() => void send(finished)}>
+          {held?.upload.state === "failed" && (
+            <button type="button" onClick={() => void send(held.take)}>
               Upload again
             </button>
           )}
-          {finished !== null && <Downloads take={finished} onDownload={() => setDownloaded(true)} />}
+          {held !== null && (
+            <Downloads
+              take={held.take}
+              onDownload={(half) =>
+                update(held.take, ({ downloaded }) => ({ downloaded: new Set(downloaded).add(half) }))
+              }
+            />
+          )}
         </div>
       </footer>
     </div>
@@ -277,7 +295,7 @@ function Recording({ loaded, onAtRisk }: { loaded: Loaded; onAtRisk: (atRisk: At
 }
 
 /** The take's two files, as links the player taps: a phone browser may block a download nothing asked for. */
-function Downloads({ take, onDownload }: { take: Finished; onDownload: () => void }) {
+function Downloads({ take, onDownload }: { take: Finished; onDownload: (half: TakeHalf) => void }) {
   const [urls, setUrls] = useState<{ audio: string; sidecar: string } | null>(null)
   useEffect(() => {
     const next = {
@@ -293,10 +311,10 @@ function Downloads({ take, onDownload }: { take: Finished; onDownload: () => voi
   if (urls === null) return null
   return (
     <>
-      <a href={urls.audio} download={`${take.stem}.wav`} onClick={onDownload}>
+      <a href={urls.audio} download={`${take.stem}.wav`} onClick={() => onDownload("audio")}>
         Download audio
       </a>
-      <a href={urls.sidecar} download={`${take.stem}.json`} onClick={onDownload}>
+      <a href={urls.sidecar} download={`${take.stem}.json`} onClick={() => onDownload("sidecar")}>
         Download details
       </a>
     </>
@@ -309,7 +327,7 @@ function liveLine(take: Take, clicks: Clicks): string {
   return take.missedClick && take.failure === null ? `LATENCY NOT MEASURED. ${line}` : line
 }
 
-function finishedLine({ stem, summary }: Finished, upload: Upload): string {
+function finishedLine({ take: { stem, summary }, upload }: Held): string {
   switch (upload.state) {
     case "sending":
       return `Saving ${stem}…`

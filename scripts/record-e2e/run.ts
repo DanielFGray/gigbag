@@ -8,7 +8,7 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { chromium, type Page } from "playwright-core"
+import { chromium, type Page, type Route } from "playwright-core"
 import { ACCENT_GAIN } from "../../src/click/click.ts"
 import { mixClick, noise, SAMPLE_RATE } from "../../src/click/synth.ts"
 import { serveRecorder } from "../record-takes/server.ts"
@@ -119,13 +119,15 @@ try {
     )
     await page.setInputFiles("input[type=file]", other)
     expect((await asked).includes("not saved"), "another score dropped an unsaved take without asking")
-    for (const [link, suffix] of [
-      ["Download audio", ".wav"],
-      ["Download details", ".json"],
-    ] as const) {
-      const [download] = await Promise.all([page.waitForEvent("download"), page.tap(`text=${link}`)])
-      expect(download.suggestedFilename().endsWith(suffix), `${link} saved ${download.suggestedFilename()}`)
-    }
+    // One file of the two saved: the take is still at risk, so Record asks first.
+    await save(page, "Download audio", ".wav")
+    let warned = ""
+    page.once("dialog", (dialog) => ((warned = dialog.message()), void dialog.dismiss()))
+    await page.tap("button.main")
+    await page.evaluate(() => 0)
+    if (!warned.includes("not saved"))
+      throw new Error("Record dropped a take with only its audio saved, without asking")
+    await save(page, "Download details", ".json")
     await page.unroute("**/takes")
     await page.tap("button:has-text('Upload again')")
     await shows(page, "status", "Saved on the computer")
@@ -136,6 +138,26 @@ try {
     })
     expect(foreign.status === 403, `another site's upload got ${foreign.status}`)
     expect(readdirSync(takesDir).length === 6, `two takes left ${readdirSync(takesDir).length} files`)
+
+    // A slow upload that answers after the next take is finished says nothing about that take.
+    let slow: Route | undefined
+    await page.route("**/takes", (route) => (slow === undefined ? void (slow = route) : void route.abort()))
+    await page.tap("button.main")
+    await shows(page, "status", "Speaker-to-mic delay")
+    await page.tap("button.main")
+    await shows(page, "status", "Saving ")
+    page.once("dialog", (dialog) => void dialog.accept())
+    await page.tap("button.main")
+    await shows(page, "status", "Speaker-to-mic delay")
+    await page.tap("button.main")
+    await shows(page, "status", "Not saved on the computer")
+    const answered = page.waitForEvent("requestfinished")
+    await slow!.continue()
+    await answered
+    // Two frames: the page has read the answer and drawn what it made of it.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+    const after = await text(page, "status")
+    expect(after.startsWith("Not saved"), `an earlier take's answer changed the status to: ${after}`)
   } finally {
     await browser.close()
     void server.stop(true)
@@ -158,6 +180,12 @@ async function shows(page: Page, test: string, words: string) {
       await shot(page, "failed")
       throw new Error(`${test} never showed "${words}": ${await text(page, test)}`)
     })
+}
+
+/** Taps a download link and checks the file it saves. */
+async function save(page: Page, link: string, suffix: string) {
+  const [download] = await Promise.all([page.waitForEvent("download"), page.tap(`text=${link}`)])
+  if (!download.suggestedFilename().endsWith(suffix)) throw new Error(`${link} saved ${download.suggestedFilename()}`)
 }
 
 /** Whether the score shows a highlighted box. */
