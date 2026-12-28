@@ -217,6 +217,8 @@ export function nearestOnset<T extends { readonly atMs: number }>(
     if (nearest === undefined || Math.abs(onset.atMs - atMs) < Math.abs(nearest.atMs - atMs)) nearest = onset
   return nearest
 }
+
+/** How many extra notes each bar counts, by master bar index. */
 function assignExtras(
   take: Alignment,
   entries: ReadonlyArray<{ readonly onset: AlignedOnset; readonly bar: number }>,

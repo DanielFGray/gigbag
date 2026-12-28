@@ -21,12 +21,13 @@ describe("takeBars", () => {
     ])
   })
 
-  test("an extra note is drawn in the bar the report counts it in: that of the nearest written note", () => {
+  test("an extra note is drawn in the bar the report and the chip count it in: that of the nearest written note", () => {
     // 1500 ms sounds in bar 1, and is nearer bar 2's note than bar 1's.
     const { score, report } = graded("0.6.1 | 0.6.1 | 0.6.1", [0, 1500, 2000, 4000])
 
     expect(takeBars(score, report).map((bar) => bar.extras)).toEqual([[], [1500], []])
     expect(report.bars.map((bar) => bar.extra)).toEqual([0, 1, 0])
+    expect(workOn(report)).toEqual([{ bar: 1, why: "1 extra" }])
   })
 
   test("each pass of a repeat has its own notes", () => {

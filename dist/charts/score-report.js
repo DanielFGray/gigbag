@@ -97,6 +97,7 @@ export function nearestOnset(onsets, atMs) {
             nearest = onset;
     return nearest;
 }
+/** How many extra notes each bar counts, by master bar index. */
 function assignExtras(take, entries) {
     const onsets = entries.map(({ onset, bar }) => ({ atMs: onset.written.atMs, bar }));
     const counts = new Map();
