@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, setDefaultTimeout } from "bun:test"
 import { Deferred, Effect, Fiber, Stream } from "effect"
+import { TestClock } from "effect/testing"
+import { installFakeMic, makeFakeAudioContext, restoreAudio } from "../../test/fake-mic.ts"
 import { ACCENT_GAIN, BEAT_GAIN, CLICK_ONSET_SECONDS, clickWaveform } from "./click.ts"
 import { type Clicks, steadyClicks } from "./clicks.ts"
 import { type ClickEvent, clickTrack } from "./engine.ts"
@@ -11,52 +13,14 @@ import { NEW_TAKE, takeStep } from "./take.ts"
 // The envelope test runs a synthetic take through the session analysis.
 setDefaultTimeout(30_000)
 
-const originalAudioContext = globalThis.AudioContext
 const originalSetTimeout = globalThis.setTimeout
 const originalClearTimeout = globalThis.clearTimeout
-const originalWorkletNode = globalThis.AudioWorkletNode
-const originalMediaDevices = Object.getOwnPropertyDescriptor(navigator, "mediaDevices")
 
 afterEach(() => {
-  globalThis.AudioContext = originalAudioContext
+  restoreAudio()
   globalThis.setTimeout = originalSetTimeout
   globalThis.clearTimeout = originalClearTimeout
-  globalThis.AudioWorkletNode = originalWorkletNode
-  if (originalMediaDevices) Object.defineProperty(navigator, "mediaDevices", originalMediaDevices)
-  else Reflect.deleteProperty(navigator, "mediaDevices")
 })
-
-const makeFakeAudioContext = (sampleRate = 48000) => {
-  let closed = false
-  return {
-    get closed() {
-      return closed
-    },
-    sampleRate,
-    currentTime: 0,
-    outputLatency: 0,
-    baseLatency: 0,
-    destination: {},
-    resume: () => Promise.resolve(),
-    close: () => {
-      closed = true
-      return Promise.resolve()
-    },
-    createBuffer: (_channels: number, length: number) => ({
-      length,
-      copyToChannel: () => {},
-    }),
-    createGain: () => ({
-      gain: { value: 0 },
-      connect: (next: unknown) => next,
-    }),
-    createBufferSource: () => ({
-      buffer: null as unknown,
-      connect: (next: unknown) => next,
-      start: () => {},
-    }),
-  }
-}
 
 const finiteClicks = (beats: number, secondsPerBeat = 0.01): Clicks => ({
   countIn: { beats, beatsPerBar: 4, accents: [0], secondsPerBeat },
@@ -107,29 +71,7 @@ describe("clickTrack", () => {
   })
 
   it("keeps the mic open after the last click of a finite run, until interrupted", async () => {
-    const context = makeFakeAudioContext()
-    let micStopped = false
-    const port: { onmessage: ((event: { data: unknown }) => void) | null } = { onmessage: null }
-    Object.assign(context, {
-      audioWorklet: { addModule: () => Promise.resolve() },
-      createMediaStreamSource: () => ({ connect: () => {} }),
-    })
-    globalThis.AudioContext = class {
-      constructor() {
-        return context
-      }
-    } as unknown as typeof AudioContext
-    globalThis.AudioWorkletNode = class {
-      port = port
-      connect() {}
-      disconnect() {}
-    } as unknown as typeof AudioWorkletNode
-    const track = { label: "fake mic", getSettings: () => ({}), stop: () => (micStopped = true) }
-    Object.defineProperty(navigator, "mediaDevices", {
-      configurable: true,
-      value: { getUserMedia: () => Promise.resolve({ getTracks: () => [track], getAudioTracks: () => [track] }) },
-    })
-
+    const mic = installFakeMic()
     const lastBeat = Deferred.makeUnsafe<void>()
     const captured = Deferred.makeUnsafe<void>()
     await Effect.runPromise(
@@ -142,17 +84,20 @@ describe("clickTrack", () => {
           }),
           Effect.forkScoped,
         )
+        yield* Deferred.await(mic.open)
+        // The context's clock stands still, so the three clicks wait 150, 160 and 170 ms in turn.
+        yield* TestClock.adjust("500 millis")
         yield* Deferred.await(lastBeat)
-        yield* Effect.sleep("100 millis")
-        expect(micStopped).toBe(false)
+        yield* TestClock.adjust("1 minute")
+        expect(mic.stopped).toBe(false)
         // A note played on the last beat still reaches the take.
-        port.onmessage!({ data: { start: 0, samples: new Float32Array(1024) } })
+        mic.play(0, new Float32Array(1024))
         yield* Deferred.await(captured)
         yield* Fiber.interrupt(fiber)
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
     )
-    expect(micStopped).toBe(true)
-    expect(context.closed).toBe(true)
+    expect(mic.stopped).toBe(true)
+    expect(mic.context.closed).toBe(true)
   })
 
   it("clears pending beat timers when interrupted", async () => {

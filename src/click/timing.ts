@@ -55,6 +55,12 @@ export interface Hit {
   readonly beat: number
   /** Which note within the beat the hit aimed at, from 0. */
   readonly step: number
+  /**
+   * Milliseconds from this grid point to the next written note: the
+   * subdivision step, for the last note too, since the grid continues past
+   * the take's end.
+   */
+  readonly gapMs: number
 }
 
 /**
@@ -69,6 +75,7 @@ export const placeHit = (atMs: number, beatMs: number, subdivision: Subdivision)
     // Adding 0 turns the -0 that Math.round gives just before beat 0 into 0.
     beat: Math.floor(steps / subdivision) + 0,
     step: ((steps % subdivision) + subdivision) % subdivision,
+    gapMs: stepMs,
   }
 }
 
@@ -107,17 +114,66 @@ export interface Summary {
   readonly meanMs: number
   /** Standard deviation of the error: how consistent the player is. */
   readonly spreadMs: number
-  /** Share of hits within ±10 ms, from 0 to 1. */
+  /** Share of hits within their tight window, from 0 to 1. */
   readonly tight: number
+  /** Share of hits within their ok window, from 0 to 1. */
+  readonly ok: number
 }
 
-export const TIGHT_MS = 10
+/** The windows, in ms, that grade one note: tight, and ok (a slip still counted). */
+export interface Tolerance {
+  readonly tightMs: number
+  readonly okMs: number
+}
 
-export const summarize = (hits: ReadonlyArray<Pick<Hit, "offsetMs">>): Summary => {
+/** The band a take is graded with: the windows as a function of the gap to the next written note. */
+export type Band = (gapMs: number) => Tolerance
+
+/**
+ * The kit's tolerance curve, scaled by `strictness`: how far early or late a
+ * note may land and still be tight, and how far to still be ok, against the
+ * gap to the next written note. It is stricter when there is time to be
+ * precise, and a gap outside `ANCHORS` takes the nearest anchor's windows. A
+ * strictness of 1 is the curve itself, 2 halves both windows, 0.5 doubles
+ * them; it must be positive.
+ */
+export const tolerance = (gapMs: number, strictness = 1): Tolerance => {
+  const gap = Math.min(Math.max(gapMs, ANCHORS[0]![0]!), ANCHORS.at(-1)![0]!)
+  const i = ANCHORS.findLastIndex(([at]) => at <= gap)
+  const [from, tightFrom, okFrom] = ANCHORS[i]!
+  const next = Math.min(i + 1, ANCHORS.length - 1)
+  const [to, tightTo, okTo] = ANCHORS[next]!
+  const t = next === i ? 0 : (gap - from) / (to - from)
+  return {
+    tightMs: (tightFrom + t * (tightTo - tightFrom)) / strictness,
+    okMs: (okFrom + t * (okTo - okFrom)) / strictness,
+  }
+}
+
+/**
+ * The curve's provisional anchors, `[gapMs, tightMs, okMs]`, gap ascending.
+ * Between them the curve is straight; the tuning task sets them from the
+ * real-take set.
+ */
+const ANCHORS: ReadonlyArray<readonly [gapMs: number, tightMs: number, okMs: number]> = [
+  [75, 15, 38],
+  [125, 13, 33],
+  [250, 11, 27],
+  [500, 8, 20],
+]
+
+export const summarize = (hits: ReadonlyArray<Pick<Hit, "offsetMs" | "gapMs">>, band: Band = tolerance): Summary => {
   const count = hits.length
-  if (count === 0) return { count, meanMs: 0, spreadMs: 0, tight: 0 }
+  if (count === 0) return { count, meanMs: 0, spreadMs: 0, tight: 0, ok: 0 }
   const meanMs = hits.reduce((sum, hit) => sum + hit.offsetMs, 0) / count
   const variance = hits.reduce((sum, hit) => sum + (hit.offsetMs - meanMs) ** 2, 0) / count
-  const tight = hits.filter((hit) => Math.abs(hit.offsetMs) <= TIGHT_MS).length / count
-  return { count, meanMs, spreadMs: Math.sqrt(variance), tight }
+  let tight = 0
+  let ok = 0
+  for (const hit of hits) {
+    const error = Math.abs(hit.offsetMs)
+    const windows = band(hit.gapMs)
+    if (error <= windows.tightMs) tight++
+    if (error <= windows.okMs) ok++
+  }
+  return { count, meanMs, spreadMs: Math.sqrt(variance), tight: tight / count, ok: ok / count }
 }

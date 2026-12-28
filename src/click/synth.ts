@@ -27,8 +27,8 @@ export const mix = (signal: Float32Array, sound: Float32Array, at: number, gain 
 }
 
 /** Adds the room click into `signal` so that it sounds at frame `at`, times `gain`. */
-export const mixClick = (signal: Float32Array, at: number, gain: number): void =>
-  mix(signal, roomClick(SAMPLE_RATE), Math.round(at - CLICK_ONSET_SECONDS * SAMPLE_RATE), gain)
+export const mixClick = (signal: Float32Array, at: number, gain: number, sampleRate = SAMPLE_RATE): void =>
+  mix(signal, roomClick(sampleRate), Math.round(at - CLICK_ONSET_SECONDS * sampleRate), gain)
 
 /** The click as the mic hears it from a speaker: some distortion, then three room reflections. */
 export const roomClick = (sampleRate: number): Float32Array => {

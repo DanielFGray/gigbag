@@ -39,6 +39,7 @@ export const placeHit = (atMs, beatMs, subdivision) => {
         // Adding 0 turns the -0 that Math.round gives just before beat 0 into 0.
         beat: Math.floor(steps / subdivision) + 0,
         step: ((steps % subdivision) + subdivision) % subdivision,
+        gapMs: stepMs,
     };
 };
 /**
@@ -69,13 +70,52 @@ export const median = (values) => {
     const middle = Math.floor(sorted.length / 2);
     return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 };
-export const TIGHT_MS = 10;
-export const summarize = (hits) => {
+/**
+ * The kit's tolerance curve, scaled by `strictness`: how far early or late a
+ * note may land and still be tight, and how far to still be ok, against the
+ * gap to the next written note. It is stricter when there is time to be
+ * precise, and a gap outside `ANCHORS` takes the nearest anchor's windows. A
+ * strictness of 1 is the curve itself, 2 halves both windows, 0.5 doubles
+ * them; it must be positive.
+ */
+export const tolerance = (gapMs, strictness = 1) => {
+    const gap = Math.min(Math.max(gapMs, ANCHORS[0][0]), ANCHORS.at(-1)[0]);
+    const i = ANCHORS.findLastIndex(([at]) => at <= gap);
+    const [from, tightFrom, okFrom] = ANCHORS[i];
+    const next = Math.min(i + 1, ANCHORS.length - 1);
+    const [to, tightTo, okTo] = ANCHORS[next];
+    const t = next === i ? 0 : (gap - from) / (to - from);
+    return {
+        tightMs: (tightFrom + t * (tightTo - tightFrom)) / strictness,
+        okMs: (okFrom + t * (okTo - okFrom)) / strictness,
+    };
+};
+/**
+ * The curve's provisional anchors, `[gapMs, tightMs, okMs]`, gap ascending.
+ * Between them the curve is straight; the tuning task sets them from the
+ * real-take set.
+ */
+const ANCHORS = [
+    [75, 15, 38],
+    [125, 13, 33],
+    [250, 11, 27],
+    [500, 8, 20],
+];
+export const summarize = (hits, band = tolerance) => {
     const count = hits.length;
     if (count === 0)
-        return { count, meanMs: 0, spreadMs: 0, tight: 0 };
+        return { count, meanMs: 0, spreadMs: 0, tight: 0, ok: 0 };
     const meanMs = hits.reduce((sum, hit) => sum + hit.offsetMs, 0) / count;
     const variance = hits.reduce((sum, hit) => sum + (hit.offsetMs - meanMs) ** 2, 0) / count;
-    const tight = hits.filter((hit) => Math.abs(hit.offsetMs) <= TIGHT_MS).length / count;
-    return { count, meanMs, spreadMs: Math.sqrt(variance), tight };
+    let tight = 0;
+    let ok = 0;
+    for (const hit of hits) {
+        const error = Math.abs(hit.offsetMs);
+        const windows = band(hit.gapMs);
+        if (error <= windows.tightMs)
+            tight++;
+        if (error <= windows.okMs)
+            ok++;
+    }
+    return { count, meanMs, spreadMs: Math.sqrt(variance), tight: tight / count, ok: ok / count };
 };

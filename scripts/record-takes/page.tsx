@@ -1,26 +1,31 @@
 /**
- * The page `bun run record` serves for recording the real-take test set. Load a score file, choose a track, drag on
- * the score to select bars (none selected: the whole score) and set the speed. Record plays the score's click
- * (`scoreClicks`: its meters and tempo map) and records the mic on the click's own clock; Stop downloads `<stem>.wav` and `<stem>.json` (the
- * Sidecar below). Audio stays on this machine.
+ * The page `bun run record` serves for recording the real-take test set, on this machine or a phone. Load a score
+ * file, choose a track, tap the first and last bar (a mouse can also drag; no selection: the whole score) and set
+ * the speed. Record plays the score's click (`scoreClicks`: its meters and tempo map) and records the mic on the
+ * click's own clock; Stop uploads the audio, the Sidecar below and the score file to the serving computer
+ * (`uploadTake`), and offers the audio and sidecar as downloads.
  */
 import { importer, Settings, type model } from "@coderline/alphatab"
-import { Array as Arr, Effect, Fiber, Iterable as Iter, Stream } from "effect"
+import { Effect, Fiber, Stream } from "effect"
 import { useEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { type BarSpan, barsLabel, barsOfBeatSpan } from "../../src/charts/score-bars.ts"
 import { scoreClicks } from "../../src/charts/score-onsets.ts"
-import { type Clicks, type CountIn, playOrder } from "../../src/click/clicks.ts"
+import type { Clicks } from "../../src/click/clicks.ts"
 import { MicPicker } from "../../src/click/controls.tsx"
-import { type ClickEvent, clickTrack } from "../../src/click/engine.ts"
-import type { SessionPlan } from "../../src/click/session.ts"
+import { clickTrack } from "../../src/click/engine.ts"
+import { type RecordedTake, TakeRecorder } from "../../src/click/recording.ts"
+import { takeStatus } from "../../src/click/report.ts"
+import { NEW_TAKE, type Take } from "../../src/click/take.ts"
+import { uploadTake } from "../../src/click/take-upload.ts"
 import { type Mic, micsFrom } from "../../src/click/use-click-track.ts"
 import { SpeedInput } from "../../src/player/speed-input.tsx"
 import { TrackSelect } from "../../src/player/track-select.tsx"
 import { useScorePlayer } from "../../src/player/use-score-player.ts"
+import { ZoomControl } from "../../src/player/zoom-control.tsx"
 
 /** What a take's JSON file holds. */
-type Sidecar = {
+type Sidecar = Omit<RecordedTake, "audio" | "sampleRate" | "audioStartFrame"> & {
   readonly format: "gigbag-take/2"
   readonly recordedAt: string
   /** The player's own account of the take: what was played well or badly, and where. */
@@ -32,315 +37,312 @@ type Sidecar = {
   readonly speed: number
   /** Quarter notes a minute where the run starts, at `speed`. */
   readonly tempo: number
-  readonly click: {
-    /** The count-in: its clicks are the first `countIn.beats` of `clickFrames`. */
-    readonly countIn: CountIn
-    /** The AudioContext frame of the run's first beat, which `scoreOnsets` counts from. */
-    readonly startFrame: number
-    /** The AudioContext frame of every click that sounded, the count-in's first being 0. */
-    readonly clickFrames: ReadonlyArray<number>
-  }
   /** `startFrame` is the AudioContext frame of the WAV's first sample, on the clicks' clock. */
   readonly audio: { readonly file: string; readonly sampleRate: number; readonly startFrame: number }
-  readonly latency: { readonly measuredMs: number | null; readonly reportedMs: number | null }
-  readonly device: string | null
-  readonly dropouts: number
-  /** The kit's own note starts for this take (Note events), to compare later versions against. */
-  readonly notesMs: ReadonlyArray<number>
   readonly userAgent: string
 }
 
-type Loaded = { readonly file: string; readonly sha256: string; readonly score: model.Score }
+type Loaded = { readonly file: File; readonly sha256: string; readonly score: model.Score }
 
-/** What the page knows when Record is pressed; the rest of the sidecar comes from the run. */
-type Setup = Pick<Sidecar, "score" | "track" | "bars" | "speed" | "tempo" | "userAgent"> & {
+/** A take in progress. */
+type Running = {
+  readonly fiber: Fiber.Fiber<void>
+  readonly recorder: TakeRecorder
   readonly clicks: Clicks
+  /** What the page knows when Record is pressed. */
+  readonly known: Pick<Sidecar, "score" | "track" | "bars" | "speed" | "tempo" | "userAgent">
 }
 
-/** What a running take has gathered from the engine's events. */
-type Gathered = {
-  plan: SessionPlan | null
-  blocks: Array<{ readonly start: number; readonly samples: Float32Array }>
-  measuredMs: number | null
-  reportedMs: number | null
-  device: string | null
-  dropouts: number
-  notesMs: Array<number>
-  failure: string | null
-  /** The click sounding now, the count-in's first being 0. */
-  beat: number | null
-  missedClick: boolean
+/** A finished take, held until the next one starts. */
+type Finished = {
+  readonly stem: string
+  readonly audio: Blob
+  readonly sidecar: Sidecar
+  readonly summary: string
 }
+
+/** What leaving the score would cost: the take being recorded, or one that is neither uploaded nor downloaded. */
+type AtRisk = "recording" | "unsaved" | null
+
+type TakeHalf = "audio" | "sidecar"
+
+/** A finished take and what has happened to it. */
+type Held = {
+  readonly take: Finished
+  readonly upload: Upload
+  /** Which of the take's two files were downloaded: it is off the page only with both. */
+  readonly downloaded: ReadonlySet<TakeHalf>
+}
+
+/** Where a finished take's upload stands: `failed` says why it is not on the computer. */
+type Upload = { readonly state: "sending" | "saved" } | { readonly state: "failed"; readonly reason: string }
 
 function Recorder() {
   const [loaded, setLoaded] = useState<Loaded | null>(null)
+  const [failure, setFailure] = useState<string | null>(null)
+  const [atRisk, setAtRisk] = useState<AtRisk>(null)
+
+  // The browser asks before a reload or a swipe back would lose a take.
+  useEffect(() => {
+    if (atRisk === null) return
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault()
+    addEventListener("beforeunload", ask)
+    return () => removeEventListener("beforeunload", ask)
+  }, [atRisk])
+
   return (
-    <main style={{ fontFamily: "system-ui", maxWidth: 1100, margin: "0 auto", padding: 16 }}>
-      <h1 style={{ fontSize: 20 }}>Record a test take</h1>
-      <p style={{ color: "#555", fontSize: 14 }}>
-        Load a score, pick the track, drag on the score to select bars, set the speed, write what you will play (or
-        played), then Record. Stop downloads a WAV and a JSON file. Nothing leaves this machine.
-      </p>
-      <input
-        type="file"
-        accept=".gp,.gp3,.gp4,.gp5,.gpx,.xml,.musicxml,.mxl,.tex,.atex"
-        onChange={(event) => {
-          const file = event.target.files?.[0]
-          if (file !== undefined) void load(file).then(setLoaded, (error) => alert(String(error)))
-        }}
-      />
-      {loaded !== null && <Take key={loaded.sha256} loaded={loaded} />}
+    <main>
+      <h1>Record a take</h1>
+      <label>
+        Score file
+        <input
+          type="file"
+          accept=".gp,.gp3,.gp4,.gp5,.gpx,.xml,.musicxml,.mxl,.tex,.atex"
+          disabled={atRisk === "recording"}
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            if (file === undefined) return
+            if (atRisk === "unsaved" && !confirm("The last take is not saved yet. Drop it?"))
+              return void (event.target.value = "")
+            setFailure(null)
+            void load(file).then(setLoaded, () =>
+              setFailure(`${file.name} could not be read as a score. Choose a Guitar Pro, MusicXML or alphaTex file.`),
+            )
+          }}
+        />
+      </label>
+      {failure !== null && <p role="alert">{failure}</p>}
+      {loaded !== null && <Recording key={loaded.sha256} loaded={loaded} onAtRisk={setAtRisk} />}
     </main>
   )
 }
 
-function Take({ loaded }: { loaded: Loaded }) {
+function Recording({ loaded, onAtRisk }: { loaded: Loaded; onAtRisk: (atRisk: AtRisk) => void }) {
   // A stable object: the player rebuilds when its source changes.
   const [source] = useState(() => ({ score: loaded.score }))
-  const { host, keyRoot, state, actions } = useScorePlayer({ source })
+  const { host, keyRoot, state, actions } = useScorePlayer({ source, selectByTap: true })
   const [verdict, setVerdict] = useState("")
   const [micId, setMicId] = useState<string | null>(null)
   const [mics, setMics] = useState<ReadonlyArray<Mic>>([])
-  const [recording, setRecording] = useState<{
-    readonly fiber: Fiber.Fiber<void>
-    readonly gathered: Gathered
-    readonly setup: Setup
-  } | null>(null)
-  const [status, setStatus] = useState("")
+  const [running, setRunning] = useState<Running | null>(null)
+  const [stopping, setStopping] = useState(false)
+  const [heard, setHeard] = useState<Take>(NEW_TAKE)
+  const [held, setHeld] = useState<Held | null>(null)
+  const [message, setMessage] = useState("")
 
   useEffect(() => {
     void navigator.mediaDevices?.enumerateDevices().then((all) => setMics(micsFrom(all)))
-  }, [recording])
+  }, [running])
 
   const bars: BarSpan = state.selection
     ? barsOfBeatSpan(state.selection)
     : { first: 0, last: loaded.score.masterBars.length - 1 }
   const first = loaded.score.masterBars[bars.first]
   const meter = first === undefined ? "?" : `${first.timeSignatureNumerator}/${first.timeSignatureDenominator}`
+  // The take that would be lost: neither on the computer nor downloaded.
+  const unsaved = held !== null && held.upload.state !== "saved" && held.downloaded.size < 2
+  const atRisk: AtRisk = running !== null ? "recording" : unsaved ? "unsaved" : null
+  useEffect(() => onAtRisk(atRisk), [atRisk, onAtRisk])
 
   const start = () => {
     if (state.tempo === null || state.track === null) return
+    if (unsaved && !confirm("The last take is not saved yet. Record over it?")) return
     const clicks = scoreClicks(loaded.score, { track: state.track, bars, speed: state.speed })
-    if (clicks === undefined) return setStatus(`${barsLabel(bars)} never plays.`)
-    const gathered: Gathered = {
-      plan: null,
-      blocks: [],
-      measuredMs: null,
-      reportedMs: null,
-      device: null,
-      dropouts: 0,
-      notesMs: [],
-      failure: null,
-      beat: null,
-      missedClick: false,
-    }
+    if (clicks === undefined) return setMessage(`${barsLabel(bars)} never plays.`)
+    const recorder = new TakeRecorder()
+    setHeld(null)
+    setHeard(NEW_TAKE)
     const fiber = Effect.runFork(
       Stream.runForEach(clickTrack({ clicks, listen: true, ...(micId === null ? {} : { micId }) }), (event) =>
-        Effect.sync(() => {
-          gather(gathered, event)
-          if (SHOWN.has(event._tag)) setStatus(liveLine(gathered))
-        }),
+        Effect.sync(() => setHeard(recorder.hear(event))),
       ),
     )
-    setRecording({
+    setRunning({
       fiber,
-      gathered,
-      setup: {
-        score: { file: loaded.file, sha256: loaded.sha256, title: loaded.score.title },
+      recorder,
+      clicks,
+      known: {
+        score: { file: loaded.file.name, sha256: loaded.sha256, title: loaded.score.title },
         track: state.track,
         bars,
         speed: state.speed,
         tempo: state.tempo,
-        clicks,
         userAgent: navigator.userAgent,
       },
     })
-    const { beats, beatsPerBar, secondsPerBeat } = clicks.countIn
-    setStatus(
-      `Starting ${barsLabel(bars)}: ${beats} count-in clicks at ${(60 / secondsPerBeat).toFixed(1)} a minute, ${beatsPerBar} a bar…`,
+  }
+
+  // An upload can answer after the next take replaced its own: what happens to a take changes that take only.
+  const update = (take: Finished, change: (held: Held) => Partial<Held>) =>
+    setHeld((held) => (held?.take === take ? { ...held, ...change(held) } : held))
+
+  const send = async (take: Finished) => {
+    const { stem, audio, sidecar } = take
+    update(take, () => ({ upload: { state: "sending" } }))
+    const next = await Effect.runPromise(
+      uploadTake("/takes", { name: stem, audio, report: sidecar, score: loaded.file }).pipe(
+        Effect.match({
+          onSuccess: (): Upload => ({ state: "saved" }),
+          onFailure: (error): Upload => ({ state: "failed", reason: error.message }),
+        }),
+      ),
     )
+    update(take, () => ({ upload: next }))
   }
 
   const stop = async () => {
-    if (recording === null) return
-    await Effect.runPromise(Fiber.interrupt(recording.fiber))
-    const { gathered, setup } = recording
-    setRecording(null)
-    if (gathered.failure !== null) return setStatus(`Failed: ${gathered.failure}`)
-    if (gathered.plan === null || gathered.blocks.length === 0) return setStatus("Nothing was recorded.")
-    const { wav, startFrame } = wavOf(gathered.blocks, gathered.plan.sampleRate)
-    const stem = `${slug(loaded.file)}-bars${setup.bars.first + 1}-${setup.bars.last + 1}-${stamp()}`
-    const { clicks, ...known } = setup
+    if (running === null) return
+    setStopping(true)
+    await Effect.runPromise(Fiber.interrupt(running.fiber))
+    const { recorder, clicks, known } = running
+    setRunning(null)
+    setStopping(false)
+    if (recorder.take.failure !== null) return setMessage(recorder.take.failure)
+    const take = recorder.finish(clicks)
+    if (take === null) return setMessage("Nothing was recorded. Press Record, and wait for the count-in.")
+    setMessage("")
+    const stem = `${slug(loaded.file.name)}-bars${known.bars.first + 1}-${known.bars.last + 1}-${stamp()}`
+    const { audio, sampleRate, audioStartFrame, ...facts } = take
     const sidecar: Sidecar = {
       ...known,
+      ...facts,
       format: "gigbag-take/2",
       // Read at Stop, so the verdict can be written after playing.
       verdict,
       recordedAt: new Date().toISOString(),
-      click: {
-        countIn: clicks.countIn,
-        startFrame: gathered.plan.startFrame,
-        clickFrames: clickFramesOf(gathered.plan, clicks, gathered.beat ?? -1),
-      },
-      audio: { file: `${stem}.wav`, sampleRate: gathered.plan.sampleRate, startFrame },
-      latency: { measuredMs: gathered.measuredMs, reportedMs: gathered.reportedMs },
-      device: gathered.device,
-      dropouts: gathered.dropouts,
-      notesMs: gathered.notesMs,
+      audio: { file: `${stem}.wav`, sampleRate, startFrame: audioStartFrame },
     }
-    download(`${stem}.wav`, wav)
-    download(`${stem}.json`, new Blob([JSON.stringify(sidecar, null, 2)], { type: "application/json" }))
-    setStatus(
-      `Saved ${stem}: ${Math.round((gathered.blocks.length * 1024) / gathered.plan.sampleRate)} s, ` +
-        `latency ${gathered.measuredMs === null ? "not measured (no click heard: use speakers, not headphones)" : `${gathered.measuredMs.toFixed(1)} ms`}, ` +
-        `${gathered.notesMs.length} notes heard, ${gathered.dropouts} dropouts.`,
-    )
+    const { measuredMs } = take.latency
+    const latency =
+      measuredMs === null ? "LATENCY NOT MEASURED, record it again" : `latency ${measuredMs.toFixed(1)} ms`
+    const next: Finished = {
+      stem,
+      audio,
+      sidecar,
+      summary: `${latency} · ${take.notesMs.length} notes heard · ${take.dropouts} dropouts`,
+    }
+    setHeld({ take: next, upload: { state: "sending" }, downloaded: new Set() })
+    await send(next)
   }
+
+  const status = running !== null ? liveLine(heard, running.clicks) : held ? finishedLine(held) : message
 
   return (
     <div ref={keyRoot}>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", margin: "12px 0" }}>
-        <TrackSelect
-          tracks={state.tracks}
-          track={state.track ?? 0}
-          onTrack={actions.setTrack}
-          disabled={recording !== null}
-        />
-        <label>
-          Speed <SpeedInput speed={state.speed} onSpeed={actions.setSpeed} />
-        </label>
+      <div className="row">
+        {state.tracks.length > 1 && (
+          <TrackSelect
+            tracks={state.tracks}
+            track={state.track ?? 0}
+            onTrack={actions.setTrack}
+            disabled={running !== null}
+          />
+        )}
+        <SpeedInput speed={state.speed} onSpeed={actions.setSpeed} />
+        <ZoomControl zoom={state.zoom} onZoom={actions.setZoom} />
         <MicPicker mics={mics} micId={micId} onMic={setMicId} />
-        <span>
+      </div>
+      <p>Tap the first bar, then the last. Play through the phone's speaker, not headphones.</p>
+      <div className="row">
+        <strong data-test="passage">
           {barsLabel(bars)} · {meter} · {state.tempo === null ? "?" : `♩ = ${state.tempo}`}
-        </span>
+        </strong>
+        {state.selection !== null && running === null && (
+          <button type="button" onClick={actions.clearSelection}>
+            Whole score
+          </button>
+        )}
       </div>
       <textarea
-        placeholder="Verdict: e.g. 'clean, bars 1-4' or 'rushed the 16ths in bar 3, wrong note bar 5 beat 2'"
+        aria-label="Verdict"
+        placeholder="Verdict, written before Stop: e.g. 'clean' or 'rushed bar 3, wrong note bar 5'"
         value={verdict}
         onChange={(event) => setVerdict(event.target.value)}
         rows={2}
-        style={{ width: "100%" }}
       />
-      <div style={{ display: "flex", gap: 12, alignItems: "center", margin: "8px 0" }}>
-        {recording === null ? (
-          <button type="button" onClick={start} disabled={state.tempo === null}>
-            ● Record
-          </button>
-        ) : (
-          <button type="button" onClick={() => void stop()}>
-            ■ Stop and download
-          </button>
-        )}
-        <span>{status}</span>
-      </div>
       <div ref={host} />
+      <footer>
+        <p role="status" data-test="status">
+          {status}
+        </p>
+        <div className="row">
+          {running === null ? (
+            <button type="button" className="main" onClick={start} disabled={state.tempo === null}>
+              ● Record
+            </button>
+          ) : (
+            <button type="button" className="main" onClick={() => void stop()} disabled={stopping}>
+              ■ Stop and save
+            </button>
+          )}
+          {held?.upload.state === "failed" && (
+            <button type="button" onClick={() => void send(held.take)}>
+              Upload again
+            </button>
+          )}
+          {held !== null && (
+            <Downloads
+              take={held.take}
+              onDownload={(half) =>
+                update(held.take, ({ downloaded }) => ({ downloaded: new Set(downloaded).add(half) }))
+              }
+            />
+          )}
+        </div>
+      </footer>
     </div>
   )
 }
 
-/** Folds one engine event into what the take has gathered. */
-function gather(gathered: Gathered, event: ClickEvent) {
-  switch (event._tag) {
-    case "Started":
-      gathered.plan = event.plan
-      return
-    case "Captured":
-      // The engine shares the block with its analysis: keep a copy.
-      gathered.blocks.push({ start: event.start, samples: event.samples.slice() })
-      return
-    case "Listening":
-      gathered.device = event.device
-      gathered.reportedMs = event.reportedLatencyMs
-      return
-    case "MeasuredLatency":
-      gathered.measuredMs = event.latencyMs
-      return
-    case "Note":
-      gathered.notesMs.push(event.atMs)
-      return
-    case "Dropout":
-      gathered.dropouts++
-      return
-    case "Failed":
-      gathered.failure = event.reason
-      return
-    case "Beat":
-      gathered.beat = event.beat
-      return
-    case "MissedClick":
-      gathered.missedClick = true
-      return
-    case "Level":
-    case "Envelope":
-      return
-  }
-}
-
-/** The frames of clicks 0 to `last` as the engine places them. */
-const clickFramesOf = (plan: SessionPlan, clicks: Clicks, last: number): ReadonlyArray<number> =>
-  Arr.fromIterable(Iter.take(playOrder(clicks), last + 1)).map(
-    (click) => plan.firstClick + Math.round(click.seconds * plan.sampleRate),
+/** The take's two files, as links the player taps: a phone browser may block a download nothing asked for. */
+function Downloads({ take, onDownload }: { take: Finished; onDownload: (half: TakeHalf) => void }) {
+  const [urls, setUrls] = useState<{ audio: string; sidecar: string } | null>(null)
+  useEffect(() => {
+    const next = {
+      audio: URL.createObjectURL(take.audio),
+      sidecar: URL.createObjectURL(new Blob([JSON.stringify(take.sidecar, null, 2)], { type: "application/json" })),
+    }
+    setUrls(next)
+    return () => {
+      URL.revokeObjectURL(next.audio)
+      URL.revokeObjectURL(next.sidecar)
+    }
+  }, [take])
+  if (urls === null) return null
+  return (
+    <>
+      <a href={urls.audio} download={`${take.stem}.wav`} onClick={() => onDownload("audio")}>
+        Download audio
+      </a>
+      <a href={urls.sidecar} download={`${take.stem}.json`} onClick={() => onDownload("sidecar")}>
+        Download details
+      </a>
+    </>
   )
-
-/** The events that change the live status line. */
-const SHOWN: ReadonlySet<ClickEvent["_tag"]> = new Set(["Beat", "MeasuredLatency", "MissedClick", "Failed"])
-
-/** The status while recording: where the count-in is, and whether the latency was measured. */
-function liveLine({ plan, beat, measuredMs, missedClick, failure }: Gathered): string {
-  if (failure !== null) return `Failed: ${failure}. Press Stop.`
-  if (plan === null || beat === null) return "Starting…"
-  if (beat < plan.countInBeats) return `Count-in ${beat + 1} of ${plan.countInBeats}`
-  const latency =
-    measuredMs !== null
-      ? `latency ${measuredMs.toFixed(1)} ms`
-      : missedClick
-        ? "LATENCY NOT MEASURED: the mic did not hear the click. Use speakers, not headphones, and turn the click up."
-        : "measuring latency…"
-  return `Play! · ${latency}`
 }
 
-/** The blocks as one 16-bit mono WAV from the first block's frame; a gap (a dropout) is silence. */
-function wavOf(blocks: ReadonlyArray<{ start: number; samples: Float32Array }>, sampleRate: number) {
-  const startFrame = blocks[0]!.start
-  const last = blocks.at(-1)!
-  const frames = last.start + last.samples.length - startFrame
-  const pcm = new Int16Array(frames)
-  for (const block of blocks)
-    block.samples.forEach((sample, i) => {
-      pcm[block.start - startFrame + i] = Math.max(-32768, Math.min(32767, Math.round(sample * 32767)))
-    })
-  const header = new DataView(new ArrayBuffer(44))
-  const text = (at: number, s: string) =>
-    new TextEncoder().encode(s).forEach((byte, i) => header.setUint8(at + i, byte))
-  text(0, "RIFF")
-  header.setUint32(4, 36 + pcm.byteLength, true)
-  text(8, "WAVE")
-  text(12, "fmt ")
-  header.setUint32(16, 16, true)
-  header.setUint16(20, 1, true)
-  header.setUint16(22, 1, true)
-  header.setUint32(24, sampleRate, true)
-  header.setUint32(28, sampleRate * 2, true)
-  header.setUint16(32, 2, true)
-  header.setUint16(34, 16, true)
-  text(36, "data")
-  header.setUint32(40, pcm.byteLength, true)
-  return { wav: new Blob([header, pcm], { type: "audio/wav" }), startFrame }
+/** The status while recording. */
+function liveLine(take: Take, clicks: Clicks): string {
+  const line = takeStatus(take, true, clicks.countIn.beatsPerBar)
+  return take.missedClick && take.failure === null ? `LATENCY NOT MEASURED. ${line}` : line
+}
+
+function finishedLine({ take: { stem, summary }, upload }: Held): string {
+  switch (upload.state) {
+    case "sending":
+      return `Saving ${stem}…`
+    case "saved":
+      return `Saved on the computer: ${stem} · ${summary}`
+    case "failed":
+      return `Not saved on the computer. ${upload.reason} Try "Upload again", or download both files. The take: ${summary}`
+  }
 }
 
 async function load(file: File): Promise<Loaded> {
   const bytes = new Uint8Array(await file.arrayBuffer())
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))
   const sha256 = [...digest].map((b) => b.toString(16).padStart(2, "0")).join("")
-  return { file: file.name, sha256, score: importer.ScoreLoader.loadScoreFromBytes(bytes, new Settings()) }
-}
-
-function download(name: string, blob: Blob) {
-  const link = document.createElement("a")
-  link.href = URL.createObjectURL(blob)
-  link.download = name
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(link.href), 10_000)
+  return { file, sha256, score: importer.ScoreLoader.loadScoreFromBytes(bytes, new Settings()) }
 }
 
 const slug = (name: string) =>
@@ -350,4 +352,27 @@ const slug = (name: string) =>
     .toLowerCase()
 const stamp = () => new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)
 
+// Controls are at least 44 px high, so a finger can hit them; 16 px text keeps a phone from zooming into a field.
+const STYLE = `
+  body { margin: 0; font-family: system-ui; font-size: 16px; }
+  main { max-width: 1100px; margin: 0 auto; padding: 12px; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  input, select, button, textarea, a[download] { font: inherit; min-height: 44px; }
+  input[type="number"] { width: 5em; }
+  input, select { max-width: 100%; }
+  textarea { width: 100%; box-sizing: border-box; }
+  button, a[download] { padding: 0 16px; touch-action: manipulation; }
+  a[download] { display: inline-flex; align-items: center; }
+  body { user-select: none; }
+  textarea, [role="status"] { user-select: text; }
+  /* alphaTab draws the selected bars as boxes with no colour of their own. */
+  .at-selection div { background: #4c7dff33; }
+  .row, .row > div, label { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .row { margin-bottom: 8px; }
+  footer .row { margin-bottom: 0; }
+  footer { position: sticky; bottom: 0; background: Canvas; border-top: 1px solid #8888; padding: 8px 0; z-index: 1001; }
+  footer p { margin: 0 0 8px; min-height: 1.4em; }
+  button.main { flex: 1; min-height: 56px; font-weight: 600; }
+`
+document.head.append(Object.assign(document.createElement("style"), { textContent: STYLE }))
 createRoot(document.getElementById("root")!).render(<Recorder />)
