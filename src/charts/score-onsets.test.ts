@@ -105,7 +105,7 @@ describe("scoreClicks", () => {
     // At half speed a quarter at 120 is 1000 ms, a dotted quarter 1500 ms, a quarter at 60 2000 ms.
     expect(clicksOf(tex, run)).toEqual({
       at: ["0!", "1000", "2000", "3000", "4000!", "5500", "7000!", "9000", "11000", "13000"],
-      countIn: { beats: 8, beatsPerBar: 4, secondsPerBeat: 1 },
+      countIn: { beats: 8, beatsPerBar: 4, accents: [0], secondsPerBeat: 1 },
       startMs: 8000,
     })
   })
@@ -119,7 +119,7 @@ describe("scoreClicks", () => {
     // Two bars of 6/8 counted in dotted quarters: 4 clicks, 1500 ms apart at half speed.
     expect(clicksOf(tex, { bars: { first: 1, last: 1 }, speed: 0.5 })).toEqual({
       at: ["0!", "1500"],
-      countIn: { beats: 4, beatsPerBar: 2, secondsPerBeat: 1.5 },
+      countIn: { beats: 4, beatsPerBar: 2, accents: [0], secondsPerBeat: 1.5 },
       startMs: 6000,
     })
   })
@@ -128,20 +128,46 @@ describe("scoreClicks", () => {
     // A quarter pick-up sounds on the count-in's 8th click, unaccented.
     expect(clicksOf("\\tempo 120 \\ac . 0.6.4 | 0.6.4 0.6.4 0.6.4 0.6.4", { bars: { first: 0, last: 1 } })).toEqual({
       at: ["0", "500!", "1000", "1500", "2000"],
-      countIn: { beats: 7, beatsPerBar: 4, secondsPerBeat: 0.5 },
+      countIn: { beats: 7, beatsPerBar: 4, accents: [0], secondsPerBeat: 0.5 },
       startMs: 3500,
     })
     // An eighth pick-up starts on the "and" after the count-in's last click; no click sounds in it.
     expect(clicksOf("\\tempo 120 \\ac . 0.6.8 | 0.6.4 0.6.4 0.6.4 0.6.4", { bars: { first: 0, last: 1 } })).toEqual({
       at: ["250!", "750", "1250", "1750"],
-      countIn: { beats: 8, beatsPerBar: 4, secondsPerBeat: 0.5 },
+      countIn: { beats: 8, beatsPerBar: 4, accents: [0], secondsPerBeat: 0.5 },
       startMs: 3750,
     })
     // In 2/4 a 1-beat pick-up would leave only 3 count-in clicks, so another full bar is added (5 clicks).
     expect(clicksOf("\\tempo 120 \\ts 2 4 \\ac . 0.6.4 | 0.6.4 0.6.4", { bars: { first: 0, last: 1 } })).toEqual({
       at: ["0", "500!", "1000"],
-      countIn: { beats: 5, beatsPerBar: 2, secondsPerBeat: 0.5 },
+      countIn: { beats: 5, beatsPerBar: 2, accents: [0], secondsPerBeat: 0.5 },
       startMs: 2500,
     })
+  })
+
+  /** Which of each bar's clicks are accented, `x` for an accent. `bars` gives the clicks per bar. */
+  const accentsOf = (tex: string, bars: ReadonlyArray<number>) => {
+    const clicks = scoreClicks(scoreOf(tex), options({ bars: { first: 0, last: bars.length - 1 } }))!
+    const marks = [...clicks.clicks].map((click) => (click.accent ? "x" : ".")).join("")
+    let at = 0
+    return { bars: bars.map((n) => marks.slice(at, (at += n))), countIn: clicks.countIn.accents }
+  }
+
+  test("an odd meter with no grouping in the score is accented in 2s ending in a 3, count-in too", () => {
+    expect(accentsOf("\\ts 7 8 r.16 | \\ts 15 16 r.16 | \\ts 5 4 r.16", [7, 15, 5])).toEqual({
+      bars: ["x.x.x..", "x.x.x.x.x.x.x..", "x.x.."],
+      countIn: [0, 2, 4],
+    })
+  })
+
+  test("a grouping written in the score wins, and carries on to later bars it fits", () => {
+    const tex = "\\ts 7 8 \\beaming (8 3 2 2) r.16 | r.16 | \\ts 4 4 r.16 | \\ts 4 4 \\beaming (8 3 3 2) r.16"
+    // 4/4 does not fit the 7/8 grouping; 3+3+2 eighths puts a group start between quarter clicks.
+    expect(accentsOf(tex, [7, 7, 4, 4]).bars).toEqual(["x..x.x.", "x..x.x.", "x...", "x..x"])
+  })
+
+  test("groups no longer than a click add no accents", () => {
+    const tex = "\\ts 4 4 \\beaming (8 2 2 2 2) r.16 | \\ts 6 8 r.16 | \\ts 9 8 r.16"
+    expect(accentsOf(tex, [4, 2, 3]).bars).toEqual(["x...", "x.", "x.."])
   })
 })

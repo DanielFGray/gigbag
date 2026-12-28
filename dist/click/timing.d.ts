@@ -9,17 +9,26 @@ export type Subdivision = 1 | 2 | 3 | 4;
 export interface TimeSignature {
     readonly numerator: number;
     readonly denominator: number;
+    /** The beat groups the score writes for the bar (its beaming), as lengths in 16th notes that fill it. */
+    readonly grouping?: ReadonlyArray<number>;
 }
 /**
  * The click options a time signature implies. A simple meter clicks each written beat: the numerator, with
- * `subdivision` 1. A compound meter (an eighth or shorter denominator, and a numerator of 6, 9, 12 and so on)
+ * `subdivision` 1. A compound meter (an eighth or shorter denominator, and a numerator of 6, 9, 12, 18 and so on)
  * clicks its dotted beats, a third of the numerator, with `subdivision` 3 to score the eighths inside each. 3/8 has
- * one dotted beat per bar, which is too few to click, so it counts as simple.
+ * one dotted beat per bar, which is too few to click, so it counts as simple. 15/8 and 15/16 count as odd meters,
+ * not compound: every written beat clicks (`beatGroups` gives their accents).
  */
 export declare const clickOptionsOfTimeSignature: ({ numerator, denominator, }: TimeSignature) => {
     readonly beatsPerBar: number;
     readonly subdivision: Subdivision;
 };
+/**
+ * The groups a bar of the meter falls into, as lengths in 16th notes: the score's `grouping` when it has one,
+ * otherwise the dotted beats of a compound meter, 2s ending in a 3 for an odd meter of 5 beats or more, and the
+ * whole bar for the rest. The click accents where they start, and a take's note values show them.
+ */
+export declare const beatGroups: (meter: TimeSignature) => ReadonlyArray<number>;
 export interface Hit {
     /** Signed error in milliseconds: negative is early, positive is late. */
     readonly offsetMs: number;

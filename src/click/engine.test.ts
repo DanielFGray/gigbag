@@ -52,7 +52,7 @@ const makeFakeAudioContext = (sampleRate = 48000) => {
 }
 
 const finiteClicks = (beats: number, secondsPerBeat = 0.01): Clicks => ({
-  countIn: { beats, beatsPerBar: 4, secondsPerBeat },
+  countIn: { beats, beatsPerBar: 4, accents: [0], secondsPerBeat },
   startSeconds: beats * secondsPerBeat,
   clicks: [{ seconds: beats * secondsPerBeat, accent: true }],
 })
