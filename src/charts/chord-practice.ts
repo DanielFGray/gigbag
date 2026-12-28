@@ -64,13 +64,20 @@ type Token = { readonly text: string; readonly start: number; readonly end: numb
 /** `x2`, `(x3)`: the line is played that many times. */
 const REPEAT = /^\(?x(\d+)\)?$/
 
-/** Maximum expanded slots and bars in a practice chart. */
-const MAX_CHART_SLOTS = 10_000
+/**
+ * The most a chart may hold with its repeats played out, which bounds the work
+ * of grading: each chord, beat slash and empty bar counts one, and so does a
+ * line without any. Ten minutes of 4/4 at 200 bpm with every beat written fits.
+ */
+const MAX_CHART_SLOTS = 2_000
 
 /**
  * The chord changes of a drawn chart (`renderLyrics`, so in the key shown).
  * A bar's chords share it evenly; in a bar with beat slashes, each chord or
  * slash is one beat. N.C. and names that spell no chord ask for nothing.
+ *
+ * Throws a RangeError for a chart too long to practise once its repeats
+ * (`x2`) are played out, so guard the call on a chart a person pasted.
  */
 export function chordPractice(lines: ReadonlyArray<ChartLine>, beatsPerBar: number): ChordPractice {
   const changes: Array<ChordChange> = []
@@ -98,7 +105,11 @@ export function chordPractice(lines: ReadonlyArray<ChartLine>, beatsPerBar: numb
         1,
         bars.reduce((sum, bar) => sum + Math.max(1, bar.length), 0),
       )
-    if (expanded > MAX_CHART_SLOTS) throw new RangeError("Chord practice chart exceeds 10,000 expanded slots")
+    if (expanded > MAX_CHART_SLOTS) {
+      throw new RangeError(
+        `The chart is too long to practise: over ${MAX_CHART_SLOTS} chords and beats with its repeats`,
+      )
+    }
     for (let time = 0; time < times; time++) {
       for (const bar of bars) {
         const slashed = bar.some((token) => token.text === "/")
@@ -182,20 +193,24 @@ const detail = (chord: Spelling) => chord.required.length + (chord.bass === chor
 /**
  * For each change, the strums the player changed to it on. A strum is taken
  * for the chart's chords that say most about it, so a D7 is not also a D, and
- * a change is where a strum is taken for a chord the one before was not.
+ * a change is where a strum is taken for a chord the one before was not. The
+ * strums are read once for each different chord, however often it is written.
  */
 function changesTo(
   changes: ReadonlyArray<ChordChange>,
   strums: ReadonlyArray<Strum>,
 ): ReadonlyArray<ReadonlyArray<boolean>> {
-  const chart = [...new Map(changes.map((change) => [change.chord, change.spelling])).values()]
+  const chart = [...new Map(changes.map((change) => [change.chord, change.spelling]))]
   const most = strums.map((strum) =>
-    chart.reduce((best, chord) => (names(strum, chord) ? Math.max(best, detail(chord)) : best), 0),
+    chart.reduce((best, [, chord]) => (names(strum, chord) ? Math.max(best, detail(chord)) : best), 0),
   )
-  return changes.map(({ spelling }) => {
-    const taken = strums.map((strum, j) => detail(spelling) === most[j] && names(strum, spelling))
-    return taken.map((is, j) => is && taken[j - 1] !== true)
-  })
+  const starts = new Map(
+    chart.map(([name, spelling]) => {
+      const taken = strums.map((strum, j) => detail(spelling) === most[j] && names(strum, spelling))
+      return [name, taken.map((is, j) => is && taken[j - 1] !== true)]
+    }),
+  )
+  return changes.map((change) => starts.get(change.chord)!)
 }
 
 /**
@@ -248,11 +263,12 @@ function matchChanges(
 const REACH_BEATS = 4
 
 /**
- * Rehearsal along a click: match as many changes in order as possible,
- * minimizing total timing error, between the
- * beats of the changes either side, or null. `beats` are `chordPractice`'s,
- * `bpm` the click's, and `notes` are on the click's clock (`transcribeTake`),
- * where 0 is the chart's first beat.
+ * Rehearsal along a click: when each change was heard and how far from its
+ * beat, or null for a chord missed or played wrong. A change is looked for
+ * within four beats of its own, between the beats of the changes either side.
+ * As many are matched in chart order as can be, with the least total timing
+ * error. `beats` are `chordPractice`'s, `bpm` the click's, and `notes` are on
+ * the click's clock (`transcribeTake`), where 0 is the chart's first beat.
  */
 export function timeChords(
   changes: ReadonlyArray<ChordChange>,

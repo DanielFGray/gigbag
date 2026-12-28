@@ -92,10 +92,17 @@ describe("own-pace chord practice", () => {
     expect(follow("[Am]one", picked)).toEqual([900])
   })
 
-  test("repeat expansion is bounded before iterating", () => {
-    expect(() => practiceOf("[C] [G] [x10001]")).toThrow(RangeError)
-    expect(() => practiceOf("[C] [G] [x6000]")).toThrow(RangeError)
+  test("a chart may hold 2,000 chords with its repeats played out, and no more", () => {
+    expect(practiceOf("[C] [G] [x1000]").changes).toHaveLength(2000)
+    expect(() => practiceOf("[C] [G] [x1001]")).toThrow(RangeError)
+    expect(() => practiceOf("[C]a [x1000]\n[G]b [x1001]")).toThrow(RangeError)
     expect(() => practiceOf("[C] [G] [x99999999999999999999]")).toThrow(RangeError)
+  })
+
+  test("a chord written again before another is one change", () => {
+    // Nothing audible marks the second C, so a player who holds it has missed nothing.
+    expect(follow("[C]a [C]b [G]c", playing("C", "G"))).toEqual([0, 1000])
+    expect(follow("[C]a [x2]\n[G]b", playing("C", "G"))).toEqual([0, 1000])
   })
 
   test("N.C., bar lines and a repeated line", () => {
@@ -143,6 +150,16 @@ describe("chord practice against a click", () => {
   test("a heard chord more than four beats from its due time is missed", () => {
     const { changes, beats } = practiceOf("[|] [Am] [|]")
     expect(timeChords(changes, beats!, strum(2500, "Am"), 120)).toEqual([null])
+  })
+
+  test("a chord heard past the beat of the change either side of it is missed", () => {
+    // 120 bpm: C is due at 0, G at 1000 and F at 2000 ms, all within four beats of each other.
+    const { changes, beats } = practiceOf("[|] [C] [G] [|] [F] [|]")
+    const timed = (atMs: number, shape: keyof typeof SHAPES) => timeChords(changes, beats!, strum(atMs, shape), 120)
+    expect(timed(900, "C")).toEqual([{ atMs: 900, offsetMs: 900 }, null, null])
+    expect(timed(1100, "C")).toEqual([null, null, null])
+    expect(timed(1100, "F")).toEqual([null, null, { atMs: 1100, offsetMs: -900 }])
+    expect(timed(900, "F")).toEqual([null, null, null])
   })
 
   test("the chart's tempo and meter set the click", () => {

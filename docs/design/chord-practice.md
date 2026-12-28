@@ -8,7 +8,7 @@ A chart puts chords over words and usually writes no rhythm, so what is checked 
 
 - A chord written again before another is one change: nothing audible marks the second.
 - N.C., and a name that spells no chord (an optional chord in parentheses is one), ask for nothing.
-- `x2` on a line plays that line twice. Practice rejects charts with more than 10,000 expanded slots (including empty bars), before expanding the repeats.
+- `x2` on a line plays that line twice. Grading takes time in proportion to the changes times the strums, so a chart may hold at most 2,000 chords, beat slashes and empty bars with its repeats played out (a line without any counts one): ten minutes of 4/4 at 200 bpm with every beat written. `chordPractice` throws a RangeError for a longer one, before it plays out the repeats.
 - Tab and phrase lines hold no chords.
 
 ## Two modes

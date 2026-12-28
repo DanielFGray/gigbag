@@ -38,6 +38,9 @@ export declare function chartClick(source: string): {
  * The chord changes of a drawn chart (`renderLyrics`, so in the key shown).
  * A bar's chords share it evenly; in a bar with beat slashes, each chord or
  * slash is one beat. N.C. and names that spell no chord ask for nothing.
+ *
+ * Throws a RangeError for a chart too long to practise once its repeats
+ * (`x2`) are played out, so guard the call on a chart a person pasted.
  */
 export declare function chordPractice(lines: ReadonlyArray<ChartLine>, beatsPerBar: number): ChordPractice;
 /**
@@ -48,10 +51,11 @@ export declare function chordPractice(lines: ReadonlyArray<ChartLine>, beatsPerB
  */
 export declare function followChords(changes: ReadonlyArray<ChordChange>, notes: ReadonlyArray<PitchNote>): ReadonlyArray<number | null>;
 /**
- * Rehearsal along a click: match as many changes in order as possible,
- * minimizing total timing error, between the
- * beats of the changes either side, or null. `beats` are `chordPractice`'s,
- * `bpm` the click's, and `notes` are on the click's clock (`transcribeTake`),
- * where 0 is the chart's first beat.
+ * Rehearsal along a click: when each change was heard and how far from its
+ * beat, or null for a chord missed or played wrong. A change is looked for
+ * within four beats of its own, between the beats of the changes either side.
+ * As many are matched in chart order as can be, with the least total timing
+ * error. `beats` are `chordPractice`'s, `bpm` the click's, and `notes` are on
+ * the click's clock (`transcribeTake`), where 0 is the chart's first beat.
  */
 export declare function timeChords(changes: ReadonlyArray<ChordChange>, beats: ReadonlyArray<number>, notes: ReadonlyArray<PitchNote>, bpm: number): ReadonlyArray<TimedChord | null>;
