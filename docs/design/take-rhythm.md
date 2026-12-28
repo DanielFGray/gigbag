@@ -65,6 +65,14 @@ An onset with no heard pitch is a dead note, held to the next note.
 
 The tuning is the track's. Pitches it cannot hold together are left out and reported in `leftOut`, lower pitches kept.
 
+## Chord names
+
+`nameChord` (charts/chord-name) names a set of three or more notes, and `takeTex` (charts/take) writes the names above the staff's notes, in alphaTex's `ch` beat property. A name is written where it changes the chord sounding, as in worked-out chords: a note with no name does not end a chord, and a power chord on its root is no change.
+
+The namer is the reverse of `spell`: it spells every root with every quality it knows and takes the simplest spelling that holds exactly the notes heard. Simplest means, in cost: a plainer suffix, fewer tones the name has and the notes lack (a missing 5th costs most), and the root in the bass. So C E G A is C6 over a C and Am7 over an A. On a tie the root nearest above the bass wins. A lowest note outside the chord above it is a slash bass (C/D), when every tone of that chord sounds, in three notes or more.
+
+Altered chords (7b9, 7#5) are not in the list: their notes get no name, or the name of a chord over a bass outside it. A 7th chord played without its 3rd, a common guitar shape, gets no name either (E B D, C G Bb). The song's key is not used, so roots and sharps or flats are spelled as charts usually write them.
+
 ## Limits
 
 - At fast tempos a tuplet and its 16th neighbours are closer than a player's timing. From about 180 BPM a lone triplet among 16ths reads as 16ths, usually with a flag. A longer run is read as triplets.

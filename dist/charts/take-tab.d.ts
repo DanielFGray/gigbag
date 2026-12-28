@@ -14,4 +14,4 @@ export type TakeTab = {
  * `onsetsMs`, and `tuning` the pitch of each open string of the track, lowest
  * string first. A note with no playable pitch is written as a dead note.
  */
-export declare function takeTab({ grid, onsetsMs }: TakeReading, heard: ReadonlyArray<OnsetPitches | null>, tuning?: ReadonlyArray<number>): TakeTab;
+export declare function takeTab({ staff, onsetsMs }: TakeReading, heard: ReadonlyArray<OnsetPitches | null>, tuning?: ReadonlyArray<number>): TakeTab;

@@ -22,13 +22,13 @@ export type TakeTab = {
  * string first. A note with no playable pitch is written as a dead note.
  */
 export function takeTab(
-  { grid, onsetsMs }: TakeReading,
+  { staff, onsetsMs }: TakeReading,
   heard: ReadonlyArray<OnsetPitches | null>,
   tuning: ReadonlyArray<number> = STANDARD_TUNING,
 ): TakeTab {
   if (heard.length !== onsetsMs.length)
     throw new Error(`The take has ${onsetsMs.length} notes, and pitches for ${heard.length}.`)
-  if (grid === null) return { tex: null, leftOut: [] }
+  if (staff === null) return { tex: null, leftOut: [] }
   const shapes = fingering(
     heard.map((note) => note?.pitches ?? []),
     tuning,
@@ -36,7 +36,7 @@ export function takeTab(
   // alphaTex counts strings from the highest, which is 1.
   const stringOf = (index: number) => tuning.length - index
   const openStrings = tuning.toReversed().map((pitch) => model.Tuning.getTextForTuning(pitch, true))
-  const tex = writeStaff(grid, {
+  const tex = writeStaff(staff, {
     header: `\\staff {tabs}\n\\tuning ${openStrings.join(" ")}`,
     note: (i, tied) => {
       const tie = tied ? "{t}" : ""
@@ -45,6 +45,7 @@ export function takeTab(
       return notes.length === 1 ? notes[0]! : `(${notes.join(" ")})`
     },
     soundsMs: (i) => (shapes[i]!.length === 0 ? undefined : heard[i]!.soundsMs),
+    chords: [],
   })
   const leftOut = heard.flatMap((note, onset) => {
     const played = new Set(shapes[onset]!.map((p) => tuning[p.string]! + p.fret))
