@@ -1,7 +1,6 @@
 import { Duration, Effect, Queue, Schema, Scope, Stream } from "effect"
 import { ACCENT_GAIN, BEAT_GAIN, CLICK_ONSET_SECONDS, clickWaveform } from "./click.ts"
 import { type Click, type Clicks, playOrder } from "./clicks.ts"
-import { PitchTracker, type PitchPoint } from "./pitch.ts"
 import { Session, type SessionEvent, type SessionPlan } from "./session.ts"
 import { CAPTURE_PROCESSOR_NAME, CAPTURE_WORKLET_PATH } from "./capture-worklet.ts"
 
@@ -36,13 +35,6 @@ export type ClickEvent =
    * from these on the click's own clock.
    */
   | { readonly _tag: "Captured"; readonly start: number; readonly samples: Float32Array }
-  /**
-   * A live single-note pitch estimate from the captured samples, for feedback
-   * only (the pitch trace and the tuner). `atMs` is on the same clock as
-   * `Note.atMs`, so it includes the speaker-to-mic latency. The grade never
-   * reads this.
-   */
-  | { readonly _tag: "Pitch"; readonly pitch: PitchPoint }
   /** A click is sounding now. Beat 0 is the first click of the count-in. */
   | { readonly _tag: "Beat"; readonly beat: number }
   | { readonly _tag: "Failed"; readonly reason: string }
@@ -179,7 +171,6 @@ const hearMic = (
     )
 
     const session = new Session(plan)
-    const pitches = new PitchTracker(plan.sampleRate)
     // The capture node outputs silence; its link to the destination keeps the browser running it.
     const capture = new AudioWorkletNode(context, CAPTURE_PROCESSOR_NAME, { numberOfInputs: 1, numberOfOutputs: 1 })
     let peak = 0
@@ -195,8 +186,6 @@ const hearMic = (
       }
       try {
         for (const heard of session.hear(event.data.samples, event.data.start)) emit(heard)
-        for (const { frame, ...pitch } of pitches.push(event.data.samples, event.data.start))
-          emit({ _tag: "Pitch", pitch: { ...pitch, atMs: ((frame - plan.startFrame) / plan.sampleRate) * 1000 } })
       } catch (cause) {
         // A fault in the analysis ends the take where the player can see it, not in silence.
         capture.port.onmessage = null

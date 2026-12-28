@@ -11,8 +11,9 @@
  * the first lag under the threshold, refined by parabolic interpolation.
  * The signal is boxcar-averaged down to about 24 kHz first, which cuts the
  * work while keeping guitar pitch well below Nyquist. A reading is computed at
- * most every 10 ms once the 37 ms history buffer has filled, so a new note is
- * answered within about 50 ms.
+ * most every 10 ms once the 37 ms history buffer has filled. The worklet sends
+ * 1024-frame blocks, so a reading also waits up to 23 ms for its block's end:
+ * an open string reads right at most 65 ms after it starts, the low E slowest.
  */
 /** Fractional MIDI note number of `hz`, with A4 (69) at 440 Hz. */
 const midiOfHz = (hz) => 69 + 12 * Math.log2(hz / 440);
@@ -139,13 +140,7 @@ export class PitchTracker {
             let shift = curvature !== 0 ? (0.5 * (before - after)) / curvature : 0;
             if (!(shift >= -1 && shift <= 1))
                 shift = 0;
-            const hz = this.analysisRate / (lag + shift);
-            return {
-                frame,
-                hz,
-                midi: midiOfHz(hz),
-                clarity: Math.max(0, Math.min(1, 1 - normalised[lag])),
-            };
+            return { frame, midi: midiOfHz(this.analysisRate / (lag + shift)) };
         }
         return undefined;
     }

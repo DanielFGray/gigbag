@@ -1,88 +1,19 @@
 import { afterEach, describe, expect, it } from "bun:test"
 import { Deferred, Effect, Fiber, Stream } from "effect"
+import { TestClock } from "effect/testing"
+import { installFakeMic, makeFakeAudioContext, restoreAudio } from "../../test/fake-mic.ts"
 import { CLICK_ONSET_SECONDS, clickWaveform } from "./click.ts"
 import type { Clicks } from "./clicks.ts"
 import { clickTrack } from "./engine.ts"
-import type { PitchPoint } from "./pitch.ts"
-import type { SessionPlan } from "./session.ts"
 
-const originalAudioContext = globalThis.AudioContext
 const originalSetTimeout = globalThis.setTimeout
 const originalClearTimeout = globalThis.clearTimeout
-const originalWorkletNode = globalThis.AudioWorkletNode
-const originalMediaDevices = Object.getOwnPropertyDescriptor(navigator, "mediaDevices")
 
 afterEach(() => {
-  globalThis.AudioContext = originalAudioContext
+  restoreAudio()
   globalThis.setTimeout = originalSetTimeout
   globalThis.clearTimeout = originalClearTimeout
-  globalThis.AudioWorkletNode = originalWorkletNode
-  if (originalMediaDevices) Object.defineProperty(navigator, "mediaDevices", originalMediaDevices)
-  else Reflect.deleteProperty(navigator, "mediaDevices")
 })
-
-const makeFakeAudioContext = (sampleRate = 48000) => {
-  let closed = false
-  return {
-    get closed() {
-      return closed
-    },
-    sampleRate,
-    currentTime: 0,
-    outputLatency: 0,
-    baseLatency: 0,
-    destination: {},
-    resume: () => Promise.resolve(),
-    close: () => {
-      closed = true
-      return Promise.resolve()
-    },
-    createBuffer: (_channels: number, length: number) => ({
-      length,
-      copyToChannel: () => {},
-    }),
-    createGain: () => ({
-      gain: { value: 0 },
-      connect: (next: unknown) => next,
-    }),
-    createBufferSource: () => ({
-      buffer: null as unknown,
-      connect: (next: unknown) => next,
-      start: () => {},
-    }),
-  }
-}
-
-/** Installs a browser whose mic the test plays: `play` hands the engine one captured block once the mic is `open`. */
-const installFakeMic = () => {
-  const context = makeFakeAudioContext()
-  const port: { onmessage: ((event: { data: unknown }) => void) | null } = { onmessage: null }
-  const open = Deferred.makeUnsafe<void>()
-  const mic = { context, open, stopped: false, play }
-  function play(start: number, samples: Float32Array) {
-    port.onmessage!({ data: { start, samples } })
-  }
-  Object.assign(context, {
-    audioWorklet: { addModule: () => Promise.resolve() },
-    createMediaStreamSource: () => ({ connect: () => Deferred.doneUnsafe(open, Effect.void) }),
-  })
-  globalThis.AudioContext = class {
-    constructor() {
-      return context
-    }
-  } as unknown as typeof AudioContext
-  globalThis.AudioWorkletNode = class {
-    port = port
-    connect() {}
-    disconnect() {}
-  } as unknown as typeof AudioWorkletNode
-  const track = { label: "fake mic", getSettings: () => ({}), stop: () => (mic.stopped = true) }
-  Object.defineProperty(navigator, "mediaDevices", {
-    configurable: true,
-    value: { getUserMedia: () => Promise.resolve({ getTracks: () => [track], getAudioTracks: () => [track] }) },
-  })
-  return mic
-}
 
 const finiteClicks = (beats: number, secondsPerBeat = 0.01): Clicks => ({
   countIn: { beats, beatsPerBar: 4, accents: [0], secondsPerBeat },
@@ -146,44 +77,20 @@ describe("clickTrack", () => {
           }),
           Effect.forkScoped,
         )
+        yield* Deferred.await(mic.open)
+        // The context's clock stands still, so the three clicks wait 150, 160 and 170 ms in turn.
+        yield* TestClock.adjust("500 millis")
         yield* Deferred.await(lastBeat)
-        yield* Effect.sleep("100 millis")
+        yield* TestClock.adjust("1 minute")
         expect(mic.stopped).toBe(false)
         // A note played on the last beat still reaches the take.
         mic.play(0, new Float32Array(1024))
         yield* Deferred.await(captured)
         yield* Fiber.interrupt(fiber)
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
     )
     expect(mic.stopped).toBe(true)
     expect(mic.context.closed).toBe(true)
-  })
-
-  it("times live pitch on the run's clock, counted from its first beat", async () => {
-    const mic = installFakeMic()
-    const started = Deferred.makeUnsafe<SessionPlan>()
-    const heard = Deferred.makeUnsafe<PitchPoint>()
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        yield* clickTrack({ clicks: finiteClicks(2, 0.01), listen: true }).pipe(
-          Stream.runForEach((event) => {
-            if (event._tag === "Started") return Deferred.succeed(started, event.plan)
-            if (event._tag === "Pitch") return Deferred.succeed(heard, event.pitch)
-            return Effect.void
-          }),
-          Effect.forkScoped,
-        )
-        const plan = yield* Deferred.await(started)
-        yield* Deferred.await(mic.open)
-        // An A4 that starts a second into the run.
-        const a4 = Float32Array.from({ length: 4096 }, (_, i) => 0.2 * Math.sin((2 * Math.PI * 440 * i) / 48000))
-        mic.play(plan.startFrame + 48000, a4)
-        const pitch = yield* Deferred.await(heard)
-        expect(pitch.midi).toBeCloseTo(69, 1)
-        expect(pitch.atMs).toBeGreaterThan(1000)
-        expect(pitch.atMs).toBeLessThan(1050)
-      }).pipe(Effect.scoped),
-    )
   })
 
   it("clears pending beat timers when interrupted", async () => {

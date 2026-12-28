@@ -32,7 +32,7 @@ export interface UseClickTrack {
   readonly take: Take
   /** The take's notes against the click, once the count-in has measured the delay. */
   readonly hits: ReadonlyArray<Hit>
-  /** The pitch the mic hears, for `Tuner` and `PitchTrace`: feedback only, never graded. Cleared when a take starts. */
+  /** The pitch the mic hears, for `Tuner` and `PitchTrace`: feedback only, never graded. A new one for each take. */
   readonly pitch: LivePitch
   /** Every input the browser offers; empty on the server and on a page that is not secure. */
   readonly mics: ReadonlyArray<Mic>
@@ -46,13 +46,14 @@ export interface UseClickTrack {
  */
 export function useClickTrack({ mode, bpm, beatsPerBar, subdivision, micId }: UseClickTrackOptions): UseClickTrack {
   const [take, setTake] = useState<Take>(NEW_TAKE)
-  const [pitch] = useState(() => new PitchFeed())
+  const [pitch, setPitch] = useState<LivePitch>(() => new PitchFeed())
   const mics = useMics(take.device)
 
   useEffect(() => {
     if (mode === "off") return
     setTake(NEW_TAKE)
-    pitch.clear()
+    const feed = new PitchFeed()
+    setPitch(feed)
     const options = {
       clicks: steadyClicks(bpm, beatsPerBar),
       listen: mode === "listen",
@@ -61,8 +62,8 @@ export function useClickTrack({ mode, bpm, beatsPerBar, subdivision, micId }: Us
     const fiber = Effect.runFork(
       Stream.runForEach(clickTrack(options), (event) =>
         Effect.sync(() => {
-          if (event._tag === "Pitch") pitch.add(event.pitch)
-          else setTake((take) => takeStep(take, event))
+          feed.hear(event)
+          setTake((take) => takeStep(take, event))
         }),
       ),
     )
@@ -70,8 +71,9 @@ export function useClickTrack({ mode, bpm, beatsPerBar, subdivision, micId }: Us
       Effect.runFork(Fiber.interrupt(fiber))
       // The take stays on show; only what is live about it ends.
       setTake((take) => ({ ...take, beat: null, level: 0 }))
+      feed.end()
     }
-  }, [mode, bpm, beatsPerBar, micId, pitch])
+  }, [mode, bpm, beatsPerBar, micId])
 
   // The mic level updates the take about ten times a second; the hits change only with a note.
   const { notesMs, latencyMs } = take

@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
-import { act } from "react"
+import { fixedPitch } from "../../test/fixed-pitch.ts"
 import { render } from "../../test/render.tsx"
-import { KEPT_READINGS, PitchFeed } from "./live-pitch.ts"
+import { KEPT_READINGS } from "./live-pitch.ts"
 import { PitchTrace } from "./pitch-trace.tsx"
 
 let mounted: ReturnType<typeof render> | undefined
@@ -12,11 +12,8 @@ afterEach(() => {
 
 const parts = (name: string) => [...mounted!.host.querySelectorAll<SVGElement>(`[data-part='${name}']`)]
 const num = (el: Element, attribute: string) => Number.parseFloat(el.getAttribute(attribute)!)
-const feed = (...readings: ReadonlyArray<readonly [atMs: number, midi: number]>) => {
-  const pitch = new PitchFeed()
-  for (const [atMs, midi] of readings) pitch.add({ atMs, midi, hz: 440 * 2 ** ((midi - 69) / 12), clarity: 1 })
-  return pitch
-}
+const feed = (...readings: ReadonlyArray<readonly [atMs: number, midi: number]>) =>
+  fixedPitch(...readings.map(([atMs, midi]) => ({ atMs, midi })))
 
 const written = [
   { atMs: 0, durationMs: 500, pitches: [40] },
@@ -24,8 +21,11 @@ const written = [
 ]
 
 test("a pitch played as written runs along its note's bar, once the latency is taken off", () => {
-  const pitch = feed([100, 40], [140, 40])
-  mounted = render(<PitchTrace expected={written} pitch={pitch} fromMs={0} toMs={1000} latencyMs={100} />)
+  const heard = [
+    [100, 40],
+    [140, 40],
+  ] as const
+  mounted = render(<PitchTrace expected={written} pitch={feed(...heard)} fromMs={0} toMs={1000} latencyMs={100} />)
   const [low, , high] = parts("expected")
   expect([num(low!, "x"), num(low!, "width")]).toEqual([0, 50])
   expect(num(high!, "x")).toBe(50)
@@ -35,7 +35,9 @@ test("a pitch played as written runs along its note's bar, once the latency is t
   expect(num(parts("point")[0]!, "cx")).toBe(4)
   expect(num(parts("point")[0]!, "cy")).toBeCloseTo(middle(low!), 5)
 
-  act(() => pitch.add({ atMs: 700, midi: 52, hz: 164.81, clarity: 1 }))
+  mounted.rerender(
+    <PitchTrace expected={written} pitch={feed(...heard, [700, 52])} fromMs={0} toMs={1000} latencyMs={100} />,
+  )
   expect(num(parts("point")[0]!, "cx")).toBe(60)
   expect(num(parts("point")[0]!, "cy")).toBeCloseTo(middle(high!), 5)
   // The silence between the notes breaks the line.

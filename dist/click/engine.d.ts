@@ -1,6 +1,5 @@
 import { Stream } from "effect";
 import { type Clicks } from "./clicks.ts";
-import { type PitchPoint } from "./pitch.ts";
 import { type SessionEvent, type SessionPlan } from "./session.ts";
 /**
  * `clicks` is what the click plays: `steadyClicks` for one tempo until
@@ -37,16 +36,6 @@ export type ClickEvent = SessionEvent
     readonly _tag: "Captured";
     readonly start: number;
     readonly samples: Float32Array;
-}
-/**
- * A live single-note pitch estimate from the captured samples, for feedback
- * only (the pitch trace and the tuner). `atMs` is on the same clock as
- * `Note.atMs`, so it includes the speaker-to-mic latency. The grade never
- * reads this.
- */
- | {
-    readonly _tag: "Pitch";
-    readonly pitch: PitchPoint;
 }
 /** A click is sounding now. Beat 0 is the first click of the count-in. */
  | {

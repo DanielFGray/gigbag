@@ -11,27 +11,16 @@
  * the first lag under the threshold, refined by parabolic interpolation.
  * The signal is boxcar-averaged down to about 24 kHz first, which cuts the
  * work while keeping guitar pitch well below Nyquist. A reading is computed at
- * most every 10 ms once the 37 ms history buffer has filled, so a new note is
- * answered within about 50 ms.
+ * most every 10 ms once the 37 ms history buffer has filled. The worklet sends
+ * 1024-frame blocks, so a reading also waits up to 23 ms for its block's end:
+ * an open string reads right at most 65 ms after it starts, the low E slowest.
  */
-/** What the tracker heard at one moment. */
-export interface Pitch {
-    /** Fundamental frequency in Hz. */
-    readonly hz: number;
-    /** Fractional MIDI note number: A4 is 69, 440 Hz. */
-    readonly midi: number;
-    /** YIN's clarity, 0 to 1: 1 is a perfectly periodic waveform. */
-    readonly clarity: number;
-}
 /** A pitch timed on the AudioContext frame clock. */
-export interface PitchReading extends Pitch {
+export interface PitchReading {
     /** Context frame just past the newest sample the reading used. */
     readonly frame: number;
-}
-/** A pitch on a take's clock, for a trace or a tuner. */
-export interface PitchPoint extends Pitch {
-    /** Milliseconds after the run's first beat, like `Note.atMs`; includes speaker-to-mic latency. */
-    readonly atMs: number;
+    /** Fractional MIDI note number: A4 is 69, 440 Hz. */
+    readonly midi: number;
 }
 export declare class PitchTracker {
     readonly sampleRate: number;

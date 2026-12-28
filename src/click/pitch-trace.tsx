@@ -1,6 +1,5 @@
 import { partProps, type Parts } from "../player/parts.ts"
-import { type LivePitch, usePitchReadings } from "./live-pitch.ts"
-import type { PitchPoint } from "./pitch.ts"
+import { type LivePitch, type PitchPoint, usePitchReadings } from "./live-pitch.ts"
 import { noteName } from "./tuning.ts"
 
 /** A written note to play against, such as `ScoreOnset`. Times count from the run's first beat. */
@@ -116,11 +115,9 @@ export function PitchTrace({ expected, pitch, fromMs, toMs, latencyMs, height = 
   )
 }
 
-type Placed = Pick<PitchPoint, "atMs" | "midi">
-
 /** The readings in unbroken strokes: a silence longer than MAX_GAP_MS lifts the pen. */
-const strokesOf = (readings: ReadonlyArray<Placed>): ReadonlyArray<ReadonlyArray<Placed>> => {
-  const strokes: Array<Array<Placed>> = []
+const strokesOf = (readings: ReadonlyArray<PitchPoint>): ReadonlyArray<ReadonlyArray<PitchPoint>> => {
+  const strokes: Array<Array<PitchPoint>> = []
   let last = -Infinity
   for (const reading of readings) {
     if (reading.atMs - last > MAX_GAP_MS) strokes.push([])

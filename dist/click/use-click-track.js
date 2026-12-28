@@ -12,30 +12,30 @@ import { NEW_TAKE, takeHits, takeStep } from "./take.js";
  */
 export function useClickTrack({ mode, bpm, beatsPerBar, subdivision, micId }) {
     const [take, setTake] = useState(NEW_TAKE);
-    const [pitch] = useState(() => new PitchFeed());
+    const [pitch, setPitch] = useState(() => new PitchFeed());
     const mics = useMics(take.device);
     useEffect(() => {
         if (mode === "off")
             return;
         setTake(NEW_TAKE);
-        pitch.clear();
+        const feed = new PitchFeed();
+        setPitch(feed);
         const options = {
             clicks: steadyClicks(bpm, beatsPerBar),
             listen: mode === "listen",
             ...(micId === null ? {} : { micId }),
         };
         const fiber = Effect.runFork(Stream.runForEach(clickTrack(options), (event) => Effect.sync(() => {
-            if (event._tag === "Pitch")
-                pitch.add(event.pitch);
-            else
-                setTake((take) => takeStep(take, event));
+            feed.hear(event);
+            setTake((take) => takeStep(take, event));
         })));
         return () => {
             Effect.runFork(Fiber.interrupt(fiber));
             // The take stays on show; only what is live about it ends.
             setTake((take) => ({ ...take, beat: null, level: 0 }));
+            feed.end();
         };
-    }, [mode, bpm, beatsPerBar, micId, pitch]);
+    }, [mode, bpm, beatsPerBar, micId]);
     // The mic level updates the take about ten times a second; the hits change only with a note.
     const { notesMs, latencyMs } = take;
     const hits = useMemo(() => takeHits({ notesMs, latencyMs }, bpm, subdivision), [notesMs, latencyMs, bpm, subdivision]);

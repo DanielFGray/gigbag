@@ -1,16 +1,16 @@
 import { createElement as _createElement } from "react";
 import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
 import { partProps } from "../player/parts.js";
-import { usePitchReadings } from "./live-pitch.js";
+import { useSoundingPitch } from "./live-pitch.js";
 import { GUITAR_STRINGS, noteName, signedCents, tunePitch } from "./tuning.js";
 /**
- * A tuner for the newest pitch reading: the note name and how many cents it is
+ * A tuner for the pitch sounding now: the note name and how many cents it is
  * off, with a needle and the words to tune up or down, never colour alone. In
- * guitar mode it also names the string.
+ * guitar mode it also names the string. In silence it asks for a note.
  */
 export function Tuner({ pitch, mode = "guitar", onMode, parts }) {
-    const reading = usePitchReadings(pitch).at(-1);
-    const tuned = reading === undefined ? null : tunePitch(reading.midi, mode);
+    const reading = useSoundingPitch(pitch);
+    const tuned = reading === null ? null : tunePitch(reading.midi, mode);
     const string = mode === "guitar" ? GUITAR_STRINGS.find(({ midi }) => midi === tuned?.targetMidi) : undefined;
     // The needle's end: halfway to the next string, at the widest, or to the next semitone.
     const range = mode === "guitar" ? 250 : 50;

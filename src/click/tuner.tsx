@@ -1,5 +1,5 @@
 import { partProps, type Parts } from "../player/parts.ts"
-import { type LivePitch, usePitchReadings } from "./live-pitch.ts"
+import { type LivePitch, useSoundingPitch } from "./live-pitch.ts"
 import { GUITAR_STRINGS, noteName, signedCents, tunePitch, type TuningMode } from "./tuning.ts"
 
 export type TunerProps = {
@@ -13,13 +13,13 @@ export type TunerProps = {
 }
 
 /**
- * A tuner for the newest pitch reading: the note name and how many cents it is
+ * A tuner for the pitch sounding now: the note name and how many cents it is
  * off, with a needle and the words to tune up or down, never colour alone. In
- * guitar mode it also names the string.
+ * guitar mode it also names the string. In silence it asks for a note.
  */
 export function Tuner({ pitch, mode = "guitar", onMode, parts }: TunerProps) {
-  const reading = usePitchReadings(pitch).at(-1)
-  const tuned = reading === undefined ? null : tunePitch(reading.midi, mode)
+  const reading = useSoundingPitch(pitch)
+  const tuned = reading === null ? null : tunePitch(reading.midi, mode)
   const string = mode === "guitar" ? GUITAR_STRINGS.find(({ midi }) => midi === tuned?.targetMidi) : undefined
   // The needle's end: halfway to the next string, at the widest, or to the next semitone.
   const range = mode === "guitar" ? 250 : 50

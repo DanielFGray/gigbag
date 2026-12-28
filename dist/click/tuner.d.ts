@@ -11,8 +11,8 @@ export type TunerProps = {
     parts?: Parts<"root" | "mode" | "note" | "target" | "cents" | "status" | "meter" | "needle" | "strings" | "string">;
 };
 /**
- * A tuner for the newest pitch reading: the note name and how many cents it is
+ * A tuner for the pitch sounding now: the note name and how many cents it is
  * off, with a needle and the words to tune up or down, never colour alone. In
- * guitar mode it also names the string.
+ * guitar mode it also names the string. In silence it asks for a note.
  */
 export declare function Tuner({ pitch, mode, onMode, parts }: TunerProps): import("react").JSX.Element;

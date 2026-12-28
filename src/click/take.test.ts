@@ -39,9 +39,4 @@ describe("a take", () => {
     expect(take.reportedLatencyMs).toBe(20)
     expect(takeHits(take, 100, 1)).toEqual([])
   })
-
-  test("live pitch changes nothing in the take, so it can neither be graded nor render the take again", () => {
-    const take = fold([...opened, { _tag: "Note", atMs: 500 }])
-    expect(takeStep(take, { _tag: "Pitch", pitch: { atMs: 510, hz: 440, midi: 69, clarity: 0.98 } })).toBe(take)
-  })
 })
