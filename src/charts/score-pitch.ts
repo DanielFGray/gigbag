@@ -192,7 +192,7 @@ export function attachPitches(
  * null.
  */
 export function gradePitch(
-  alignment: Pick<Alignment, "onsets">,
+  alignment: Pick<Alignment, "onsets" | "extra">,
   notes: ReadonlyArray<PitchNote>,
 ): ReadonlyArray<OnsetPitch | null> {
   const onsets = alignment.onsets
@@ -200,7 +200,8 @@ export function gradePitch(
     onsets.filter((onset) => onset.playedMs !== null),
     (onset) => onset.playedMs!,
   )
-  const playedMs = [...groups.keys()]
+  // The extra attacks take their own notes, so none counts against the onset beside it.
+  const playedMs = [...new Set([...groups.keys(), ...alignment.extra])]
   const byPlayed = notesByPlayed(playedMs, notes)
   const attached = new Map(playedMs.map((atMs, i) => [atMs, byPlayed[i]!]))
   const taken = new Set(byPlayed.flat())
@@ -222,16 +223,18 @@ export function gradePitch(
           matchesAny(note, accepted),
       )
     }
-    // A slide's target note starts when the glide settles, which may be well after the onset.
-    const slideTargets = new Set(targets.filter((t) => t.kind === "slide").map((t) => t.target))
-    const settled = notes.filter(
-      (note) =>
-        slideTargets.has(note.pitch) &&
-        !taken.has(note) &&
-        note.atMs > onset.playedMs! + NOTE_WINDOW_MS &&
-        note.atMs <= onset.playedMs! + onset.written.durationMs,
-    )
-    heard = [...heard, ...settled]
+    // A slide or bend may be transcribed as a second note at its target, well after the onset.
+    if (targets.length > 0) {
+      const reachable = new Set(targets.map((t) => Math.round(t.target)))
+      const settled = notes.filter(
+        (note) =>
+          reachable.has(note.pitch) &&
+          !taken.has(note) &&
+          note.atMs > onset.playedMs! + NOTE_WINDOW_MS &&
+          note.atMs <= onset.playedMs! + onset.written.durationMs,
+      )
+      heard = [...heard, ...settled]
+    }
     const groupAccepted = new Set(
       group.flatMap((written) => [...acceptedByPitch(written).values()].flatMap((set) => [...set])),
     )

@@ -44,4 +44,4 @@ export declare function attachPitches(playedMs: ReadonlyArray<number>, notes: Re
  * pitch written in one is not an extra note for another. Unplayed onsets grade
  * null.
  */
-export declare function gradePitch(alignment: Pick<Alignment, "onsets">, notes: ReadonlyArray<PitchNote>): ReadonlyArray<OnsetPitch | null>;
+export declare function gradePitch(alignment: Pick<Alignment, "onsets" | "extra">, notes: ReadonlyArray<PitchNote>): ReadonlyArray<OnsetPitch | null>;

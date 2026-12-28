@@ -146,7 +146,8 @@ export function attachPitches(playedMs, notes) {
 export function gradePitch(alignment, notes) {
     const onsets = alignment.onsets;
     const groups = Map.groupBy(onsets.filter((onset) => onset.playedMs !== null), (onset) => onset.playedMs);
-    const playedMs = [...groups.keys()];
+    // The extra attacks take their own notes, so none counts against the onset beside it.
+    const playedMs = [...new Set([...groups.keys(), ...alignment.extra])];
     const byPlayed = notesByPlayed(playedMs, notes);
     const attached = new Map(playedMs.map((atMs, i) => [atMs, byPlayed[i]]));
     const taken = new Set(byPlayed.flat());
@@ -165,13 +166,15 @@ export function gradePitch(alignment, notes) {
                 note.atMs + note.durationMs >= onset.playedMs + Math.min(40, endMs - onset.playedMs) &&
                 matchesAny(note, accepted));
         }
-        // A slide's target note starts when the glide settles, which may be well after the onset.
-        const slideTargets = new Set(targets.filter((t) => t.kind === "slide").map((t) => t.target));
-        const settled = notes.filter((note) => slideTargets.has(note.pitch) &&
-            !taken.has(note) &&
-            note.atMs > onset.playedMs + NOTE_WINDOW_MS &&
-            note.atMs <= onset.playedMs + onset.written.durationMs);
-        heard = [...heard, ...settled];
+        // A slide or bend may be transcribed as a second note at its target, well after the onset.
+        if (targets.length > 0) {
+            const reachable = new Set(targets.map((t) => Math.round(t.target)));
+            const settled = notes.filter((note) => reachable.has(note.pitch) &&
+                !taken.has(note) &&
+                note.atMs > onset.playedMs + NOTE_WINDOW_MS &&
+                note.atMs <= onset.playedMs + onset.written.durationMs);
+            heard = [...heard, ...settled];
+        }
         const groupAccepted = new Set(group.flatMap((written) => [...acceptedByPitch(written).values()].flatMap((set) => [...set])));
         const heardPitches = dropOvertones(heard.map((note) => note.pitch), [...groupAccepted]);
         const filteredHeard = heard.filter((note) => heardPitches.includes(note.pitch));

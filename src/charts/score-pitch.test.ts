@@ -139,6 +139,24 @@ describe("gradePitch", () => {
     expect(unslid).toMatchObject({ verdict: "wrong", sounded: [], missing: [62] })
   })
 
+  test("a bend's target counts when it is heard as a note of its own after the onset window", () => {
+    const onsets = onsetsOf("3.3{b 4}.2") // A#3 bent up a whole tone
+    const split = [
+      { ...heardNote(0, 58), durationMs: 300 },
+      { ...heardNote(300, 60), durationMs: 300 },
+    ]
+    const grade = gradePitch(alignTake([0], onsets), split)[0]!
+    expect(grade).toMatchObject({ verdict: "right", sounded: [58], extra: [], targetReached: true })
+    expect(grade.cents).toBeCloseTo(0, 5)
+  })
+
+  test("a separate attack the alignment found extra is not a wrong note of the onset beside it", () => {
+    const notes = [heardNote(0, 40), heardNote(100, 41)]
+    const alignment = alignTake(attachPitches([0, 100], notes), onsetsOf("0.6.4"))
+    expect(alignment.extra).toEqual([100])
+    expect(gradePitch(alignment, notes)[0]).toMatchObject({ verdict: "right", sounded: [40], extra: [] })
+  })
+
   test("an unplayed onset has no pitch grade", () => {
     const onsets = onsetsOf("0.6.4 0.6.4")
     const grades = gradePitch(alignTake([0], onsets), [heardNote(0, 40)])

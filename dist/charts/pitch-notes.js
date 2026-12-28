@@ -1,5 +1,5 @@
 import { noteFramesToTime, outputToNotesPoly } from "@spotify/basic-pitch";
-/** The basic-pitch thresholds its Python release uses: onset 0.5, frame 0.3, 11 frames (about 128 ms). */
+/** The defaults of basic-pitch's Python release: how sure the model must be of a note, and the shortest note it keeps. */
 const ONSET_THRESHOLD = 0.5;
 const FRAME_THRESHOLD = 0.3;
 const MIN_NOTE_FRAMES = 11;
