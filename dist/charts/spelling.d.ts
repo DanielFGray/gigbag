@@ -28,3 +28,8 @@ export declare const NATURALS: Readonly<Record<string, PitchClass>>;
  * or a double accidental) gives way to the plain name on the key's side.
  */
 export declare function spellNote(pitch: PitchClass, step: number, key: string): string;
+/**
+ * True when `name` sounds no different from the chord before it: the same name,
+ * or a power chord on its root, which only leaves out the third.
+ */
+export declare function unchanged(sounding: string, name: string): boolean;

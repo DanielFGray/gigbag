@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { rhythmOfScore } from "../../test/rhythm.ts"
 import { random } from "../click/synth.ts"
 import { readPhrase } from "./phrase.ts"
-import { readTake, type TakeOptions } from "./take.ts"
+import { readTake, takeTex, type TakeOptions } from "./take.ts"
 
 const BPM = 100
 const SLOT_MS = 60_000 / BPM / 4
@@ -58,6 +58,35 @@ function notesAtBeats(beats: ReadonlyArray<number>, delayMs = 30): ReadonlyArray
 const normal = (next: () => number) => Math.sqrt(-2 * Math.log(1 - next())) * Math.cos(2 * Math.PI * next())
 
 const repeat = (token: string, count: number) => Array.from({ length: count }, () => token).join(" ")
+
+describe("takeTex", () => {
+  /** The chord name alphaTab reads above each beat, or "-". */
+  const namesIn = (tex: string | null) => {
+    const read = readPhrase(tex!, null)
+    if (!("score" in read)) throw new Error(read.problems.map((p) => p.message).join("; "))
+    return read.score.tracks[0]!.staves[0]!.bars.flatMap((bar) => bar.voices[0]!.beats).map(
+      (beat) => beat.chord?.name ?? "-",
+    )
+  }
+
+  test("writes each chord name above its note, where the chord changes", () => {
+    // A rest, a dotted note, a note that ties on, then triplets over the last beat.
+    const reading = readTake(notesAtBeats([0.5, 1.25, 1.5, 3, 3 + 1 / 3, 3 + 2 / 3]), options())
+    const tex = takeTex(reading, ["Am", "Am", "D/F#", null, "G", "Cm(maj7)"])
+    expect(namesIn(tex)).toEqual(["-", "Am", "-", "-", "D/F#", "-", "-", "G", "Cm(maj7)"])
+    expect(rhythm(tex)).toBe(rhythm(reading.tex))
+  })
+
+  test("keeps the chord through a single note and a power chord on its root", () => {
+    const reading = readTake(notesAtBeats([0, 1, 2, 3, 4, 5]), options())
+    const tex = takeTex(reading, ["Em", null, "Em", "E5", "Em", "A5"])
+    expect(namesIn(tex).filter((name) => name !== "-")).toEqual(["Em", "A5"])
+  })
+
+  test("has nothing to write for a take with no notes", () => {
+    expect(takeTex(readTake([], options()), [])).toBeNull()
+  })
+})
 
 describe("readTake", () => {
   test("snaps notes to 16ths and rests until the first note", () => {
