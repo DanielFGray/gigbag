@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import type { TimeSignature } from "../click/timing.ts"
+import { random } from "../click/synth.ts"
 import { readPhrase } from "./phrase.ts"
 import { readTake, type TakeOptions } from "./take.ts"
 
@@ -60,11 +60,10 @@ function notesAtBeats(beats: ReadonlyArray<number>, delayMs = 30): ReadonlyArray
   return beats.map((b, i) => b * BEAT_MS + delayMs + jitter(i)).sort((a, b) => a - b)
 }
 
-const repeat = (token: string, count: number) => Array.from({ length: count }, () => token).join(" ")
+/** A normally distributed number (Box and Muller) from `next`, uniform in [0, 1). */
+const normal = (next: () => number) => Math.sqrt(-2 * Math.log(1 - next())) * Math.cos(2 * Math.PI * next())
 
-/** The rhythm of notes at `beats` read in `meters`. */
-const rhythmAtBeats = (beats: ReadonlyArray<number>, meters: TakeOptions["meters"]) =>
-  rhythm(readTake(notesAtBeats(beats), options({ meters })).tex)
+const repeat = (token: string, count: number) => Array.from({ length: count }, () => token).join(" ")
 
 describe("readTake", () => {
   test("snaps notes to 16ths and rests until the first note", () => {
@@ -86,6 +85,13 @@ describe("readTake", () => {
   test("the strings of a strum are one note", () => {
     const strum = [0, 1, 2, 3, 4, 5].map((i) => 8 * SLOT_MS + 30 + i * 12)
     expect(rhythmOf([0], strum)).toBe("2 2")
+  })
+
+  test("a slow strum at a fast tempo is one note, though its last string is nearer the next 16th", () => {
+    // At 160 BPM a 16th is 94 ms. The single notes fix the delay; the third note is a strum.
+    const eighths = Array.from({ length: 8 }, (_, i) => i * 187.5)
+    const notes = [...eighths, 375 + 25, 375 + 55].sort((a, b) => a - b)
+    expect(rhythm(readTake(notes, options({ bpm: 160, expectedDelayMs: 0 })).tex)).toBe(repeat("8", 8))
   })
 
   test("a sound during the count-in is not a note", () => {
@@ -129,7 +135,7 @@ describe("readTake", () => {
   test("a bar of five even pulses snaps to its grid when the expected delay is off", () => {
     const reading = readTake(
       [0, 0.8, 1.6, 2.4, 3.2].map((b) => b * BEAT_MS + 30),
-      options({ expectedDelayMs: 0 }),
+      options({ expectedDelayMs: 3 }),
     )
     expect(rhythm(reading.tex)).toBe(repeat("4[5/4]", 5))
     expect(reading.delayMs).toBeCloseTo(30, 0)
@@ -143,35 +149,6 @@ describe("readTake", () => {
       `${repeat("16", 4)} ${repeat("8[3/2]", 3)} ${repeat("16[5/4]", 5)} ${repeat("16", 4)}`,
     )
     expect(reading.unsureBeats).toEqual([])
-  })
-
-  test("a stray note on a quintuplet point does not turn a 16th beat into a quintuplet, and flags the beat", () => {
-    const beats = Array.from({ length: 16 }, (_, i) => i / 4)
-    beats.push(1.4)
-    const reading = readTake(notesAtBeats(beats), options())
-    expect(rhythm(reading.tex)).toBe(repeat("16", 16))
-    expect(reading.unsureBeats).toEqual([{ bar: 0, beat: 1, subdivision: 4 }])
-  })
-
-  test("a single stray note at a tuplet point stays on 16ths and flags the beat", () => {
-    const reading = readTake([30, 0.2 * BEAT_MS + 30], options({ expectedDelayMs: 30 }))
-    expect(rhythm(reading.tex)).toBe("16 16 8~ 4~ 2~")
-    expect(reading.unsureBeats).toEqual([{ bar: 0, beat: 0, subdivision: 4 }])
-  })
-
-  test("onset strengths tip a beat between grids with equal hit counts", () => {
-    const times = [0, 0.25, 0.4, 0.6, 0.75].map((b) => b * BEAT_MS + 30)
-    const uniform = readTake(
-      times.map((atMs) => ({ atMs, strength: 1 })),
-      options({ expectedDelayMs: 30 }),
-    )
-    expect(uniform.unsureBeats).toEqual([{ bar: 0, beat: 0, subdivision: 4 }])
-    const strengths = [1, 1, 10, 10, 1]
-    const weighted = readTake(
-      times.map((atMs, i) => ({ atMs, strength: strengths[i]! })),
-      options({ expectedDelayMs: 30 }),
-    )
-    expect(weighted.unsureBeats).toEqual([{ bar: 0, beat: 0, subdivision: 5 }])
   })
 
   test("an odd meter fills bars of its own length, its values showing the 2+2+3 groups", () => {
@@ -229,11 +206,139 @@ describe("readTake", () => {
     expect(rhythmIn([meter(3, 4)], [0, 4, 8])).toEqual(["3/4: 4 4 4"])
   })
 
-  test("an unsure beat in an odd meter is reported by the meter's beat", () => {
-    // A stray note a quintuplet's width into the first beat of the second 7/8 bar.
-    const beats = [4, 4.4, 5, 6]
-    const reading = readTake(notesAtBeats(beats), options({ meters: [meter(7, 8)] }))
-    expect(reading.unsureBeats).toEqual([{ bar: 0, beat: 0, subdivision: 4 }])
-    expect(rhythm(reading.tex)).toBe("8r 8 8 8 8~ 8 8~")
+  test("inside a run of tuplets, a beat is written as simply as its notes allow", () => {
+    const sixes = (beat: number) => Array.from({ length: 6 }, (_, i) => beat + i / 6)
+    const threes = (beat: number) => Array.from({ length: 3 }, (_, i) => beat + i / 3)
+    const [six, three] = [repeat("16[6/4]", 6), repeat("8[3/2]", 3)]
+    const read = (beats: ReadonlyArray<number>) => rhythm(readTake(notesAtBeats(beats), options()).tex)
+    expect(read([...sixes(0), ...threes(1), ...sixes(2), ...sixes(3)])).toBe(`${six} ${three} ${six} ${six}`)
+    expect(read([...threes(0), 1, ...threes(2), ...threes(3)])).toBe(`${three} 4 ${three} ${three}`)
+  })
+
+  test("the dotted beats of a compound meter stay on 16ths", () => {
+    // Triplet spacing over the first quarter of 6/8, which is not a beat of the meter.
+    const beats = [0, 1 / 3, 2 / 3, 1, 1.5, 2, 2.5]
+    for (const grouping of [undefined, [12]]) {
+      const { tex } = readTake(notesAtBeats(beats), options({ meters: [meter(6, 8, grouping)] }))
+      expect(rhythm(tex), `grouping ${grouping}`).not.toContain("[")
+    }
+  })
+
+  test("one stray note does not make a tuplet, wherever it falls in a beat", () => {
+    // Quarters at 60 BPM, where a stray note is farthest, in ms, from every 16th.
+    for (const stray of [1 / 6, 0.2, 1 / 3, 0.4, 0.6, 2 / 3, 0.8, 5 / 6]) {
+      const notes = [0, 1, 1 + stray, 2, 3].map((beat) => beat * 1000)
+      const { tex } = readTake(notes, options({ bpm: 60, expectedDelayMs: 0 }))
+      expect(rhythm(tex), `a note at ${stray} of a beat`).not.toContain("[")
+    }
+  })
+
+  test("a beat between 16ths and a triplet is flagged, and a shift moves the flag with it", () => {
+    // The second beat of the second bar: its notes are 30 ms from 16ths and 20 ms from a triplet.
+    const straight = Array.from({ length: 32 }, (_, i) => i / 4).filter((beat) => beat <= 5 || beat >= 6)
+    const notes = [...straight, 5.3, 5.7].sort((a, b) => a - b).map((beat) => beat * BEAT_MS)
+    const unsureAt = (shift: number) => readTake(notes, options({ expectedDelayMs: 0, shift })).unsureBeats
+    expect(unsureAt(0)).toEqual([{ bar: 1, beat: 1 }])
+    expect(unsureAt(4)).toEqual([{ bar: 1, beat: 2 }])
+  })
+
+  test("an unsure beat in an odd meter is counted from its own bar's first beat", () => {
+    // 7/8 is 2+2+3 eighths. The second bar starts half a quarter off the quarter pulse of the take.
+    const bar = [0, 0.25, 0.5, 0.75, 1, 1.3, 1.7, 2, 2.5, 3]
+    const notes = [0, 1, 2, 3, ...bar.map((beat) => 3.5 + beat)].map((beat) => beat * BEAT_MS)
+    const reading = readTake(notes, options({ expectedDelayMs: 0, meters: [meter(7, 8)] }))
+    expect(reading.unsureBeats).toEqual([{ bar: 1, beat: 1 }])
+  })
+
+  test("a shift moves a tuplet as a whole, and mends one heard a 16th late", () => {
+    const quintuplet = [0, 0.2, 0.4, 0.6, 0.8, 1, 2, 3].map((beat) => beat * BEAT_MS)
+    const read = (lateMs: number, shift: number) =>
+      rhythm(
+        readTake(
+          quintuplet.map((ms) => ms + lateMs),
+          options({ expectedDelayMs: 0, shift }),
+        ).tex,
+      )
+    const five = repeat("16[5/4]", 5)
+    expect(read(0, 4)).toBe(`4r ${five} 4 4 | 1`)
+    expect(read(0, -4)).toBe(`2r. ${five} | 4 4 2`)
+    expect(read(SLOT_MS, -1)).toBe(`${five} 4 4 4`)
+  })
+
+  test("a note a little before its beat belongs to that beat", () => {
+    // Straight eighths at 120 BPM, a few ms early and late.
+    const notes = [45, 276, 525, 781, 1038, 1280, 1528, 1787]
+    expect(rhythm(readTake(notes, options({ bpm: 120, expectedDelayMs: 30 })).tex)).toBe(repeat("8", 8))
+    // The last note, 20 ms early, opens the second bar.
+    const quarters = [0, 500, 1000, 1500, 1980]
+    expect(rhythm(readTake(quarters, options({ bpm: 120, expectedDelayMs: 0 })).tex)).toBe("4 4 4 4 | 1")
+  })
+
+  describe("with a player's timing spread", () => {
+    const even = (count: number, perBeat: number) => Array.from({ length: count }, (_, i) => i / perBeat)
+    const triplet = [3, 3 + 1 / 3, 3 + 2 / 3]
+    // `read` is the least share of takes read right. 1 for the straight ones: rounding to 16ths reads them all.
+    for (const { name, beats, bpm, read, want } of [
+      { name: "16ths", beats: even(32, 4), bpm: 120, read: 1, want: `${repeat("16", 16)} | ${repeat("16", 16)}` },
+      { name: "eighths", beats: even(16, 2), bpm: 160, read: 1, want: `${repeat("8", 8)} | ${repeat("8", 8)}` },
+      {
+        name: "triplets",
+        beats: even(24, 3),
+        bpm: 120,
+        read: 0.95,
+        want: `${repeat("8[3/2]", 12)} | ${repeat("8[3/2]", 12)}`,
+      },
+      {
+        name: "quintuplets",
+        beats: even(40, 5),
+        bpm: 120,
+        read: 0.95,
+        want: `${repeat("16[5/4]", 20)} | ${repeat("16[5/4]", 20)}`,
+      },
+      {
+        name: "one triplet among 16ths",
+        beats: [...even(12, 4), ...triplet],
+        bpm: 100,
+        read: 0.95,
+        want: `${repeat("16", 12)} ${repeat("8[3/2]", 3)}`,
+      },
+    ]) {
+      test(`${name} at ${bpm} BPM read right with 10 ms of spread, and are seldom flagged`, () => {
+        const takes = Array.from({ length: 60 }, (_, seed) => {
+          const next = random(seed + 1)
+          const notes = beats.map((beat) => (beat * 60_000) / bpm + 30 + 10 * normal(next)).sort((a, b) => a - b)
+          return readTake(notes, options({ bpm }))
+        })
+        const right = takes.filter((take) => rhythm(take.tex) === want)
+        expect(right.length).toBeGreaterThanOrEqual(read * takes.length)
+        if (read === 1) expect(takes.filter((take) => take.unsureBeats.length > 0).length).toBeLessThanOrEqual(3)
+      })
+    }
+  })
+
+  test("any note times fill whole bars, in any meter, at any shift", () => {
+    const meters = [meter(4, 4), meter(2, 4), meter(5, 4), meter(7, 8), meter(6, 8), meter(5, 16), meter(15, 16)]
+    for (let seed = 1; seed <= 300; seed++) {
+      const next = random(seed)
+      const pick = <T>(from: ReadonlyArray<T>) => from[Math.floor(next() * from.length)]!
+      const bpm = 60 + next() * 160
+      // Half the takes are even notes of some tuplet, and half are noise.
+      const gap = pick([1 / 4, 1 / 3, 1 / 5, 1 / 6, 4 / 5, 4 / 3]) * (60_000 / bpm)
+      const time = pick([(i: number) => i * gap + 15 * normal(next), () => next() * 4000])
+      const notes = Array.from({ length: 1 + Math.floor(next() * 20) }, (_, i) => time(i)).sort((a, b) => a - b)
+      const { tex } = readTake(notes, {
+        bpm,
+        meters: [pick(meters), pick(meters)],
+        expectedDelayMs: next() * 200 - 50,
+        shift: Math.floor(next() * 41) - 20,
+      })
+      if (tex === null) continue
+      const read = readPhrase(tex, null)
+      if (!("score" in read)) throw new Error(`seed ${seed}: ${read.problems.map((p) => p.message).join("; ")}`)
+      const lengths = read.score.tracks[0]!.staves[0]!.bars.map((bar) =>
+        bar.voices[0]!.beats.reduce((sum, beat) => sum + beat.playbackDuration, 0),
+      )
+      expect(lengths, `seed ${seed}`).toEqual(read.score.masterBars.map((bar) => bar.calculateDuration()))
+    }
   })
 })

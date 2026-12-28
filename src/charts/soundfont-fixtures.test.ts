@@ -156,16 +156,8 @@ describe("soundfont fixtures", () => {
   ] as ReadonlyArray<{ name: string; meter: TimeSignature }>) {
     test(`${name} reads back with the rhythm of its alphaTex`, () => {
       const fixture = fixtures.find((f) => f.name === name)!
-      // The listener's note rise in dB is the onset's strength, as a mic take gives it.
       const heard = listen(fixture.audio, SAMPLE_RATE, 0).flatMap((p) =>
-        p.frame === undefined
-          ? []
-          : [
-              {
-                atMs: (p.frame / SAMPLE_RATE - LEAD_SECONDS) * 1000,
-                strength: Math.max(...p.error.db, ...p.sound.db),
-              },
-            ],
+        p.frame === undefined ? [] : [(p.frame / SAMPLE_RATE - LEAD_SECONDS) * 1000],
       )
       const reading = readTake(heard, {
         bpm: fixture.score.tempo,

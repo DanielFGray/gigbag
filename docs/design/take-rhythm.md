@@ -1,0 +1,34 @@
+# Take rhythm
+
+`readTake` (charts/take) turns the note times of a recording played to the click into a rhythm: a slash staff in alphaTex, in the meters of the bars played. The notes say when; the reading decides which grid each beat was played on.
+
+## Beats and grids
+
+- A beat is a quarter note. In a meter counted in 8ths or 16ths, the beats come from the bar's beat groups (`beatGroups`): 7/8 as 2+2+3 is two quarters and a dotted quarter. A group that quarters do not fill, such as a dotted beat, is one beat and stays on 16ths. No beat crosses a bar line, because no tuplet value can.
+- A quarter beat is read on 16ths, triplet 8ths, quintuplet 16ths or sextuplet 16ths. A whole bar can be read as 3 or 5 even pulses, where an undotted value writes them (five over a 4/4 bar is quarter notes with `tu 5`). Three over 3/4 is the meter itself, so it is not offered.
+- A tuplet is written only when a note needs it. A beat whose notes all sit on 16ths is written plainly.
+
+## The choice
+
+The grids of the whole take are chosen together, as the least-cost path through its beats. Each cost stands for how unlikely something is:
+
+- A note costs its distance from the nearest point of the grid, up to a limit.
+- A note close after another costs the gap between them instead, when that is cheaper. It is then a string of the same strum. The grid decides: two notes 60 ms apart are a strum on 16ths, and can be two notes of a sextuplet.
+- A tuplet costs each of its points that has no note.
+- A change of grid costs a fixed amount. A lone tuplet pays it going in and coming out; a run of tuplets pays it twice in all.
+
+One stray note can never pay for a tuplet: the limit on a note's cost is below the price of two changes and a silent point. The constants, and the simulated takes that set them, are described in the code. They keep a straight take reading at least as well as rounding every note to a 16th.
+
+The delay is found with the same costs: of the delays within half a 16th of the expected one, the one with the cheapest reading wins. A mean offset from the 16th grid would not do, since a tuplet's notes fall evenly around it.
+
+`shift` moves the notes before the grids are chosen. A take heard a 16th late has its tuplets cut by the beat, and moving it back must let them be found.
+
+## Unsure beats
+
+A beat is unsure when a reading that puts its notes elsewhere costs little more than the chosen one. The review panel shows these beats.
+
+## Limits
+
+- At fast tempos a tuplet and its 16th neighbours are closer than a player's timing. From about 180 BPM a lone triplet among 16ths reads as 16ths, usually with a flag. A longer run is read as triplets.
+- Swung 8ths carry one note a beat of evidence. They read as triplets at medium tempos in a long enough run, and as straight 16ths at fast ones.
+- How loud a note was is not used. Its time decides the grid.
