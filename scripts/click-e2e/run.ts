@@ -18,6 +18,7 @@ import { join } from "node:path"
 import { chromium, type Page } from "playwright-core"
 import { CAPTURE_WORKLET_PATH, captureWorkletSource } from "../../src/click/capture-worklet.ts"
 import { ACCENT_GAIN, BEAT_GAIN } from "../../src/click/click.ts"
+import { ENVELOPE_FLOOR_DB, type Envelope, envelopeDb } from "../../src/click/envelope.ts"
 import { drum, mix, mixClick, noise, SAMPLE_RATE } from "../../src/click/synth.ts"
 import { toWav } from "./wav.ts"
 
@@ -105,6 +106,17 @@ try {
     const device = await text(page, "device")
     console.log(`listening on: ${device}; status: ${await text(page, "status")}`)
     if (chosen !== undefined && device !== chosen.label) failures.push(`listened on ${device}, not ${chosen.label}`)
+
+    const envelope = JSON.parse(await text(page, "envelope")) as Envelope
+    const envelopeLevels = envelopeDb(envelope)
+    const loudest = Math.max(...envelopeLevels)
+    console.log(
+      `envelope: ${envelope.levels.length} levels at ${envelope.rateHz}/s, loudest ${loudest.toFixed(1)} dBFS`,
+    )
+    if (envelope.rateHz !== 100) failures.push(`envelope runs at ${envelope.rateHz} values/s, not 100`)
+    if (envelope.levels.length < 800) failures.push(`envelope has only ${envelope.levels.length} levels`)
+    if (loudest < -20) failures.push(`envelope never heard the fake mic (loudest ${loudest.toFixed(1)} dBFS)`)
+    if (!envelopeLevels.some((value) => value === ENVELOPE_FLOOR_DB)) failures.push("envelope never reached silence")
 
     const offsets = await page.$$eval("circle[data-offset-ms]", (marks) =>
       marks.map((mark) => Number((mark as SVGElement).dataset.offsetMs)),
