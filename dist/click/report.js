@@ -33,7 +33,7 @@ export const hitTiles = (hits, band = tolerance) => {
     const uniform = windows.length > 0 && new Set(windows).size === 1;
     // A grid take's gaps are all the step, so the window is one number; notes of
     // different gaps each have their own, and the label says so.
-    const label = uniform ? `Within ±${Math.round(windows[0])} ms` : "In the tight window";
+    const label = uniform ? `Within ±${Number(windows[0].toFixed(1))} ms` : "In the tight window";
     return [
         ["Notes", String(summary.count)],
         ["Average", none ? "—" : `${signedMs(summary.meanMs)} ${tendency(summary.meanMs)}`],

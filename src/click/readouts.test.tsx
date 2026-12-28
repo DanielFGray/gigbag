@@ -50,6 +50,15 @@ test("the summary names each number", () => {
   expect(mounted.host.querySelector("dd")?.textContent).toBe("3")
 })
 
+test("the summary grades with the band it is given", () => {
+  mounted = render(<TakeSummary hits={hits} band={() => ({ tightMs: 30, okMs: 75 })} />)
+  const tile = [...mounted.host.querySelectorAll("dl > div")].at(-1)!
+  expect([tile.querySelector("dt")?.textContent, tile.querySelector("dd")?.textContent]).toEqual([
+    "Within ±30 ms",
+    "100%",
+  ])
+})
+
 test("the mic meter reports its fill as a meter value", () => {
   mounted = render(<MicMeter peak={1} />)
   const meter = mounted.host.querySelector("[role='meter']")

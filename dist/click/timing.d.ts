@@ -70,11 +70,9 @@ export type Band = (gapMs: number) => Tolerance;
  * The kit's tolerance curve, scaled by `strictness`: how far early or late a
  * note may land and still be tight, and how far to still be ok, against the
  * gap to the next written note. It is stricter when there is time to be
- * precise: ±8/±20 ms at gaps of 500 ms and over, widening to ±15/±38 ms at
- * 75 ms; a gap under 75 ms keeps that widest window. A strictness of 1 is the
- * curve itself, 2 halves both windows, 0.5 doubles them; it must be positive.
- * The anchors are provisional until the real-take set tunes them
- * (docs/design/score-practice.md).
+ * precise, and a gap outside `ANCHORS` takes the nearest anchor's windows. A
+ * strictness of 1 is the curve itself, 2 halves both windows, 0.5 doubles
+ * them; it must be positive.
  */
 export declare const tolerance: (gapMs: number, strictness?: number) => Tolerance;
 export declare const summarize: (hits: ReadonlyArray<Pick<Hit, "offsetMs" | "gapMs">>, band?: Band) => Summary;

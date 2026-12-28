@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import type { ClickEvent } from "./engine.ts"
 import { chartRangeMs, hitTiles, meterFill, signedMs, takeStatus } from "./report.ts"
 import { NEW_TAKE, takeStep } from "./take.ts"
+import { tolerance } from "./timing.ts"
 
 const fold = (events: ReadonlyArray<ClickEvent>) => events.reduce(takeStep, NEW_TAKE)
 
@@ -57,6 +58,14 @@ describe("a take's words", () => {
     expect(hitTiles([pair(-3, 500), pair(12, 500)]).at(-1)).toEqual(["Within ±8 ms", "50%"])
     // 12 ms is inside the 75 ms gap's window and outside the 500 ms one's.
     expect(hitTiles([pair(12, 500), pair(12, 75)]).at(-1)).toEqual(["In the tight window", "50%"])
+    // A band given replaces the curve, in the label and in the count alike.
+    const band = () => ({ tightMs: 20, okMs: 50 })
+    expect(hitTiles([pair(12, 500), pair(25, 500)], band).at(-1)).toEqual(["Within ±20 ms", "50%"])
+    // A window that is not a whole number is named to the offsets' 0.1 ms: 7.5 ms, not the 8 that would hold 7.8.
+    const strict = (gapMs: number) => tolerance(gapMs, 2)
+    expect(hitTiles([pair(7.8, 75), pair(2, 75)], strict).at(-1)).toEqual(["Within ±7.5 ms", "50%"])
+    // Triplets at 120 BPM: a window of 12.33… ms.
+    expect(hitTiles([pair(2, 500 / 3)]).at(-1)).toEqual(["Within ±12.3 ms", "100%"])
   })
 })
 
@@ -70,5 +79,12 @@ test("the offset chart reaches twice the tight band, or past the widest note in 
   expect(chartRangeMs([{ offsetMs: -34, gapMs: 500 }])).toBe(40)
   // The tightest window sets the floor: 2 × 15 at a 75 ms gap.
   expect(chartRangeMs([{ offsetMs: -5, gapMs: 75 }])).toBe(30)
+  // Gaps that differ: the floor is 2 × 8 from the 500 ms note, not 2 × 15.
+  expect(
+    chartRangeMs([
+      { offsetMs: -5, gapMs: 75 },
+      { offsetMs: -5, gapMs: 500 },
+    ]),
+  ).toBe(16)
   expect(chartRangeMs([{ offsetMs: -5, gapMs: 75 }], () => ({ tightMs: 30, okMs: 75 }))).toBe(60)
 })
