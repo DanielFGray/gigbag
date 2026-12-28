@@ -75,11 +75,11 @@ export const dropOvertones = (heard, expected) => {
 /**
  * The extra cost, in ms, of pairing heard pitches with a group of written
  * onsets: 0 when no pitch was heard or they agree, and `PITCH_MISMATCH_COST_MS`
- * times the disagreeing share of the pitches when they do not.
+ * times the disagreeing share of the pitches when they do not. The group's
+ * accepted pitches, fundamentals and targets are prepared once here by the
+ * returned matcher.
  */
-export function pitchMatchCost(heard, onsets) {
-    if (heard === undefined || heard.length === 0)
-        return 0;
+export function pitchMatcher(onsets) {
     const accepted = new Map();
     const fundamentals = new Set();
     for (const onset of onsets) {
@@ -90,24 +90,29 @@ export function pitchMatchCost(heard, onsets) {
                 fundamentals.add(p);
         }
     }
-    const filtered = dropOvertones(heard, [...fundamentals]);
-    if (filtered.length === 0)
-        return 0;
+    const fundamentalList = [...fundamentals];
     const allAccepted = new Set([...accepted.values()].flatMap((set) => [...set]));
-    const missing = [...accepted].filter(([, set]) => !filtered.some((pitch) => set.has(pitch))).length;
-    const extra = filtered.filter((pitch) => !allAccepted.has(pitch)).length;
-    if (missing === 0 && extra === 0)
-        return 0;
-    return PITCH_MISMATCH_COST_MS * Math.min(1, (missing + extra) / Math.max(accepted.size + extra, 1));
+    return (heard) => {
+        if (heard === undefined || heard.length === 0)
+            return 0;
+        const filtered = dropOvertones(heard, fundamentalList);
+        if (filtered.length === 0)
+            return 0;
+        const missing = [...accepted].filter(([, set]) => !filtered.some((pitch) => set.has(pitch))).length;
+        const extra = filtered.filter((pitch) => !allAccepted.has(pitch)).length;
+        if (missing === 0 && extra === 0)
+            return 0;
+        return PITCH_MISMATCH_COST_MS * Math.min(1, (missing + extra) / Math.max(accepted.size + extra, 1));
+    };
 }
 /**
- * Ties transcribed notes to played note times: each transcribed note belongs
- * to the played note it starts nearest, within `NOTE_WINDOW_MS`, so a chord's
- * notes or a low note's overtones join the one played note. `notes` and
- * `playedMs` must be on the same clock.
+ * Ties each transcribed note to the played note it starts nearest, within
+ * `NOTE_WINDOW_MS`, so a chord's notes or a low note's overtones join the one
+ * played note. `notes` and `playedMs` must be on the same clock. This is the
+ * one owner of that assignment for both alignment and grading.
  */
-export function attachPitches(playedMs, notes) {
-    const pitches = playedMs.map(() => new Set());
+function notesByPlayed(playedMs, notes) {
+    const attached = playedMs.map(() => []);
     for (const note of notes) {
         let best = -1;
         let distance = NOTE_WINDOW_MS;
@@ -119,9 +124,17 @@ export function attachPitches(playedMs, notes) {
             }
         }
         if (best >= 0)
-            pitches[best].add(note.pitch);
+            attached[best].push(note);
     }
-    return playedMs.map((atMs, i) => pitches[i].size === 0 ? { atMs } : { atMs, pitches: [...pitches[i]].sort((a, b) => a - b) });
+    return attached;
+}
+/** Attaches the pitches heard at each played note, for `alignTake`'s pitch evidence. */
+export function attachPitches(playedMs, notes) {
+    const attached = notesByPlayed(playedMs, notes);
+    return playedMs.map((atMs, i) => {
+        const pitches = new Set(attached[i].map((note) => note.pitch));
+        return pitches.size === 0 ? { atMs } : { atMs, pitches: [...pitches].sort((a, b) => a - b) };
+    });
 }
 /**
  * Grades each aligned onset of a take from its transcribed notes. `notes` are
@@ -130,21 +143,12 @@ export function attachPitches(playedMs, notes) {
  */
 export function gradePitch(alignment, notes) {
     const onsets = alignment.onsets;
-    const played = onsets.flatMap((onset, i) => (onset.playedMs === null ? [] : [{ onset, atMs: onset.playedMs, i }]));
+    const played = onsets.flatMap((onset, i) => (onset.playedMs === null ? [] : [{ atMs: onset.playedMs, i }]));
+    const byPlayed = notesByPlayed(played.map((note) => note.atMs), notes);
     const attached = onsets.map(() => []);
-    for (const note of notes) {
-        let best = -1;
-        let distance = NOTE_WINDOW_MS;
-        for (let j = 0; j < played.length; j++) {
-            const d = Math.abs(note.atMs - played[j].atMs);
-            if (d <= distance) {
-                distance = d;
-                best = j;
-            }
-        }
-        if (best >= 0)
-            attached[played[best].i].push(note);
-    }
+    played.forEach((note, j) => {
+        attached[note.i] = byPlayed[j];
+    });
     return onsets.map((onset, i) => {
         if (onset.playedMs === null)
             return null;
@@ -205,18 +209,7 @@ export function gradePitch(alignment, notes) {
         };
     });
 }
-const matchesAny = (note, accepted) => {
-    for (const set of accepted.values()) {
-        for (const pitch of set) {
-            if (note.pitch === pitch)
-                return true;
-            if (Math.abs(note.pitch - pitch) <= 1 &&
-                note.contourCents.some((cents) => Math.abs(note.pitch * 100 + cents - pitch * 100) <= TARGET_TOLERANCE_CENTS))
-                return true;
-        }
-    }
-    return false;
-};
+const matchesAny = (note, accepted) => [...accepted.values()].some((set) => set.has(note.pitch));
 /** Whether any contour frame of the heard notes reaches within `toleranceCents` of `target` (a MIDI number). */
 function heardAnyPitchNear(notes, target, toleranceCents) {
     for (const note of notes) {

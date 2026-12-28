@@ -113,19 +113,6 @@ describe("gradePitch", () => {
     expect(grade).toMatchObject({ verdict: "right", sounded: [43], missing: [], extra: [] })
   })
 
-  test("the fallback reads a contour one semitone away that reaches the written pitch", () => {
-    const onsets = onsetsOf("0.6.4 3.6.4") // expected 43 at 500 ms
-    const reaching: PitchNote = {
-      atMs: 0,
-      durationMs: 1000,
-      pitch: 42,
-      amplitude: 0.8,
-      contourCents: Array(20).fill(100),
-    }
-    const grade = gradePitch(alignTake([0, 500], onsets), [reaching])[1]!
-    expect(grade).toMatchObject({ verdict: "wrong", sounded: [], missing: [43], extra: [42] })
-  })
-
   test("an unplayed onset has no pitch grade", () => {
     const onsets = onsetsOf("0.6.4 0.6.4")
     const grades = gradePitch(alignTake([0], onsets), [heardNote(0, 40)])

@@ -30,15 +30,12 @@ export declare const dropOvertones: (heard: ReadonlyArray<number>, expected: Rea
 /**
  * The extra cost, in ms, of pairing heard pitches with a group of written
  * onsets: 0 when no pitch was heard or they agree, and `PITCH_MISMATCH_COST_MS`
- * times the disagreeing share of the pitches when they do not.
+ * times the disagreeing share of the pitches when they do not. The group's
+ * accepted pitches, fundamentals and targets are prepared once here by the
+ * returned matcher.
  */
-export declare function pitchMatchCost(heard: ReadonlyArray<number> | undefined, onsets: ReadonlyArray<ScoreOnset>): number;
-/**
- * Ties transcribed notes to played note times: each transcribed note belongs
- * to the played note it starts nearest, within `NOTE_WINDOW_MS`, so a chord's
- * notes or a low note's overtones join the one played note. `notes` and
- * `playedMs` must be on the same clock.
- */
+export declare function pitchMatcher(onsets: ReadonlyArray<ScoreOnset>): (heard: ReadonlyArray<number> | undefined) => number;
+/** Attaches the pitches heard at each played note, for `alignTake`'s pitch evidence. */
 export declare function attachPitches(playedMs: ReadonlyArray<number>, notes: ReadonlyArray<PitchNote>): ReadonlyArray<PlayedNote>;
 /**
  * Grades each aligned onset of a take from its transcribed notes. `notes` are

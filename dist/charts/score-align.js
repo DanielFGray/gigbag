@@ -14,7 +14,7 @@
 import { MERGE_SECONDS } from "../click/listener.js";
 import { fitDrift } from "./score-drift.js";
 import { rhythmLabels } from "./score-rhythm.js";
-import { pitchMatchCost } from "./score-pitch.js";
+import { pitchMatcher } from "./score-pitch.js";
 /** What an onset left unplayed, or a note left over, costs, in ms of offset change. */
 const MISSED_COST_MS = 350;
 const EXTRA_COST_MS = 350;
@@ -99,6 +99,7 @@ function groupsOf(written) {
  */
 function matchGroups(notes, groups) {
     const playedMs = notes.map((note) => note.atMs);
+    const pitchCosts = groups.map(pitchMatcher);
     const notesNear = groups.map((group) => group.map((anchor) => {
         const from = firstAtLeast(playedMs, anchor.atMs - MAX_SLIP_MS);
         const to = firstAtLeast(playedMs, anchor.atMs + MAX_SLIP_MS);
@@ -121,7 +122,7 @@ function matchGroups(notes, groups) {
         for (const { anchor, from, to } of near)
             for (let note = from; note < to; note++) {
                 const { cost, before } = chains.cheapest(note + 1, playedMs[note] - anchor.atMs);
-                const pitchCost = pitchMatchCost(notes[note].pitches, groups[group]);
+                const pitchCost = pitchCosts[group](notes[note].pitches);
                 pairs.push({ group, note, anchor, value: cost - saved + pitchCost, before });
             }
         for (const pair of pairs) {

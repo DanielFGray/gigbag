@@ -15,7 +15,7 @@ import { MERGE_SECONDS } from "../click/listener.ts"
 import { fitDrift } from "./score-drift.ts"
 import type { ScoreOnset } from "./score-onsets.ts"
 import { rhythmLabels } from "./score-rhythm.ts"
-import { pitchMatchCost } from "./score-pitch.ts"
+import { pitchMatcher } from "./score-pitch.ts"
 
 export type AlignedOnset = {
   readonly written: ScoreOnset
@@ -155,6 +155,7 @@ type Pair = Match & { readonly group: number; readonly value: number; readonly b
  */
 function matchGroups(notes: ReadonlyArray<PlayedNote>, groups: ReadonlyArray<Group>): ReadonlyArray<Match | undefined> {
   const playedMs = notes.map((note) => note.atMs)
+  const pitchCosts = groups.map(pitchMatcher)
   const notesNear = groups.map((group) =>
     group.map((anchor) => {
       const from = firstAtLeast(playedMs, anchor.atMs - MAX_SLIP_MS)
@@ -179,7 +180,7 @@ function matchGroups(notes: ReadonlyArray<PlayedNote>, groups: ReadonlyArray<Gro
     for (const { anchor, from, to } of near)
       for (let note = from; note < to; note++) {
         const { cost, before } = chains.cheapest(note + 1, playedMs[note]! - anchor.atMs)
-        const pitchCost = pitchMatchCost(notes[note]!.pitches, groups[group]!)
+        const pitchCost = pitchCosts[group]!(notes[note]!.pitches)
         pairs.push({ group, note, anchor, value: cost - saved + pitchCost, before })
       }
     for (const pair of pairs) {
