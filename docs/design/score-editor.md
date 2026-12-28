@@ -80,7 +80,8 @@ Both draw with `use-score-surface.ts`, which finds the slot under a point with `
 - After each action the page scrolls, only as far as needed, to show the cursor above the docked pad, or the whole pad where it floats.
 - A tap acts when the finger lifts, so a swipe scrolls the page. A press on a placed note holds the page still, and the move becomes a drag.
 - A drum drag changes the beat only: drum lines are 5 to 9 pixels apart, too close for a finger to choose a piece by height. A tap takes the piece from the note head it hits, else from the line.
-- A drum piece's row comes from the kit, and from the staff itself for any other articulation a file uses, so every hit can be reached.
+- A drum piece's row comes from the kit, and from the staff itself for any other articulation a file uses, so every piece the staff plays has a row. Each row has its own name, from a table in `rows.ts`.
+- The session edits the first voice only. A hit in a second voice is drawn but reads as not hit, and its piece's button writes another hit in the first voice. Many Guitar Pro drum parts keep the feet in the second voice.
 - A pasted bar goes after the cursor's bar, so it overwrites nothing. The copy is the score in alphaTab's plain form, and each paste reads new objects from it.
 
 ## Cost

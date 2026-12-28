@@ -9,6 +9,7 @@ import {
   EntrySession,
   type EntryAction,
 } from "./entry-session.ts"
+import { openScore, saveScore } from "./score-io.ts"
 import { TECHNIQUE_NAMES, type Technique } from "./tab-techniques.ts"
 
 /** A text as the exporter writes it once read back. */
@@ -404,10 +405,45 @@ describe("drum entry", () => {
     expect(hits(session)[0]).toBe("hat+kick snare r")
   })
 
-  test("the rows run from the cymbals down to the pedal", () => {
-    const names = open(DRUMS).rows.map((row) => row.name)
-    const order = ["Crash", "Hi-hat", "Snare", "Kick", "Hat pedal"]
-    expect(names.filter((name) => order.includes(name))).toEqual(order)
+  test("a piece the file plays sits among the kit's rows by where it is drawn", () => {
+    const session = open(
+      String.raw`\track "D" \instrument percussion \articulation defaults \articulation "High tom" 50 "High tom".4 r.2. |`,
+    )
+    expect(session.rows.map((row) => row.name)).toEqual([
+      "Crash",
+      "Hi-hat",
+      "Open hat",
+      "Ride",
+      "High tom",
+      "Tom 1",
+      "Snare",
+      "Tom 2",
+      "Floor tom",
+      "Kick",
+      "Hat pedal",
+    ])
+  })
+
+  test("every piece a file can play has a row name of its own", () => {
+    // The General MIDI and Guitar Pro articulation numbers alphaTab knows.
+    const ids = [
+      ...[29, 30, 31, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55],
+      ...[56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81],
+      ...[82, 83, 84, 85, 86, 87, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108],
+      ...[109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 122, 123, 124, 125, 126, 127],
+    ]
+    const declared = ids.map((id) => String.raw`\articulation z${id} ${id}`).join(" ")
+    const session = open(
+      String.raw`\track "D" \instrument percussion ${declared} ${ids.map((id) => `z${id}.4`).join(" ")} |`,
+    )
+    const names = session.rows.map((row) => row.name)
+    expect(names).toHaveLength(ids.length)
+    expect(new Set(names).size).toBe(ids.length)
+    // A number on the end would mean a piece without a name, told apart only by its number.
+    expect(names.filter((name) => / \d{2,}$/.test(name))).toEqual([])
+    for (const name of ["Snare", "Side stick", "Rim shot", "Ride", "Ride bell", "Half-open hat"]) {
+      expect(names).toContain(name)
+    }
   })
 
   test("a hit can be a ghost note or accented, but takes no guitar technique and no fret", () => {
@@ -439,6 +475,48 @@ describe("moving a note", () => {
     play(session, at(0, 1, snare), { type: "moveNote", to: { bar: 0, beat: 2, row: snare } })
     expect(hits(session)[0]).toBe("hat+kick r snare")
   })
+})
+
+/** What ties, slides and slurs join, by note, in a score's first bar. */
+function links(score: model.Score): Array<string> {
+  return score.tracks[0]!.staves[0]!.bars[0]!.voices[0]!.beats.flatMap((beat, i) =>
+    beat.notes.flatMap((note) =>
+      (["tieOrigin", "tieDestination", "slideOrigin", "slideTarget", "slurOrigin", "slurDestination"] as const)
+        .filter((link) => note[link])
+        .map((link) => `${i}.${link}`)
+        .concat(note.isTieDestination ? [`${i}.tied`] : [], note.isSlurDestination ? [`${i}.slurred`] : []),
+    ),
+  )
+}
+
+describe("moving a note that is joined to another", () => {
+  const GUITAR = String.raw`\track "G" \staff {tabs} \tuning e4 b3 g3 d3 a2 e2 \ts 4 4 `
+  const joins = {
+    tie: "3.3.4 -.3.4 r.4 r.4",
+    slide: "3.3{ss}.4 5.3.4 r.4 r.4",
+    slur: "3.3{slur a}.4 5.3{slur a}.4 r.4 r.4",
+  }
+  const moves = [
+    { note: "first", from: 0, to: { bar: 0, beat: 2, row: 2 } },
+    { note: "first", from: 0, to: { bar: 0, beat: 0, row: 2 } },
+    { note: "second", from: 1, to: { bar: 0, beat: 2, row: 2 } },
+    { note: "second", from: 1, to: { bar: 0, beat: 1, row: 2 } },
+  ]
+  for (const [kind, tex] of Object.entries(joins)) {
+    for (const move of moves) {
+      test(`the ${move.note} of a ${kind}, to beat ${move.to.beat + 1} on another string`, () => {
+        const session = open(GUITAR + tex)
+        const joined = links(session.score)
+        expect(joined).not.toEqual([])
+        play(session, at(0, move.from, 3), { type: "moveNote", to: move.to })
+        expect(links(session.score)).toEqual([])
+        const saved = saveScore(session.score, "gp7", "joined.gp")
+        expect(links(openScore(saved.name, saved.bytes).score)).toEqual([])
+        play(session, { type: "copyBar" }, { type: "pasteBar" }, { type: "undo" }, { type: "undo" })
+        expect(links(session.score)).toEqual(joined)
+      })
+    }
+  }
 })
 
 describe("bars and dynamics", () => {

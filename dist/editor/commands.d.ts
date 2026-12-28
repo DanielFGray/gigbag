@@ -12,8 +12,8 @@ export declare function addHit(beat: model.Beat, articulation: model.InstrumentA
 /**
  * The command that moves a note to a beat of the same staff and, on a stringed
  * staff, to a string there. It keeps its fret and takes the place of a note
- * already on that string, or playing the same drum piece. A tie does not move
- * with it.
+ * already on that string, or playing the same drum piece. Its ties, slides and
+ * slurs do not move with it.
  */
 export declare function moveNote(note: model.Note, beat: model.Beat, string?: number): ScoreCommand;
 /** The command that takes a note out of its beat. A beat left without notes is a rest. */

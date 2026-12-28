@@ -24,6 +24,98 @@ const KIT = [
   ["Hat pedal", "pedalhihathit"],
 ] as const
 
+/**
+ * A name for each other piece a file can play, by articulation number. alphaTab's
+ * `elementType` is one name for a whole instrument (38, 37 and 91 are all "Snare"),
+ * and it does not export the names it has for each.
+ */
+const OTHER_PIECES: Readonly<Record<number, string>> = {
+  29: "Ride 2 choke",
+  30: "Reverse cymbal",
+  31: "Sticks",
+  33: "Metronome",
+  34: "Metronome bell",
+  36: "Kick 2",
+  37: "Side stick",
+  39: "Hand clap",
+  40: "Electric snare",
+  41: "Low floor tom",
+  43: "Very low tom",
+  50: "High tom",
+  52: "China",
+  53: "Ride bell",
+  54: "Tambourine",
+  55: "Splash",
+  56: "Cowbell",
+  57: "Crash 2",
+  58: "Vibraslap",
+  59: "Ride 2 edge",
+  60: "High bongo",
+  61: "Low bongo",
+  62: "Conga mute",
+  63: "High conga",
+  64: "Low conga",
+  65: "High timbale",
+  66: "Low timbale",
+  67: "High agogo",
+  68: "Low agogo",
+  69: "Cabasa",
+  70: "Left maraca",
+  71: "High whistle",
+  72: "Low whistle",
+  73: "Guiro",
+  74: "Guiro return",
+  75: "Claves",
+  76: "High woodblock",
+  77: "Low woodblock",
+  78: "Cuica mute",
+  79: "Cuica",
+  80: "Triangle mute",
+  81: "Triangle",
+  82: "Shaker",
+  83: "Jingle bell",
+  84: "Bell tree",
+  85: "Castanets",
+  86: "Surdo",
+  87: "Surdo mute",
+  91: "Rim shot",
+  92: "Half-open hat",
+  93: "Ride edge",
+  94: "Ride choke",
+  95: "Splash choke",
+  96: "China choke",
+  97: "Crash choke",
+  98: "Crash 2 choke",
+  99: "Low cowbell",
+  100: "Low cowbell tip",
+  101: "Cowbell tip",
+  102: "High cowbell",
+  103: "High cowbell tip",
+  104: "High bongo mute",
+  105: "High bongo slap",
+  106: "Low bongo mute",
+  107: "Low bongo slap",
+  108: "Low conga slap",
+  109: "Low conga mute",
+  110: "High conga slap",
+  111: "Tambourine return",
+  112: "Tambourine roll",
+  113: "Tambourine hand",
+  114: "Grancassa",
+  115: "Piatti",
+  116: "Piatti hand",
+  117: "Cabasa return",
+  118: "Left maraca return",
+  119: "Right maraca",
+  120: "Right maraca return",
+  122: "Shaker return",
+  123: "Bell tree return",
+  124: "Golpe thumb",
+  125: "Golpe finger",
+  126: "Ride 2",
+  127: "Ride 2 bell",
+}
+
 /** alphaTab does not export its articulation table, so it is read from a text that names each piece of the kit. */
 function kit(): ReadonlyArray<{ readonly name: string; readonly articulation: model.InstrumentArticulation }> {
   return (loaded ??= KIT.map(([name, tex]) => {
@@ -62,7 +154,8 @@ export function rowsOf(staff: model.Staff): ReadonlyArray<Row> {
           const id = articulationOf(note)
           if (pieces.has(id)) continue
           const articulation = staff.track.percussionArticulations[note.percussionArticulation]
-          if (articulation) pieces.set(id, { name: articulation.elementType, articulation })
+          if (!articulation) continue
+          pieces.set(id, { name: OTHER_PIECES[id] ?? `${articulation.elementType} ${id}`, articulation })
         }
       }
     }

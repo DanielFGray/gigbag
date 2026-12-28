@@ -36,8 +36,8 @@ export function addHit(beat, articulation) {
 /**
  * The command that moves a note to a beat of the same staff and, on a stringed
  * staff, to a string there. It keeps its fret and takes the place of a note
- * already on that string, or playing the same drum piece. A tie does not move
- * with it.
+ * already on that string, or playing the same drum piece. Its ties, slides and
+ * slurs do not move with it.
  */
 export function moveNote(note, beat, string = note.string) {
     return {
@@ -52,7 +52,7 @@ export function moveNote(note, beat, string = note.string) {
             const sameRow = note.isStringed
                 ? (held) => held.string === string
                 : (held) => articulationOf(held) === articulationOf(note);
-            untie(note);
+            unlink(note);
             note.beat.notes.splice(note.index, 1);
             note.string = string;
             const kept = beat.notes.filter((held) => held !== note && !sameRow(held));
@@ -443,6 +443,28 @@ function untie(note) {
         note.tieOrigin.tieDestination = null;
     note.tieOrigin = null;
     note.isTieDestination = false;
+}
+/**
+ * Frees a note from the notes it is tied, slid and slurred with, at both ends.
+ * The marks a person wrote stay, so `finish` joins a note again where one still
+ * can: a tie or a slide to another note on the same string.
+ */
+function unlink(note) {
+    untie(note);
+    if (note.tieDestination)
+        note.tieDestination.tieOrigin = null;
+    if (note.slideOrigin)
+        note.slideOrigin.slideTarget = null;
+    note.slideTarget = null;
+    if (note.slurOrigin)
+        note.slurOrigin.slurDestination = null;
+    if (note.slurDestination) {
+        note.slurDestination.slurOrigin = null;
+        note.slurDestination.isSlurDestination = false;
+    }
+    note.slurOrigin = null;
+    note.slurDestination = null;
+    note.isSlurDestination = false;
 }
 /** Gives a natural harmonic the node of its fret, which alphaTab works out only when it reads a file. */
 function retune(note) {

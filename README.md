@@ -47,6 +47,8 @@ The editor reads `tex` into alphaTab's score model and changes it with the engin
 
 `NotationEditor` (`gigbag.js/editor/notation-editor`) edits one tab or drum track of an alphaTab score, by touch or mouse. Tap a slot, then write with the pad: frets or drum pieces, rests, note values, dots, triplets, ties, ghost notes, accents and dynamics. The pad floats by the note (under its bar where there is no room beside it) or docks under the score; its dock button switches. Drag a placed note to another beat or string; a drum hit moves between beats only. The toolbar adds, deletes, copies and pastes bars, and undoes. Several notes on one beat make a chord.
 
+Only the first voice of a bar is edited. A note in a second voice is drawn, but the cursor does not find it: a drum hit there (many Guitar Pro drum parts keep the feet in a second voice) reads as not hit, and its piece writes another in the first voice.
+
 ```tsx
 const { score, format } = openScore(file.name, new Uint8Array(await file.arrayBuffer()))
 <NotationEditor score={score} track={0} onEdit={({ placement }) => count(placement)} />
