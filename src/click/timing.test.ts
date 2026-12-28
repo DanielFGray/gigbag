@@ -69,6 +69,9 @@ test("summarize grades each note by the band at its own gap", () => {
     { offsetMs: 12, gapMs: 75 },
   ])
   expect(summary.tight).toBe(0.5)
-  // The band given replaces the curve: neither note is inside ±10 ms.
-  expect(summarize([{ offsetMs: 12, gapMs: 75 }], () => ({ tightMs: 10, okMs: 25 })).tight).toBe(0)
+  expect(summary.ok).toBe(1)
+  // The band given replaces the curve: the note is outside ±10 ms but inside ±25 ms.
+  const custom = summarize([{ offsetMs: 12, gapMs: 75 }], () => ({ tightMs: 10, okMs: 25 }))
+  expect(custom.tight).toBe(0)
+  expect(custom.ok).toBe(1)
 })

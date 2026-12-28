@@ -58,6 +58,8 @@ export interface Summary {
     readonly spreadMs: number;
     /** Share of hits within their tight window, from 0 to 1. */
     readonly tight: number;
+    /** Share of hits within their ok window, from 0 to 1. */
+    readonly ok: number;
 }
 /** The windows, in ms, that grade one note: tight, and ok (a slip still counted). */
 export interface Tolerance {

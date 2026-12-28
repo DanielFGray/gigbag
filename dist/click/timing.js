@@ -104,9 +104,18 @@ const ANCHORS = [
 export const summarize = (hits, band = tolerance) => {
     const count = hits.length;
     if (count === 0)
-        return { count, meanMs: 0, spreadMs: 0, tight: 0 };
+        return { count, meanMs: 0, spreadMs: 0, tight: 0, ok: 0 };
     const meanMs = hits.reduce((sum, hit) => sum + hit.offsetMs, 0) / count;
     const variance = hits.reduce((sum, hit) => sum + (hit.offsetMs - meanMs) ** 2, 0) / count;
-    const tight = hits.filter((hit) => Math.abs(hit.offsetMs) <= band(hit.gapMs).tightMs).length / count;
-    return { count, meanMs, spreadMs: Math.sqrt(variance), tight };
+    let tight = 0;
+    let ok = 0;
+    for (const hit of hits) {
+        const error = Math.abs(hit.offsetMs);
+        const windows = band(hit.gapMs);
+        if (error <= windows.tightMs)
+            tight++;
+        if (error <= windows.okMs)
+            ok++;
+    }
+    return { count, meanMs, spreadMs: Math.sqrt(variance), tight: tight / count, ok: ok / count };
 };
