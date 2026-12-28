@@ -1,72 +1,315 @@
 import { beatGroups } from "../click/timing.js";
+import { TICKS_PER_QUARTER } from "./score-bars.js";
 /**
- * Reading a take's rhythm (docs/adr/0013): the notes of a recording played to
- * the click become a slash staff in alphaTex. The grid is 16th notes, counted
- * from the first beat after the click's count-in, in bars of the meters given.
+ * Reading a take's rhythm: the notes of a recording played to the click become
+ * a slash staff in alphaTex, in bars of the meters given, counted from the
+ * first beat after the click's count-in.
+ *
+ * Each beat is read on 16ths or on a tuplet grid (triplet 8ths, quintuplet or
+ * sextuplet 16ths), and a bar can be read as 3 or 5 even pulses. The grids of
+ * the whole take are chosen together, as the least-cost path through its
+ * beats: a note costs its distance from the nearest grid point, a tuplet costs
+ * its silent points, and a change of grid has a price, which one stray note
+ * cannot pay. Positions are in score ticks, where every grid point is whole.
  */
-/** Grid slots per quarter note: 16th notes. */
-const SLOTS_PER_QUARTER = 4;
-/** A bar whose notes sit, on average, this far from their slots (in slots) is flagged. */
+/** Score ticks in a 16th (the slot a take is read in by default) and in a dotted quarter. */
+const SLOT = TICKS_PER_QUARTER / 4;
+const DOTTED_QUARTER = TICKS_PER_QUARTER * 1.5;
+/** A bar whose notes sit, on average, this far from their grid points (in slots) is flagged. */
 const DRIFT_LIMIT = 0.25;
+/**
+ * The costs of a reading are negative log likelihoods, up to a constant. They
+ * were tuned on simulated takes with 5 to 15 ms of timing spread at 84 to
+ * 180 BPM, to keep straight takes reading about as well as rounding to 16ths does.
+ */
+/** The spread of a player's notes around the grid, as a standard deviation. */
+const TIMING_SPREAD_MS = 14;
+/** The spread of the gap from one string of a strum to the next. */
+const STRUM_SPREAD_MS = 20;
+/** The most one note's distance can cost: less than two changes and a silent point, so one stray note cannot make a tuplet. */
+const MAX_NOTE_COST = 4.5;
+/** A change of grid from one beat to the next. A tuplet alone among 16ths pays it twice. */
+const CHANGE_COST = 2.2;
+/** A point of a tuplet with no note on it. */
+const SILENT_POINT_COST = 1;
+/** A beat is unsure when a reading with other note times costs less than this much more. */
+const UNSURE_MARGIN = 2;
+/** The offsets from the expected delay to try, in slots, nearest first. */
+const DELAY_OFFSETS = Array.from({ length: 21 }, (_, i) => ((i % 2 === 0 ? 1 : -1) * Math.ceil(i / 2)) / 20);
 /**
  * The rhythm of a take whose notes started `notesMs` after the first beat
  * after the count-in was scheduled to sound (the click engine's Note events).
- * Its delay is the notes' common offset from the grid (their circular mean, so
- * notes on either side of a slot pull it the same way), placed in the grid
- * slot nearest the expected delay. Sounds during the count-in are not notes.
+ * Its delay is the one within half a slot of the expected delay that gives the
+ * least-cost reading. Sounds during the count-in are not notes.
  */
 export function readTake(notesMs, { bpm, meters, expectedDelayMs, shift }) {
-    const slotMs = 60_000 / bpm / SLOTS_PER_QUARTER;
-    // Positions in slots from the first beat, before the delay is taken off.
-    const played = notesMs.map((t) => t / slotMs).filter((p) => p > -0.5);
-    const delay = nearest(circularMean(played), expectedDelayMs / slotMs);
-    const events = joinStrums(played.map((p) => p - delay));
-    const slots = events.map((p) => Math.round(p) + shift);
-    // Two events half a slot apart can round to one slot.
-    const starts = [...new Set(slots)];
-    const bars = barsOver(meters, starts[0] ?? 0, starts.at(-1) ?? 0);
+    const msPerTick = 60_000 / bpm / TICKS_PER_QUARTER;
+    // Positions in ticks from the first beat, moved by the shift, before the delay is taken off.
+    const played = notesMs.map((ms) => ms / msPerTick).filter((tick) => tick > -SLOT / 2);
+    const moved = played.map((tick) => tick + shift * SLOT);
+    const expected = expectedDelayMs / msPerTick;
+    const bars = barsOver(meters, (moved[0] ?? 0) - expected - SLOT, (moved.at(-1) ?? 0) - expected + SLOT);
+    if (played.length === 0)
+        return { tex: null, delayMs: expectedDelayMs, driftingBars: [], unsureBeats: [] };
+    const beats = beatsOf(bars);
+    const readAt = (delay) => chooseGrids(moved.map((tick, i) => ({ at: tick - delay, gap: i === 0 ? Infinity : tick - moved[i - 1] })), beats, msPerTick);
+    let cheapest = readAt(expected);
+    let delay = expected;
+    for (const offset of DELAY_OFFSETS.slice(1)) {
+        const trial = readAt(expected + offset * SLOT);
+        // A tie, up to rounding error, keeps the delay nearer the expected one.
+        if (trial.cost < cheapest.cost - 1e-6) {
+            cheapest = trial;
+            delay = expected + offset * SLOT;
+        }
+    }
+    // The offsets are steps; the notes' mean distance from their points gives the rest, inside the same half slot.
+    const refined = delay + mean(notesOf(cheapest).map((n) => n.at - n.tick));
+    delay = Math.min(expected + SLOT / 2, Math.max(expected - SLOT / 2, refined));
+    const reading = readAt(delay);
+    const notes = notesOf(reading);
+    // Two notes can snap to one point.
+    const starts = [...new Set(notes.map((n) => n.tick))].sort((a, b) => a - b);
+    const firstBar = barIndexOf(bars, starts[0]);
     return {
-        tex: starts.length === 0 ? null : slashStaff(starts, bars),
-        delayMs: delay * slotMs,
-        driftingBars: driftingBars(events, slots, shift, bars),
+        tex: slashStaff(starts, bars, writtenTuplets(reading.chosen)),
+        delayMs: delay * msPerTick,
+        driftingBars: driftingBars(notes, bars, firstBar),
+        // A first note just before a bar line can snap to it, and its own bar is not written.
+        unsureBeats: unsureBeats(reading, beats)
+            .filter((b) => b.bar >= firstBar)
+            .map((b) => ({ bar: b.bar - firstBar, beat: b.index })),
     };
 }
 /**
- * The bars that hold slots `first` to `last`. A shift can move a note before
- * the first beat; the bars there have the first meter.
+ * The bars that hold ticks `first` to `last`, and one more, because a note can
+ * snap to the end of its bar. A shift can move a note before the first beat;
+ * the bars there have the first meter.
  */
 function barsOver(meters, first, last) {
     const barAt = (meter, start) => {
         const groups = beatGroups(meter);
-        const length = (meter.numerator * 16) / meter.denominator;
-        if (!Number.isInteger(length) || !groups.every(Number.isInteger))
+        const slots = (meter.numerator * 16) / meter.denominator;
+        if (!Number.isInteger(slots) || !groups.every(Number.isInteger))
             throw new Error(`A take is read in 16ths, which cannot hold ${meter.numerator}/${meter.denominator}.`);
-        return { start, length, meter, groups };
+        return { start, length: slots * SLOT, meter, groups: groups.map((group) => group * SLOT) };
     };
     const opening = barAt(meters[0], 0);
     const before = Math.max(0, Math.ceil(-first / opening.length));
     const bars = Array.from({ length: before }, (_, i) => ({ ...opening, start: (i - before) * opening.length }));
-    for (let start = 0, i = 0; start <= last; i++) {
+    let start = 0;
+    for (let i = 0; bars.length === before || bars.at(-1).start <= last; i++) {
         const bar = barAt(meters[Math.min(i, meters.length - 1)], start);
         bars.push(bar);
         start += bar.length;
     }
     return bars;
 }
-const barIndexOf = (bars, slot) => bars.findLastIndex((bar) => bar.start <= slot);
+const barIndexOf = (bars, tick) => bars.findLastIndex((bar) => bar.start <= tick);
 /**
- * alphaTex for notes starting at `starts` (sorted slots). Bars before the first
+ * The beats of the bars: the quarter notes of a meter that counts them, or else
+ * the quarters of each beat group. A group of dotted beats, or one that
+ * quarters do not fill, is one beat. No beat crosses a bar line.
+ */
+function beatsOf(bars) {
+    const quarters = (length) => Array(length / TICKS_PER_QUARTER).fill(TICKS_PER_QUARTER);
+    return bars.flatMap((bar, i) => {
+        const lengths = bar.meter.denominator <= 4
+            ? quarters(bar.length)
+            : bar.groups.flatMap((g) => (g % TICKS_PER_QUARTER === 0 && g % DOTTED_QUARTER !== 0 ? quarters(g) : [g]));
+        let start = bar.start;
+        return lengths.map((length, index) => {
+            const beat = { bar: i, index, start, length, barSpan: bar };
+            start += length;
+            return beat;
+        });
+    });
+}
+const plain = (duration) => ({
+    ticks: (4 * TICKS_PER_QUARTER) / duration,
+    duration,
+    dotted: false,
+});
+const dotted = (duration) => ({
+    ticks: (6 * TICKS_PER_QUARTER) / duration,
+    duration,
+    dotted: true,
+});
+/** Note values from longest to shortest. */
+const VALUES = [plain(1), dotted(2), plain(2), dotted(4), plain(4), dotted(8), plain(8), plain(16)];
+/** The grids a beat can be read on. On a tie the earlier one wins. */
+const GRIDS = [
+    "16ths",
+    { over: "beat", count: 3, inTimeOf: 2 },
+    { over: "beat", count: 5, inTimeOf: 4 },
+    { over: "beat", count: 6, inTimeOf: 4 },
+    { over: "bar", count: 3, inTimeOf: 2 },
+    { over: "bar", count: 5, inTimeOf: 4 },
+];
+/**
+ * The tuplet written over the beat or its bar, or undefined where the grid does
+ * not apply: the beat is not a quarter, or no undotted value writes the pulses
+ * (three over 3/4 and five over 5/4 are the meter's own beats).
+ */
+function tupletAt({ over, count, inTimeOf }, beat) {
+    if (over === "beat" && beat.length !== TICKS_PER_QUARTER)
+        return undefined;
+    const { start, length } = over === "beat" ? beat : beat.barSpan;
+    const value = VALUES.find((v) => !v.dotted && v.ticks === length / inTimeOf);
+    return value && { start, length, count, unit: length / count, value };
+}
+const notesOf = (reading) => reading.chosen.flatMap((fit) => fit.notes);
+/** The least-cost reading of the notes (sorted): one grid for each beat. */
+function chooseGrids(played, beats, msPerTick) {
+    const byBeat = beats.map(() => []);
+    let current = 0;
+    for (const note of played) {
+        while (current + 1 < beats.length && beats[current + 1].start <= note.at)
+            current++;
+        byBeat[current].push(note);
+    }
+    // Every beat read on every grid; undefined where the grid does not apply. A
+    // grid's points include both ends of its beat, so a note a little before a
+    // beat snaps to it whichever grid each of the two beats has.
+    const fits = GRIDS.map((grid) => beats.map((beat, b) => {
+        const tuplet = grid === "16ths" ? undefined : tupletAt(grid, beat);
+        if (grid !== "16ths" && tuplet === undefined)
+            return undefined;
+        const { start, unit } = tuplet ?? { start: beat.start, unit: SLOT };
+        return { tuplet, ...snap(byBeat[b], start, unit, msPerTick) };
+    }));
+    const costs = fits.map((ofGrid) => {
+        const sounded = new Set(ofGrid.flatMap((fit) => fit?.notes.map((n) => n.tick) ?? []));
+        return ofGrid.map((fit, b) => {
+            if (fit === undefined)
+                return Infinity;
+            if (fit.tuplet === undefined)
+                return fit.cost;
+            const { start, unit, count } = fit.tuplet;
+            const beat = beats[b];
+            const silent = Array.from({ length: count - 1 }, (_, i) => start + (i + 1) * unit).filter((tick) => tick >= beat.start && tick < beat.start + beat.length && !sounded.has(tick));
+            return fit.cost + silent.length * SILENT_POINT_COST;
+        });
+    });
+    const { path, total, before } = leastCostPath(costs, beats);
+    return { cost: total, chosen: path.map((g, b) => fits[g][b]), fits, costs, before };
+}
+const OVER_BAR = GRIDS.map((grid) => grid !== "16ths" && grid.over === "bar");
+/** The cost of entering beat `b` on grid `to` after grid `from`; `b` is `beats.length` after the last beat. */
+function changeCost(beats, from, to, b) {
+    if (from === to)
+        return 0;
+    // Pulses over a bar start and end at bar lines.
+    const insideBar = b < beats.length && beats[b].index > 0;
+    return insideBar && (OVER_BAR[from] || OVER_BAR[to]) ? Infinity : CHANGE_COST;
+}
+/**
+ * Snaps a beat's notes to the points `unit` ticks apart from `start`. A note
+ * costs its distance from its point, or its gap from the note before when that
+ * is cheaper: it is then the next string of a strum, and not a note of its own.
+ */
+function snap(played, start, unit, msPerTick) {
+    const notes = [];
+    let cost = 0;
+    for (const { at, gap } of played) {
+        const tick = start + Math.round((at - start) / unit) * unit;
+        const own = Math.min(MAX_NOTE_COST, (((at - tick) * msPerTick) / TIMING_SPREAD_MS) ** 2 / 2);
+        const strummed = ((gap * msPerTick) / STRUM_SPREAD_MS) ** 2 / 2;
+        cost += Math.min(own, strummed);
+        if (own <= strummed)
+            notes.push({ at, tick });
+    }
+    return { cost, notes };
+}
+/**
+ * The cheapest way through the beats, one grid at each (Viterbi's algorithm).
+ * `costs[grid][beat]` is a beat's own cost on a grid. The path starts from
+ * 16ths and returns to them after the last beat.
+ */
+function leastCostPath(costs, beats) {
+    const before = costs.map(() => []);
+    const cameFrom = [];
+    const enter = (to, b) => {
+        if (b === 0)
+            return { cost: changeCost(beats, 0, to, 0), from: 0 };
+        const ways = costs.map((own, from) => before[from][b - 1] + own[b - 1] + changeCost(beats, from, to, b));
+        const cost = Math.min(...ways);
+        return { cost, from: ways.indexOf(cost) };
+    };
+    for (let b = 0; b < beats.length; b++) {
+        const entries = costs.map((_, to) => enter(to, b));
+        entries.forEach((entry, to) => before[to].push(entry.cost));
+        cameFrom.push(entries.map((entry) => entry.from));
+    }
+    const end = enter(0, beats.length);
+    const path = Array(beats.length);
+    for (let b = beats.length - 1, grid = end.from; b >= 0; b--) {
+        path[b] = grid;
+        grid = cameFrom[b][grid];
+    }
+    return { path, total: end.cost, before };
+}
+/** The beats where another grid, with the best path through it, puts the notes elsewhere for little more. */
+function unsureBeats({ cost, chosen, fits, costs, before }, beats) {
+    // The cheapest cost to go on from each grid at each beat to the end, the beat's own cost left out.
+    const after = costs.map((_, from) => {
+        const toEnd = Array(beats.length);
+        toEnd[beats.length - 1] = changeCost(beats, from, 0, beats.length);
+        return toEnd;
+    });
+    for (let b = beats.length - 2; b >= 0; b--)
+        for (const [from, toEnd] of after.entries())
+            toEnd[b] = Math.min(...costs.map((own, to) => changeCost(beats, from, to, b + 1) + own[b + 1] + after[to][b + 1]));
+    const ticksOf = (fit) => [...new Set(fit.notes.map((n) => n.tick))].join();
+    return beats.filter((_, b) => fits.some((ofGrid, g) => {
+        const other = ofGrid[b];
+        if (other === undefined)
+            return false;
+        if (before[g][b] + costs[g][b] + after[g][b] - cost >= UNSURE_MARGIN)
+            return false;
+        return ticksOf(other) !== ticksOf(chosen[b]);
+    }));
+}
+/**
+ * The tuplets the score shows. A tuplet whose notes all sit on 16ths is written
+ * plainly, and a sextuplet whose notes all sit on triplet 8ths as a triplet.
+ */
+function writtenTuplets(chosen) {
+    // Only a tuplet's own beats put notes inside it; a tuplet over a bar has several.
+    const spans = new Map();
+    for (const { tuplet, notes } of chosen) {
+        if (tuplet === undefined)
+            continue;
+        const span = spans.get(tuplet.start) ?? { tuplet, offsets: [] };
+        spans.set(tuplet.start, span);
+        for (const { tick } of notes)
+            if (tick < tuplet.start + tuplet.length)
+                span.offsets.push(tick - tuplet.start);
+    }
+    return [...spans.values()].flatMap(({ tuplet, offsets }) => {
+        const allOn = (unit) => offsets.every((offset) => offset % unit === 0);
+        if (allOn(SLOT))
+            return [];
+        const unit = 2 * tuplet.unit;
+        if (tuplet.count !== 6 || !allOn(unit))
+            return [tuplet];
+        return [{ ...tuplet, count: 3, unit, value: VALUES.find((v) => v.ticks === 2 * tuplet.value.ticks) }];
+    });
+}
+/**
+ * alphaTex for notes starting at `starts` (sorted ticks). Bars before the first
  * note are left out. Each note lasts until the next one, or to the end of its
  * bar for the last.
  */
-function slashStaff(starts, bars) {
+function slashStaff(starts, bars, tuplets) {
     const written = bars.slice(barIndexOf(bars, starts[0]), barIndexOf(bars, starts.at(-1)) + 1);
     const beats = written.map(() => []);
     // A note longer than one value continues as tied notes; a rest needs no tie.
-    const write = (from, to, note) => pieces(from, to, written).forEach((piece, i) => {
-        // alphaTex puts a tie on the note and a dot on the beat: `C4{t}.4{d}`.
+    const write = (from, to, note) => pieces(from, to, written, tuplets).forEach((piece, i) => {
+        // alphaTex puts a tie on the note, and a dot or a tuplet on the beat: `C4{t}.4{d}`.
         const head = note ? (i > 0 ? "C4{t}" : "C4") : "r";
-        beats[piece.bar].push(`${head}.${piece.value.duration}${piece.value.dotted ? "{d}" : ""}`);
+        const effect = piece.tuplet !== undefined ? `{tu ${piece.tuplet}}` : piece.value.dotted ? "{d}" : "";
+        beats[piece.bar].push(`${head}.${piece.value.duration}${effect}`);
     });
     if (starts[0] > written[0].start)
         write(written[0].start, starts[0], false);
@@ -79,29 +322,27 @@ function slashStaff(starts, bars) {
     });
     return `\\staff {slash}\n${tex.join(" | ")}`;
 }
-/** Note values from longest to shortest, in slots. */
-const VALUES = [
-    { slots: 16, duration: 1, dotted: false },
-    { slots: 12, duration: 2, dotted: true },
-    { slots: 8, duration: 2, dotted: false },
-    { slots: 6, duration: 4, dotted: true },
-    { slots: 4, duration: 4, dotted: false },
-    { slots: 3, duration: 8, dotted: true },
-    { slots: 2, duration: 8, dotted: false },
-    { slots: 1, duration: 16, dotted: false },
-];
 /**
- * The note values that fill `[from, to)`, longest first, each with its bar.
+ * The note values that fill `[from, to)`, each with its bar: a tuplet's units
+ * inside a tuplet, and between them the longest values the meter allows.
  * Inside a beat group, a value starts only where its length divides the group
  * from its start (twice the undotted length for a dotted value); a longer
  * value starts with a group and ends with one. So the groups stay visible and
  * no value crosses a bar line. An ungrouped bar is one group, where the same
  * rule shows each beat and the middle of the bar.
  */
-function pieces(from, to, bars) {
+function pieces(from, to, bars, tuplets) {
     const out = [];
     for (let at = from; at < to;) {
         const bar = barIndexOf(bars, at);
+        // The tuplet that holds `at`, or the next one, where a plain value must end.
+        const next = tuplets.find((tuplet) => at < tuplet.start + tuplet.length);
+        if (next !== undefined && next.start <= at) {
+            out.push({ bar, value: next.value, tuplet: next.count });
+            at += next.unit;
+            continue;
+        }
+        const limit = Math.min(to, next?.start ?? to);
         const { start, groups } = bars[bar];
         // The start and end of the group that holds `at`, and every group's end.
         let groupStart = start;
@@ -110,50 +351,19 @@ function pieces(from, to, bars) {
             groupStart += groups[group++];
         const ends = groups.map((_, i) => groups.slice(0, i + 1).reduce((sum, g) => sum + g, start));
         const offset = at - groupStart;
-        const value = VALUES.find((v) => v.slots <= to - at &&
-            ((offset + v.slots <= groups[group] && offset % (v.dotted ? (v.slots / 3) * 4 : v.slots) === 0) ||
-                (offset === 0 && ends.includes(at + v.slots))));
+        const value = VALUES.find((v) => v.ticks <= limit - at &&
+            ((offset + v.ticks <= groups[group] && offset % (v.dotted ? (v.ticks / 3) * 4 : v.ticks) === 0) ||
+                (offset === 0 && ends.includes(at + v.ticks))));
         out.push({ bar, value });
-        at += value.slots;
+        at += value.ticks;
     }
     return out;
 }
-/**
- * Onsets closer than half a slot are one event, kept at the first: the strings
- * of a strum, which no 16th grid can hold apart.
- */
-function joinStrums(positions) {
-    const out = [];
-    for (const p of positions)
-        if (out.length === 0 || p - out.at(-1) >= 0.5)
-            out.push(p);
-    return out;
-}
-/** Bars whose events sit, on average, more than `DRIFT_LIMIT` slots from the slots they snapped to. */
-function driftingBars(events, slots, shift, bars) {
-    const byBar = new Map();
-    events.forEach((p, i) => {
-        const bar = barIndexOf(bars, slots[i]);
-        byBar.set(bar, [...(byBar.get(bar) ?? []), p + shift - slots[i]]);
-    });
-    const first = slots.length === 0 ? 0 : barIndexOf(bars, slots[0]);
+/** Bars whose notes sit, on average, more than `DRIFT_LIMIT` slots from the points they snapped to. */
+function driftingBars(notes, bars, firstBar) {
+    const byBar = Map.groupBy(notes, (note) => barIndexOf(bars, note.tick));
     return [...byBar]
-        .map(([bar, offsets]) => ({ bar: bar - first, drift: offsets.reduce((a, b) => a + b, 0) / offsets.length }))
+        .map(([bar, inBar]) => ({ bar: bar - firstBar, drift: mean(inBar.map((n) => (n.at - n.tick) / SLOT)) }))
         .filter((b) => Math.abs(b.drift) > DRIFT_LIMIT);
 }
-/** The mean position of `positions` within a slot, in (-0.5, 0.5], treating a slot as a circle (Fisher, Statistical Analysis of Circular Data, 1993). */
-function circularMean(positions) {
-    if (positions.length === 0)
-        return 0;
-    let x = 0;
-    let y = 0;
-    for (const p of positions) {
-        x += Math.cos(2 * Math.PI * p);
-        y += Math.sin(2 * Math.PI * p);
-    }
-    return Math.atan2(y, x) / (2 * Math.PI);
-}
-/** `phase` plus the whole number of slots that puts it nearest `target`. */
-function nearest(phase, target) {
-    return phase + Math.round(target - phase);
-}
+const mean = (values) => values.reduce((sum, v) => sum + v, 0) / values.length;

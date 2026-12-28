@@ -15,7 +15,11 @@ export type TakeOptions = {
      * belongs to.
      */
     readonly expectedDelayMs: number;
-    /** Slots to move every note, for a take that read a slot early or late as a whole. */
+    /**
+     * Slots (16ths) to move every note, for a take that read a slot early or
+     * late as a whole. The notes move first and the grids are chosen where they
+     * land, so a tuplet moved onto a beat reads as one.
+     */
     readonly shift: number;
 };
 export type TakeReading = {
@@ -23,17 +27,26 @@ export type TakeReading = {
     readonly tex: string | null;
     /** The delay the take's notes show, in ms. */
     readonly delayMs: number;
-    /** Bars (0 is the phrase's first) whose notes sit between slots: `drift` is their mean distance from their slots, in slots, late positive. */
+    /** Bars (0 is the phrase's first) whose notes sit between grid points: `drift` is their mean distance from their points, in slots, late positive. */
     readonly driftingBars: ReadonlyArray<{
         readonly bar: number;
         readonly drift: number;
+    }>;
+    /**
+     * Beats whose notes fit another grid almost as well, in order: `bar` 0 is the
+     * phrase's first and `beat` 0 the bar's first. The beats are quarter notes,
+     * except in an odd or compound meter, where a beat group that quarters do not
+     * fill is one beat.
+     */
+    readonly unsureBeats: ReadonlyArray<{
+        readonly bar: number;
+        readonly beat: number;
     }>;
 };
 /**
  * The rhythm of a take whose notes started `notesMs` after the first beat
  * after the count-in was scheduled to sound (the click engine's Note events).
- * Its delay is the notes' common offset from the grid (their circular mean, so
- * notes on either side of a slot pull it the same way), placed in the grid
- * slot nearest the expected delay. Sounds during the count-in are not notes.
+ * Its delay is the one within half a slot of the expected delay that gives the
+ * least-cost reading. Sounds during the count-in are not notes.
  */
 export declare function readTake(notesMs: ReadonlyArray<number>, { bpm, meters, expectedDelayMs, shift }: TakeOptions): TakeReading;

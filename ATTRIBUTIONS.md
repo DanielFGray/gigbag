@@ -38,7 +38,7 @@ dfg.rocks and setlist both accept this condition.
 ## Research
 
 - **Krumhansl, C. L.** (1990). _Cognitive Foundations of Musical Pitch_. Oxford University Press. The key profiles and the correlation method in `guessKey` (`src/charts/lyrics.ts`). <https://global.oup.com/academic/product/cognitive-foundations-of-musical-pitch-9780195054663>
-- **Fisher, N. I.** (1993). _Statistical Analysis of Circular Data_. Cambridge University Press. The circular mean that `readTake` in `src/charts/take.ts` uses to find a take's offset from the grid, where a note just before a slot and one just after it pull the same way. <https://doi.org/10.1017/CBO9780511564345>
+- **Viterbi, A. J.** (1967). "Error Bounds for Convolutional Codes and an Asymptotically Optimum Decoding Algorithm." _IEEE Transactions on Information Theory_ 13(2), 260–269. The least-cost path that `readTake` in `src/charts/take.ts` uses to choose the grids of a take's beats together. <https://doi.org/10.1109/TIT.1967.1054010>
 
 The click's listener (`src/click/listener.ts`) follows four onset papers:
 
