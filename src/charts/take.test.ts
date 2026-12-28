@@ -92,6 +92,12 @@ describe("readTake", () => {
     expect(rhythmOf([0, 8], [-4 * SLOT_MS + 30])).toBe("2 2")
   })
 
+  test("each written note keeps the time it was played, a strum its first string's", () => {
+    // A count-in sound, a note, then a strum on the third beat, moved a slot by the shift.
+    const notes = [-4 * SLOT_MS, 40, 8 * SLOT_MS + 30, 8 * SLOT_MS + 42, 8 * SLOT_MS + 54]
+    expect(readTake(notes, options({ shift: 1 })).onsetsMs).toEqual([40, 8 * SLOT_MS + 30])
+  })
+
   test("the expected delay picks the slot, and a shift moves a take that read a slot off", () => {
     const late = notesAt([0, 4, 8, 12], 120)
     expect(readTake(late, options({ expectedDelayMs: 100 })).delayMs).toBeCloseTo(120, -1)
