@@ -23,7 +23,12 @@ export function onsetPitches(onsetsMs, notes, { singleLine }) {
         if (loudness.size === 0)
             return null;
         const pitches = singleLine ? [loudest(loudness)] : played(loudness);
-        return { pitches, shape: pitches.length === 1 ? "single" : pitches.length === 2 ? "two-note" : "chord" };
+        const ends = own.filter((note) => pitches.includes(note.pitch)).map((note) => note.atMs + note.durationMs);
+        return {
+            pitches,
+            shape: pitches.length === 1 ? "single" : pitches.length === 2 ? "two-note" : "chord",
+            soundsMs: Math.max(...ends) - atMs,
+        };
     });
 }
 /**

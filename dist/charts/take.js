@@ -40,12 +40,11 @@ const DELAY_OFFSETS = Array.from({ length: 21 }, (_, i) => ((i % 2 === 0 ? 1 : -
 /**
  * The staff of a reading with a chord name above each note that has one:
  * `chords` holds a name, or null, for each of `onsetsMs` (`nameChord` in
- * charts/chord-name gives them). A name is written where it changes the chord
- * sounding, the last one written (`unchanged` in charts/spelling); a note with
- * no name does not end it. Null when the reading has no staff.
+ * charts/chord-name gives them), written as `writeStaff` writes them. Null when
+ * the reading has no staff.
  */
 export function takeTex({ staff }, chords) {
-    return staff && slashStaff(staff, chords);
+    return staff && writeStaff(staff, { ...SLASH_STAFF, chords });
 }
 /**
  * The rhythm of a take whose notes started `notesMs` after the first beat
@@ -85,9 +84,9 @@ export function readTake(notesMs, { bpm, meters, expectedDelayMs, shift }) {
         firstAt.set(tick, Math.min(ms, firstAt.get(tick) ?? ms));
     const starts = [...firstAt.keys()].sort((a, b) => a - b);
     const firstBar = barIndexOf(bars, starts[0]);
-    const staff = { starts, bars, tuplets: writtenTuplets(reading.chosen) };
+    const staff = { starts, bars, tuplets: writtenTuplets(reading.chosen), msPerTick };
     return {
-        tex: slashStaff(staff, []),
+        tex: writeStaff(staff, SLASH_STAFF),
         staff,
         onsetsMs: starts.map((tick) => firstAt.get(tick)),
         delayMs: delay * msPerTick,
@@ -98,6 +97,13 @@ export function readTake(notesMs, { bpm, meters, expectedDelayMs, shift }) {
             .map((b) => ({ bar: b.bar - firstBar, beat: b.index })),
     };
 }
+/** alphaTex puts a tie on the note, and a dot or a tuplet on the beat: `C4{t}.4{d}`. */
+const SLASH_STAFF = {
+    header: "\\staff {slash}",
+    note: (_, tied) => (tied ? "C4{t}" : "C4"),
+    soundsMs: () => undefined,
+    chords: [],
+};
 /**
  * The bars that hold ticks `first` to `last`, and one more, because a note can
  * snap to the end of its bar. A shift can move a note before the first beat;
@@ -314,17 +320,20 @@ function writtenTuplets(chosen) {
     });
 }
 /**
- * alphaTex for notes starting at `starts` (sorted ticks). Bars before the first
- * note are left out. Each note lasts until the next one, or to the end of its
- * bar for the last.
+ * alphaTex for the notes of a take. Bars before the first note are left out.
+ * Each note lasts until the next one, or to the end of its bar for the last.
+ * Where it stops sounding a 16th or more before that, a rest follows it from
+ * the grid point nearest its end; a shorter gap is how a note is let go. A
+ * chord name is written where it changes the chord sounding, the last one
+ * written (`unchanged` in charts/spelling); a note with no name does not end it.
  */
-function slashStaff({ starts, bars, tuplets }, chords) {
+export function writeStaff({ starts, bars, tuplets, msPerTick }, { header, note, soundsMs, chords }) {
     const written = bars.slice(barIndexOf(bars, starts[0]), barIndexOf(bars, starts.at(-1)) + 1);
     const beats = written.map(() => []);
     // A note longer than one value continues as tied notes; a rest needs no tie.
-    const write = (from, to, note, chord) => pieces(from, to, written, tuplets).forEach((piece, i) => {
-        // alphaTex puts a tie on the note, and a dot, a tuplet or a chord name on the beat: `C4{t}.4{d}`.
-        const head = note ? (i > 0 ? "C4{t}" : "C4") : "r";
+    const write = (from, to, index, chord) => pieces(from, to, written, tuplets).forEach((piece, i) => {
+        const head = index === null ? "r" : note(index, i > 0);
+        // alphaTex puts a dot, a tuplet or a chord name on the beat: `C4.4{d ch "Am"}`.
         const effects = [
             ...(piece.tuplet !== undefined ? [`tu ${piece.tuplet}`] : piece.value.dotted ? ["d"] : []),
             ...(i === 0 && chord !== null ? [`ch "${chord}"`] : []),
@@ -333,7 +342,7 @@ function slashStaff({ starts, bars, tuplets }, chords) {
         beats[piece.bar].push(`${head}.${piece.value.duration}${braces}`);
     });
     if (starts[0] > written[0].start)
-        write(written[0].start, starts[0], false, null);
+        write(written[0].start, starts[0], null, null);
     const end = written.at(-1).start + written.at(-1).length;
     let sounding = null;
     starts.forEach((start, i) => {
@@ -341,14 +350,30 @@ function slashStaff({ starts, bars, tuplets }, chords) {
         const changes = chord !== null && (sounding === null || !unchanged(sounding, chord));
         if (changes)
             sounding = chord;
-        write(start, starts[i + 1] ?? end, true, changes ? chord : null);
+        const next = starts[i + 1] ?? end;
+        const sounds = soundsMs(i);
+        const stops = sounds === undefined ? next : stopOf(start, start + sounds / msPerTick, next, tuplets);
+        write(start, stops, i, changes ? chord : null);
+        if (stops < next)
+            write(stops, next, null, null);
     });
     const signature = ({ meter }) => `\\ts ${meter.numerator} ${meter.denominator}`;
     const tex = written.map((bar, i) => {
         const changed = i === 0 || signature(bar) !== signature(written[i - 1]);
         return [...(changed ? [signature(bar)] : []), ...beats[i]].join(" ");
     });
-    return `\\staff {slash}\n${tex.join(" | ")}`;
+    return `${header}\n${tex.join(" | ")}`;
+}
+/** Where a note from `start` that was heard until `heard` is written to stop: a grid point after its start, or `next`. */
+function stopOf(start, heard, next, tuplets) {
+    if (next - heard < SLOT)
+        return next;
+    const tupletOver = (tick) => tuplets.find((t) => tick >= t.start && tick < t.start + t.length);
+    const around = tupletOver(heard);
+    const nearest = around === undefined
+        ? Math.round(heard / SLOT) * SLOT
+        : around.start + Math.round((heard - around.start) / around.unit) * around.unit;
+    return Math.min(next, Math.max(nearest, start + (tupletOver(start)?.unit ?? SLOT)));
 }
 /**
  * The note values that fill `[from, to)`, each with its bar: a tuplet's units

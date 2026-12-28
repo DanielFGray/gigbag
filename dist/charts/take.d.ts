@@ -31,7 +31,7 @@ export type TakeReading = {
      * `onsetPitches` (charts/onset-pitches) gives each of them its pitches.
      */
     readonly onsetsMs: ReadonlyArray<number>;
-    /** What `tex` is written from, for `takeTex` to write it again with chord names; null with no staff. */
+    /** What `tex` is written from, for `writeStaff` to write it again with other content; null with `tex`. */
     readonly staff: TakeStaff | null;
     /** The delay the take's notes show, in ms. */
     readonly delayMs: number;
@@ -51,18 +51,18 @@ export type TakeReading = {
         readonly beat: number;
     }>;
 };
-/** The notes of a take's staff: where each starts, in ticks, and the bars and tuplets they are written in. */
+/** The notes of a take placed in bars: where each starts, in ticks from the first beat, and the tuplets they are written in. */
 export type TakeStaff = {
     readonly starts: ReadonlyArray<number>;
     readonly bars: ReadonlyArray<Bar>;
     readonly tuplets: ReadonlyArray<Written>;
+    readonly msPerTick: number;
 };
 /**
  * The staff of a reading with a chord name above each note that has one:
  * `chords` holds a name, or null, for each of `onsetsMs` (`nameChord` in
- * charts/chord-name gives them). A name is written where it changes the chord
- * sounding, the last one written (`unchanged` in charts/spelling); a note with
- * no name does not end it. Null when the reading has no staff.
+ * charts/chord-name gives them), written as `writeStaff` writes them. Null when
+ * the reading has no staff.
  */
 export declare function takeTex({ staff }: TakeReading, chords: ReadonlyArray<string | null>): string | null;
 /**
@@ -72,6 +72,17 @@ export declare function takeTex({ staff }: TakeReading, chords: ReadonlyArray<st
  * least-cost reading. Sounds during the count-in are not notes.
  */
 export declare function readTake(notesMs: ReadonlyArray<number>, { bpm, meters, expectedDelayMs, shift }: TakeOptions): TakeReading;
+/** What a staff writes on the notes of a take. */
+export type StaffContent = {
+    /** The alphaTex before the first bar. */
+    readonly header: string;
+    /** Note `index` in alphaTex, without its duration; `tied` where it goes on from the value before. */
+    readonly note: (index: number, tied: boolean) => string;
+    /** How long note `index` was heard to sound from its start, or undefined to hold it to the next note. */
+    readonly soundsMs: (index: number) => number | undefined;
+    /** A chord name, or null, for each note. */
+    readonly chords: ReadonlyArray<string | null>;
+};
 /** A bar: where it starts, in ticks from the first beat, and the lengths of its beat groups. */
 export type Bar = {
     readonly start: number;
@@ -94,4 +105,13 @@ export type Written = Span & {
     readonly unit: number;
     readonly value: NoteValue;
 };
+/**
+ * alphaTex for the notes of a take. Bars before the first note are left out.
+ * Each note lasts until the next one, or to the end of its bar for the last.
+ * Where it stops sounding a 16th or more before that, a rest follows it from
+ * the grid point nearest its end; a shorter gap is how a note is let go. A
+ * chord name is written where it changes the chord sounding, the last one
+ * written (`unchanged` in charts/spelling); a note with no name does not end it.
+ */
+export declare function writeStaff({ starts, bars, tuplets, msPerTick }: TakeStaff, { header, note, soundsMs, chords }: StaffContent): string;
 export {};
