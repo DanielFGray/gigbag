@@ -20,7 +20,12 @@ export function onsetPitches(onsetsMs, notes, { singleLine }) {
         const pitches = filteredPitches(own, singleLine);
         if (pitches.length === 0)
             return null;
-        return { pitches, shape: pitches.length === 1 ? "single" : pitches.length === 2 ? "two-note" : "chord" };
+        const ends = own.filter((note) => pitches.includes(note.pitch)).map((note) => note.atMs + note.durationMs);
+        return {
+            pitches,
+            shape: pitches.length === 1 ? "single" : pitches.length === 2 ? "two-note" : "chord",
+            soundsMs: Math.max(...ends) - atMs,
+        };
     });
 }
 /** Filter the pitches of notes that already belong to one attack. */

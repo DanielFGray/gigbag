@@ -1,6 +1,6 @@
 # Take rhythm
 
-`readTake` (charts/take) turns the note times of a recording played to the click into a rhythm: a slash staff in alphaTex, in the meters of the bars played. The notes say when; the reading decides which grid each beat was played on. Each written note then gets its pitches (see Pitches).
+`readTake` (charts/take) turns the note times of a recording played to the click into a rhythm: a slash staff in alphaTex, in the meters of the bars played. The notes say when; the reading decides which grid each beat was played on. Each written note then gets its pitches (see Pitches), and the whole is written as tab (see Tab).
 
 ## Beats and grids
 
@@ -47,9 +47,27 @@ Limits, measured on SoundFont renders (the thresholds await the real-take set):
 
 Drum takes need a model that tells the drums apart; there is none here.
 
+## Tab
+
+`takeTab` (charts/take-tab) writes a reading as a tab staff: the rhythm of the slash staff, the pitches of each note, a string and fret for each, and the [name of each chord](#chord-names) above it. The slash staff says when a note was attacked. The tab also says when it stopped.
+
+### Note ends and rests
+
+A note's end is where basic-pitch stops hearing the last of its pitches (`soundsMs`). Where that is a 16th or more before the next note (or the end of the bar), the note is written to the grid point nearest its end, on the grid of its beat, and a rest follows. A shorter gap is how a player lets a note go, so the note holds. A note longer than one value continues as tied notes.
+
+The model hears a note as long as it sounds, release included. On the SoundFont renders a note's end is at most about 40 ms early and up to 250 ms late. So a rest is written where there is one to hear, often shorter than the score had it, and a short rest after a ringing note reads as held.
+
+An onset with no heard pitch is a dead note, held to the next note.
+
+### Strings and frets
+
+`fingering` (charts/fingering) chooses them for the whole take together, as the least-cost path through the hand positions that can play each note or chord. It costs moving the hand, moving across strings, stretching past a power chord's two frets, skipping a string, and playing high on the neck. A shape past four frets or four fingers is used only when nothing else holds the notes. Several paths often sound the same pitches: where a fretted note and an open string tie, the tab may not be the one the player used.
+
+A note with no pitch to play does not move the hand. The tuning is the track's. Pitches it cannot hold together are left out and reported in `leftOut`, lower pitches kept.
+
 ## Chord names
 
-`nameChord` (charts/chord-name) names a set of three or more notes, and `takeTex` (charts/take) writes the names above the staff's notes, in alphaTex's `ch` beat property. A name is written where it changes the chord sounding, as in worked-out chords: a note with no name does not end a chord, and a power chord on its root is no change.
+`nameChord` (charts/chord-name) names a set of three or more notes. `takeTab` writes the names above the tab's chords, and `takeTex` (charts/take) above a slash staff's notes, both in alphaTex's `ch` beat property. A name is written where it changes the chord sounding, as in worked-out chords: a note with no name does not end a chord, and a power chord on its root is no change.
 
 The namer is the reverse of `spell`: it spells every root with every quality it knows and takes the simplest spelling that holds exactly the notes heard. Simplest means, in cost: a plainer suffix, fewer tones the name has and the notes lack (a missing 5th costs most), and the root in the bass. So C E G A is C6 over a C and Am7 over an A. On a tie the root nearest above the bass wins. A lowest note outside the chord above it is a slash bass (C/D), when every tone of that chord sounds, in three notes or more.
 
