@@ -39,7 +39,9 @@ export declare function pitchMatcher(onsets: ReadonlyArray<ScoreOnset>): (heard:
 export declare function attachPitches(playedMs: ReadonlyArray<number>, notes: ReadonlyArray<PitchNote>): ReadonlyArray<PlayedNote>;
 /**
  * Grades each aligned onset of a take from its transcribed notes. `notes` are
- * on the same clock as the alignment's `playedMs` (after latency).
- * Unplayed onsets grade null.
+ * on the same clock as the alignment's `playedMs` (after latency). Onsets that
+ * share a played note (a grace note and its beat) are heard together, so a
+ * pitch written in one is not an extra note for another. Unplayed onsets grade
+ * null.
  */
 export declare function gradePitch(alignment: Pick<Alignment, "onsets">, notes: ReadonlyArray<PitchNote>): ReadonlyArray<OnsetPitch | null>;

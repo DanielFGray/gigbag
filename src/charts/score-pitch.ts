@@ -186,29 +186,31 @@ export function attachPitches(
 
 /**
  * Grades each aligned onset of a take from its transcribed notes. `notes` are
- * on the same clock as the alignment's `playedMs` (after latency).
- * Unplayed onsets grade null.
+ * on the same clock as the alignment's `playedMs` (after latency). Onsets that
+ * share a played note (a grace note and its beat) are heard together, so a
+ * pitch written in one is not an extra note for another. Unplayed onsets grade
+ * null.
  */
 export function gradePitch(
   alignment: Pick<Alignment, "onsets">,
   notes: ReadonlyArray<PitchNote>,
 ): ReadonlyArray<OnsetPitch | null> {
   const onsets = alignment.onsets
-  const played = onsets.flatMap((onset, i) => (onset.playedMs === null ? [] : [{ atMs: onset.playedMs, i }]))
-  const byPlayed = notesByPlayed(
-    played.map((note) => note.atMs),
-    notes,
+  const groups = Map.groupBy(
+    onsets.filter((onset) => onset.playedMs !== null),
+    (onset) => onset.playedMs!,
   )
-  const attached: Array<Array<PitchNote>> = onsets.map(() => [])
-  played.forEach((note, j) => {
-    attached[note.i] = byPlayed[j]!
-  })
+  const playedMs = [...groups.keys()]
+  const byPlayed = notesByPlayed(playedMs, notes)
+  const attached = new Map(playedMs.map((atMs, i) => [atMs, byPlayed[i]!]))
+  const taken = new Set(byPlayed.flat())
 
-  return onsets.map((onset, i) => {
+  return onsets.map((onset) => {
     if (onset.playedMs === null) return null
+    const group = groups.get(onset.playedMs)!.map((member) => member.written)
     const targets = writtenTargets(onset.written)
     const accepted = acceptedByPitch(onset.written)
-    let heard = attached[i]!
+    let heard = attached.get(onset.playedMs)!
     if (heard.length === 0) {
       // A legato destination or a long slide may have no note starting at the onset: use a note still sounding through it.
       const endMs = onset.playedMs + Math.max(60, onset.written.durationMs)
@@ -220,14 +222,25 @@ export function gradePitch(
           matchesAny(note, accepted),
       )
     }
-    const fundamentals = new Set<number>(accepted.keys())
-    for (const set of accepted.values()) for (const pitch of set) fundamentals.add(pitch)
+    // A slide's target note starts when the glide settles, which may be well after the onset.
+    const slideTargets = new Set(targets.filter((t) => t.kind === "slide").map((t) => t.target))
+    const settled = notes.filter(
+      (note) =>
+        slideTargets.has(note.pitch) &&
+        !taken.has(note) &&
+        note.atMs > onset.playedMs! + NOTE_WINDOW_MS &&
+        note.atMs <= onset.playedMs! + onset.written.durationMs,
+    )
+    heard = [...heard, ...settled]
+    const groupAccepted = new Set(
+      group.flatMap((written) => [...acceptedByPitch(written).values()].flatMap((set) => [...set])),
+    )
     const heardPitches = dropOvertones(
       heard.map((note) => note.pitch),
-      [...fundamentals],
+      [...groupAccepted],
     )
     const filteredHeard = heard.filter((note) => heardPitches.includes(note.pitch))
-    const transitional = transitionalPitches(onset.written)
+    const transitional = new Set(group.flatMap((written) => [...transitionalPitches(written)]))
     const sounded: Array<number> = []
     const missing: Array<number> = []
     const cents: Array<number> = []
@@ -248,9 +261,8 @@ export function gradePitch(
         if (width !== null) widths.push(width)
       } else missing.push(pitch)
     }
-    const allAccepted = new Set([...accepted.values()].flatMap((set) => [...set]))
     const extra = [...new Set(filteredHeard.map((note) => note.pitch))].filter(
-      (pitch) => !allAccepted.has(pitch) && !transitional.has(pitch),
+      (pitch) => !groupAccepted.has(pitch) && !transitional.has(pitch),
     )
     const verdict = missing.length === 0 && extra.length === 0 ? "right" : "wrong"
     let targetReached: boolean | null = null

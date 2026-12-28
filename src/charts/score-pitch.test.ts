@@ -113,6 +113,32 @@ describe("gradePitch", () => {
     expect(grade).toMatchObject({ verdict: "right", sounded: [43], missing: [], extra: [] })
   })
 
+  test("a grace note and its beat share a played note, and neither counts the other's pitch as extra", () => {
+    const onsets = onsetsOf("0.6.4 2.5{gr}.16 2.4.4 0.6.4") // the grace B2 just before the E3 beat at 500 ms
+    const notes = [heardNote(0, 40), heardNote(480, 47), heardNote(500, 52), heardNote(1000, 40)]
+    const [, grace, beat] = gradePitch(alignTake([0, 500, 1000], onsets), notes)
+    expect(grace).toMatchObject({ verdict: "right", sounded: [47], missing: [], extra: [] })
+    expect(beat).toMatchObject({ verdict: "right", sounded: [52], missing: [], extra: [] })
+  })
+
+  test("a slide's target counts when its note starts after the onset window", () => {
+    const slideIn = onsetsOf("0.6.4 7.3{sib}.2 0.6.4") // D4 slid into at 500 ms
+    const late = [heardNote(0, 40), { ...heardNote(662, 62), durationMs: 789 }, heardNote(1500, 40)]
+    const grade = gradePitch(alignTake([0, 500, 1500], slideIn), late)[1]!
+    expect(grade).toMatchObject({ verdict: "right", sounded: [62], missing: [], targetReached: true })
+
+    // A moving pitch heard at the onset does not hide the target that follows it.
+    const legato = onsetsOf("3.3{ss}.4 5.3.4")
+    const gliding = [heardNote(0, 58), { ...heardNote(500, 59), durationMs: 150 }, heardNote(662, 60)]
+    const destination = gradePitch(alignTake([0, 500], legato), gliding)[1]!
+    expect(destination).toMatchObject({ verdict: "right", sounded: [60], extra: [], targetReached: true })
+
+    // Without a written slide a note that late is not this onset's.
+    const picked = onsetsOf("0.6.4 7.3.2")
+    const unslid = gradePitch(alignTake([0, 500], picked), [heardNote(0, 40), heardNote(662, 62)])[1]!
+    expect(unslid).toMatchObject({ verdict: "wrong", sounded: [], missing: [62] })
+  })
+
   test("an unplayed onset has no pitch grade", () => {
     const onsets = onsetsOf("0.6.4 0.6.4")
     const grades = gradePitch(alignTake([0], onsets), [heardNote(0, 40)])
@@ -131,6 +157,23 @@ describe("pitch evidence in alignTake", () => {
 
     const withE = alignTake(attachPitches([500], [heardNote(500, 40)]), onsets)
     expect(withE.onsets.map((onset) => onset.status)).toEqual(["played", "missed"])
+  })
+
+  test("a chord with a note not heard costs more to match than the note that was", () => {
+    // One E2 halfway between the two onsets, so only the missing B2 tells them apart, in either order.
+    const singleFirst = alignTake([{ atMs: 500, pitches: [40] }], onsetsOf("0.6.2 (0.6 2.5).2"))
+    expect(singleFirst.onsets.map((onset) => onset.status)).toEqual(["played", "missed"])
+
+    const chordFirst = alignTake([{ atMs: 500, pitches: [40] }], onsetsOf("(0.6 2.5).2 0.6.2"))
+    expect(chordFirst.onsets.map((onset) => onset.status)).toEqual(["missed", "played"])
+  })
+
+  test("attachPitches ties a note to the nearest of played notes closer together than its window", () => {
+    const played = attachPitches([0, 100], [heardNote(0, 40), heardNote(100, 41)])
+    expect(played).toEqual([
+      { atMs: 0, pitches: [40] },
+      { atMs: 100, pitches: [41] },
+    ])
   })
 
   test("attachPitches ties a chord and its overtones to the played note they start at", () => {
