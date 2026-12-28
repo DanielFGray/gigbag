@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import type { ClickEvent } from "./engine.ts"
+import { pairTake } from "./pairing.ts"
 import { chartRangeMs, hitTiles, meterFill, signedMs, takeStatus } from "./report.ts"
 import { NEW_TAKE, takeStep } from "./take.ts"
 import { tolerance } from "./timing.ts"
@@ -66,6 +67,10 @@ describe("a take's words", () => {
     expect(hitTiles([pair(7.8, 75), pair(2, 75)], strict).at(-1)).toEqual(["Within ±7.5 ms", "50%"])
     // Triplets at 120 BPM: a window of 12.33… ms.
     expect(hitTiles([pair(2, 500 / 3)]).at(-1)).toEqual(["Within ±12.3 ms", "100%"])
+    // Sixteenths at 133 BPM: the gaps between written times differ only by float error.
+    const written = Array.from({ length: 9 }, (_, i) => ({ atMs: (i * 60_000) / 133 / 4 }))
+    const played = written.slice(0, 8).map((onset) => onset.atMs)
+    expect(hitTiles(pairTake(played, written).hits).at(-1)).toEqual(["Within ±13.5 ms", "100%"])
   })
 })
 

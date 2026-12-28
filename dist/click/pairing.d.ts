@@ -30,9 +30,11 @@ export type PlayedNote = {
     /** How far the note lands from the nearest written onset of its group: negative is early. */
     readonly offsetMs: number;
     /**
-     * Milliseconds from the written onset the note is timed against to the next
-     * written onset: what the tolerance curve takes. The last onset has none, so
-     * its gap is unlimited, the strictest end of the curve.
+     * Milliseconds from the written onset the note is timed against to the first
+     * onset of the next group: what the tolerance curve takes. A later onset of
+     * its own group does not end the gap, since the group shares this one note.
+     * The last group has no next, so its gap is unlimited, the strictest end of
+     * the curve.
      */
     readonly gapMs: number;
 };

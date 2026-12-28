@@ -29,11 +29,12 @@ export const takeStatus = (take, running, beatsPerBar) => {
 export const hitTiles = (hits, band = tolerance) => {
     const summary = summarize(hits, band);
     const none = summary.count === 0;
-    const windows = hits.map((hit) => band(hit.gapMs).tightMs);
-    const uniform = windows.length > 0 && new Set(windows).size === 1;
+    // The windows as the label prints them: equal gaps between written times differ
+    // by float error, which must not read as different windows.
+    const windows = new Set(hits.map((hit) => Number(band(hit.gapMs).tightMs.toFixed(1))));
     // A grid take's gaps are all the step, so the window is one number; notes of
     // different gaps each have their own, and the label says so.
-    const label = uniform ? `Within ±${Number(windows[0].toFixed(1))} ms` : "In the tight window";
+    const label = windows.size === 1 ? `Within ±${[...windows][0]} ms` : "In the tight window";
     return [
         ["Notes", String(summary.count)],
         ["Average", none ? "—" : `${signedMs(summary.meanMs)} ${tendency(summary.meanMs)}`],
