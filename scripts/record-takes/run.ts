@@ -22,5 +22,6 @@ if (process.argv.includes("--tailnet")) {
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => proxy.kill())
   const code = await proxy.exited
   void server.stop(true)
-  process.exitCode = code
+  // Stopping is how a session ends; only a proxy that gave up by itself is a failure.
+  process.exitCode = proxy.killed ? 0 : code
 }
