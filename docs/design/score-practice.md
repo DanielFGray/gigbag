@@ -9,17 +9,61 @@ A student plays a passage of an alphaTab score to the click. The kit grades each
 - Accents mark the start of each bar and of each beat group (`beatGroups`). The groups are the score's beaming where it writes one; otherwise an odd meter of 5 beats or more is 2s ending in a 3 (7/8 is 2+2+3). 15/8 and 15/16 are odd meters: they click every written beat. Groups no longer than a click add no accents.
 - `readTake` (charts/take) writes a take in the same bars and groups: it takes each bar's meter (`barTimeSignature` reads one from a score), writes `\ts`, and ties a note rather than hide a group's start.
 - The click engine's AudioContext is the one clock. The engine measures latency on it. alphaTab stays silent during a take.
-- Audio never leaves the browser and is never saved. The engine keeps the take's loudness envelope at 100 values a second on the click's clock from the first beat after the count-in, with the speaker-to-mic latency removed: one 6-bit dBFS level each 10 ms in a base64url string (6 KB a minute), which cannot be played back as audio. `Take.envelope` carries it; with a missed click, the browser's latency estimate is removed instead.
-- The engine's `Captured` events carry the raw mic blocks, for the grader in the browser. Only the developer take recorder (`bun run record`) writes them to a file, on the developer's own machine, to build the real-take test set. An app saves the report and the envelope, never the blocks.
+- A take's audio stays in the browser until the player saves the take. A saved take keeps its audio (see Saved audio).
+- The engine keeps the take's loudness envelope at 100 values a second on the click's clock from the first beat after the count-in, with the speaker-to-mic latency removed: one 6-bit dBFS level each 10 ms in a base64url string (6 KB a minute), which cannot be played back as audio. `Take.envelope` carries it; with a missed click, the browser's latency estimate is removed instead.
+- The engine's `Captured` events carry the raw mic blocks, for the grader in the browser. The developer take recorder (`bun run record`) writes them out as WAV, lossless, to the developer's own computer, to build the real-take test set.
+
+## Saved audio
+
+A saved take keeps what the player sounded like: a teacher listens back, and a later grader can grade it again.
+
+**The kit** encodes the captured blocks to mono Opus at about 32 kbit/s (about 0.25 MB a minute). The audio starts at the report's time zero, with the measured latency already taken out, so a note time in the report is a position in the audio. The mic hears the click, so the recording holds it too. The kit stores and uploads nothing.
+
+The rest is the app's. These are dfg.rocks' rules.
+
+**Upload.** Only _Save to practice log_ sends audio, after the report: a signed-in student, their own take, a library material. A take that is not saved, a signed-out reader's take and a `/click` take never leave the browser. A save whose audio upload fails keeps the report and offers to send the audio again while the page holds it.
+
+**Storage.** The app's file storage (local disk or S3), one private object per take, named by the take's id. It is read through an API that checks the rule below, never through a public URL. It is left out of backups and object versioning, so a deleted recording is gone.
+
+**Who plays it.** Whoever may read the take: the student, their family members, teachers and admins.
+
+**Retention.** 30 days from the day the server stored the audio. After that nobody can play it in the app, and a daily sweep deletes it. The report, note times and envelope stay, so the take still draws.
+
+**Pin.** A teacher or admin pins a take that can still be played, to keep its audio playable past 30 days. Any teacher or admin unpins it. Unpinning a take older than 30 days ends playback at once, and the page says so first. A pin does not stop the student or a guardian deleting the audio.
+
+**Minors.** A guardian is a parent account in the student's family.
+
+- A student whose family has a guardian counts as a minor until a guardian says the student is 18 or older.
+- Any other student is asked once, before the first save with audio, whether they are 18 or older. The answer is their own word.
+- A minor's audio is kept only after a guardian allows it, and used for training only after a guardian's second, separate yes. A minor with no guardian saves reports without audio.
+
+**Training opt-in.** Off by default. An adult switches it on for themself; for a minor a guardian does. It covers takes saved while it is on: their audio and report may be used to tune, test and train the grader. That audio is kept until the opt-in is withdrawn, past the 30 days. The app still stops playing it at 30 days unless pinned. Withdrawing releases every take the opt-in covered, and opting in again does not take them back. Takes used for tuning outside the app are a mirror of what the app holds for training: each tuning run first brings it up to date, removing what was withdrawn or deleted. A model already trained is not retrained.
+
+**Deletion.** The audio object lives while something holds it: the 30 days, a pin, or the training opt-in. When nothing does, the sweep deletes it. These delete it whatever holds it:
+
+- the student or a guardian deletes the take's audio;
+- a guardian withdraws the permission to keep a minor's audio (every take of that student, and their training opt-in);
+- the take is deleted, including with its account or material.
+
+**Consent record.** Each answer (18 or older, keep audio, train) is kept with who gave it, when, and the version of the wording shown. A change adds a row; the latest one counts.
 
 ## Timing
 
 - **Written onsets** come from `scoreOnsets` (charts/score-onsets): alphaTab's MIDI reading in play order.
+- **Legato** onsets may make no attack the detector hears: every note that starts there is a hammer-on or pull-off destination, a slide's destination, tapped or slurred. An unheard legato note is "not heard", never "missed". A slide in from nowhere is picked, so it is not legato.
 - **Alignment** pairs played notes with written onsets in order, like a diff. A slip of any size is drift, so a skipped beat reads as missed notes plus a drift change, and a repeated bar reads as extra notes plus a drift change. Written onsets closer together than MERGE_SECONDS (a grace note, a flam) form one group.
 - **Offset** is the played time minus the written time, on the click's clock, after latency.
 - **Drift** is the student's own pulse against the click. It is a fit of straight-line segments, with a cost for each new segment, over the offsets of notes that start on a beat. Only on-beat notes count, so an offbeat or a 16th played wrong cannot move it. A change starts where the on-beat notes change, so it does not leak across a bar line. A ramp is allowed, so a gradual speed-up reads as drift. (A running median was tried in the prototype: it took rushed offbeats for drift and spread a dragged bar into the next one.)
 - **Placement** is offset minus drift. It is what each note is graded by. Drift is reported on its own, per bar ("your pulse dragged ~38 ms").
 - **Tolerance:** one default curve gives the tight and ok windows from the gap to the next written note. It is stricter when there is time to be precise: ±8/±20 ms at gaps of 500 ms and over, widening to ±15/±38 ms at 75 ms. The kit takes a strictness factor; dfg.rocks uses the default for every student. The anchors are provisional until the real-take set tunes them.
+
+## Rhythm figures
+
+- Each written onset is labelled with where it falls in its beat, what the written score puts around it, and the shape of its figure (`rhythmLabels`, charts/score-rhythm). The labels read the written score only — each onset's played tick and bar offset, and each bar's time signature — so they are fixed per piece and can be computed once. The report groups onsets into figures by them and ranks the figures worst first.
+- **Place in the beat** names the onset's offset inside its bar's beat unit, on a 12-step scale. A simple meter's beat (a quarter in 4/4) names its straight sixteenths (1 e & a) and its triplet divisions; a compound meter's beat is the dotted beat (`clickOptionsOfTimeSignature` maps the meter, the same beat the click counts) and holds only three eighths, so its second and third read as triplet positions and anything finer has no name. A pick-up bar is written short, so its onsets are shifted to where the full bar it stands for puts them, like the click counts them. A grace note is an ornament, not a beat position, and stays out of the gap chain. A before-beat grace attacks before its beat and reads "other tuplet"; an on-beat grace attacks on its beat and reads "on the beat", and the note it ornaments keeps its written position even though its played attack is squeezed late by the grace.
+- **Context tags** read the immediately previous written beat of each voice that attacks at the onset: a rest, a beat of tied notes, or a note longer than the beat unit. A beat another voice only sounds through starts nothing, so it gives no tag. An off-beat onset whose next beat position holds no attack of the run is syncopated; a beat beyond the last onset's bar is not "empty", because the labels see only the bars their onsets name. The run's first onset is the first note of the run.
+- **Rhythm cell** compares the written gap before the onset with the gap after it, in ticks along the played path (the written distance through repeats). Equal gaps are even; an uneven ratio at a triplet position is triplet feel; otherwise the larger gap names long-short (a dotted figure's ratio) or short-long. Grace notes stay out of the gap chain, so a figure's neighbours measure past the ornament.
+- The labels label the array they are given. Label a whole piece once and slice runs from that: the array's edges (the first note, missing neighbours, the end of the written span) are then the piece's edges, not a run's.
 
 ## Pitch
 
@@ -30,7 +74,7 @@ A student plays a passage of an alphaTab score to the click. The kit grades each
 
 ## Report
 
-The kit returns plain, JSON-serializable data with a version number, and stores nothing; the app saves it. It covers the whole piece, each bar (with drift) and each rhythm figure (ranked worst first). It includes every played note's time and the envelope, so a saved take can be drawn again. A report from before pitch existed reads "timing only".
+The kit returns plain, JSON-serializable data with a version number, and stores nothing; the app saves it, with the audio beside it (see Saved audio). It covers the whole piece, each bar (with drift) and each rhythm figure (ranked worst first). It includes every played note's time and the take's loudness envelope (about 100 values a second), so a saved take can be drawn again. A report from before pitch existed reads "timing only".
 
 ## Display
 
