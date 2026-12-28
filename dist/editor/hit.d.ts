@@ -4,10 +4,11 @@
  * string or line, and the place between beats. An empty string or line is a position like any other.
  */
 import type { rendering } from "@coderline/alphatab";
-/** A height on a staff, in the units a note is written in. */
-export type StaffPosition = 
-/** A string of a tablature, numbered as `Note.string`: 1 is the lowest. */
-{
+/**
+ * A height on a staff, in the units a note is written in.
+ * Tab strings follow `Note.string`, with 1 the lowest.
+ */
+export type StaffPosition = {
     readonly _tag: "String";
     readonly string: number;
 }

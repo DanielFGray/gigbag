@@ -5,9 +5,11 @@
  */
 import type { rendering } from "@coderline/alphatab"
 
-/** A height on a staff, in the units a note is written in. */
+/**
+ * A height on a staff, in the units a note is written in.
+ * Tab strings follow `Note.string`, with 1 the lowest.
+ */
 export type StaffPosition =
-  /** A string of a tablature, numbered as `Note.string`: 1 is the lowest. */
   | { readonly _tag: "String"; readonly string: number }
   /**
    * Half line spacings below the top drawn line, negative above it: the steps of
