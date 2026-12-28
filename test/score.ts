@@ -1,8 +1,8 @@
 /**
- * Scores for the editor tests: how a player's upload reads alphaTex, the score
- * as its own alphaTex, and one fixture song. Test support, not part of the kit.
+ * Scores for the editor tests: how a player's upload reads alphaTex, what a score
+ * says and plays, and one fixture song. Test support, not part of the kit.
  */
-import { exporter, Settings, type model } from "@coderline/alphatab"
+import { exporter, midi, model, Settings } from "@coderline/alphatab"
 import { readPhrase } from "../src/charts/phrase.ts"
 
 /** Reads a score the way a player's upload does, failing the test on bad alphaTex. */
@@ -12,9 +12,19 @@ export function scoreOf(tex: string): model.Score {
   return read.score
 }
 
-/** The score as its own alphaTex: the byte-level proof that an edit round-trips. */
-export function texOf(score: model.Score): string {
-  return new exporter.AlphaTexExporter().exportToString(score, new Settings())
+/** What a score says and how it plays: its own alphaTex, and the MIDI alphaTab makes of it. */
+export function readingOf(score: model.Score): { readonly tex: string; readonly midi: string } {
+  const file = new midi.MidiFile()
+  new midi.MidiFileGenerator(score, new Settings(), new midi.AlphaSynthMidiFileHandler(file, true)).generate()
+  return {
+    tex: new exporter.AlphaTexExporter().exportToString(score, new Settings()),
+    midi: Buffer.from(file.toBinary()).toString("base64"),
+  }
+}
+
+/** A score's reading with its JSON, which holds the ids of its notes and which of them are linked. */
+export function stateOf(score: model.Score) {
+  return { ...readingOf(score), json: model.JsonConverter.scoreToJson(score) }
 }
 
 /** A score with two tracks and three bars: two tab bars, then a 3/4 bar. */

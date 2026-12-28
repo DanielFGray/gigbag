@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
-import { model } from "@coderline/alphatab"
-import { scoreOf, SONG, texOf } from "../../test/score.ts"
-import { ScoreEditor } from "./editor.ts"
+import { importer, model, Settings } from "@coderline/alphatab"
+import { readingOf, scoreOf, stateOf } from "../../test/score.ts"
+import type { ScoreCommand } from "./change.ts"
 import {
   addNote,
   insertBar,
@@ -10,290 +10,416 @@ import {
   removeBeat,
   removeNote,
   setAccent,
-  setDynamics,
   setDuration,
+  setDynamics,
   setFret,
   setGhost,
 } from "./commands.ts"
+import { ScoreEditor } from "./editor.ts"
 
-/** The guitar track's tab staff: bar 0 has fret 0 and fret 0, bar 1 frets 1 and 3, bar 2 is 3/4. */
-function guitarOf(score: model.Score) {
-  return {
-    staff: score.tracks[0]!.staves[0]!,
-    bar: (index: number) => score.tracks[0]!.staves[0]!.bars[index]!,
-    beat: (bar: number, beat: number) => score.tracks[0]!.staves[0]!.bars[bar]!.voices[0]!.beats[beat]!,
-  }
+function voiceOf(score: model.Score, bar: number, voice = 0): model.Voice {
+  return score.tracks[0]!.staves[0]!.bars[bar]!.voices[voice]!
 }
 
-describe("note commands", () => {
-  test("addNote puts a built note on a string and undo takes it back", () => {
-    const score = scoreOf(SONG)
+function beatOf(score: model.Score, bar: number, beat: number, voice = 0): model.Beat {
+  return voiceOf(score, bar, voice).beats[beat]!
+}
+
+function noteOf(score: model.Score, bar: number, beat: number, note = 0): model.Note {
+  return beatOf(score, bar, beat).notes[note]!
+}
+
+/** A note on a string as alphaTex numbers it, 1 the highest. The model counts from the lowest. */
+function fretted(string: number, fret: number): model.Note {
+  const note = new model.Note()
+  note.string = 7 - string
+  note.fret = fret
+  return note
+}
+
+/** A drum hit as the second of a beat, which alphaTex files under string 2. */
+function hit(articulation: number): model.Note {
+  const note = new model.Note()
+  note.string = 7 - 2
+  note.percussionArticulation = articulation
+  return note
+}
+
+/** The links of the score's beats, notes and pedal markers that lead to one not in the score. */
+function strayLinks(score: model.Score): ReadonlyArray<string> {
+  const bars = score.tracks.flatMap((track) => track.staves.flatMap((staff) => staff.bars))
+  const beats = bars.flatMap((bar) => bar.voices.flatMap((voice) => voice.beats))
+  const markers = bars.flatMap((bar) => bar.sustainPedals)
+  const held = new Set<object>([...beats, ...beats.flatMap((beat) => beat.notes), ...markers])
+  const isLinkable = (to: unknown): to is object =>
+    to instanceof model.Beat || to instanceof model.Note || to instanceof model.SustainPedalMarker
+  return [...held].flatMap((from) =>
+    Object.entries(from).flatMap(([key, to]) => (isLinkable(to) && !held.has(to) ? [key] : [])),
+  )
+}
+
+interface Edit {
+  readonly name: string
+  readonly song: string
+  readonly command: (score: model.Score) => ScoreCommand
+  /** The song as it is written with the edit made. */
+  readonly edited: string
+}
+
+const { FF } = model.DynamicValue
+const { Eighth, Quarter, Half } = model.Duration
+
+const EDITS: ReadonlyArray<Edit> = [
+  {
+    name: "addNote puts a note on another string",
+    song: "3.3.4 5.3.4",
+    command: (score) => addNote(beatOf(score, 0, 0), fretted(2, 1)),
+    edited: "(3.3 1.2).4 5.3.4",
+  },
+  {
+    name: "addNote on a rest makes it a note",
+    song: "r.4 5.3.4",
+    command: (score) => addNote(beatOf(score, 0, 0), fretted(2, 1)),
+    edited: "1.2.4 5.3.4",
+  },
+  {
+    name: "addNote in a voice with nothing in it is drawn and played",
+    song: "\\voice 3.3.1 | 5.3.1 \\voice 1.6.1 |",
+    command: (score) => addNote(beatOf(score, 1, 0, 1), fretted(6, 3)),
+    edited: "\\voice 3.3.1 | 5.3.1 \\voice 1.6.1 | 3.6.4",
+  },
+  {
+    name: "addNote puts a drum hit on a beat",
+    song: "\\articulation K 36 \\articulation S 38 \\instrument percussion K.4 S.4",
+    command: (score) => addNote(beatOf(score, 0, 0), hit(noteOf(score, 0, 1).percussionArticulation)),
+    edited: "\\articulation K 36 \\articulation S 38 \\instrument percussion (K S).4 S.4",
+  },
+  {
+    name: "addNote between the ends of a hammer-on becomes its target",
+    song: "3.3{h}.4 r.4 7.3.4",
+    command: (score) => addNote(beatOf(score, 0, 1), fretted(3, 5)),
+    edited: "3.3{h}.4 5.3.4 7.3.4",
+  },
+  {
+    name: "addNote between the ends of a slide becomes its target",
+    song: "3.3{sl}.4 r.4 7.3.4",
+    command: (score) => addNote(beatOf(score, 0, 1), fretted(3, 5)),
+    edited: "3.3{sl}.4 5.3.4 7.3.4",
+  },
+  {
+    name: "addNote between the ends of a tie becomes its origin",
+    song: "3.3.4 r.4 -.3.4",
+    command: (score) => addNote(beatOf(score, 0, 1), fretted(3, 5)),
+    edited: "3.3.4 5.3.4 -.3.4",
+  },
+  {
+    name: "removeNote keeps the other notes of a chord",
+    song: "(3.3 5.4 7.5).4",
+    command: (score) => removeNote(noteOf(score, 0, 0)),
+    edited: "(5.4 7.5).4",
+  },
+  {
+    name: "removeNote of a lone note leaves a rest",
+    song: "3.3.4 5.3.4",
+    command: (score) => removeNote(noteOf(score, 0, 0)),
+    edited: "r.4 5.3.4",
+  },
+  {
+    name: "removeNote of a tie's origin leaves the tied note on its own",
+    song: "3.3.4 -.3.4 5.2.4",
+    command: (score) => removeNote(noteOf(score, 0, 0)),
+    edited: "r.4 3.3.4 5.2.4",
+  },
+  {
+    name: "removeNote of a slide's target ends the slide",
+    song: "3.3{ss}.4 5.3.4 1.2.4",
+    command: (score) => removeNote(noteOf(score, 0, 1)),
+    edited: "3.3.4 r.4 1.2.4",
+  },
+  {
+    name: "removeNote of a slur's origin ends the slur",
+    song: "3.3{slur A}.4 5.2{slur A}.4",
+    command: (score) => removeNote(noteOf(score, 0, 0)),
+    edited: "r.4 5.2.4",
+  },
+  {
+    name: "removeNote of a slur's target ends the slur",
+    song: "3.3{slur A}.4 5.2{slur A}.4",
+    command: (score) => removeNote(noteOf(score, 0, 1)),
+    edited: "3.3.4 r.4",
+  },
+  {
+    name: "removeNote of a pitched tie's origin leaves the tied note on its own",
+    song: "\\staff {score} C4.4 C4{t}.4",
+    command: (score) => removeNote(noteOf(score, 0, 0)),
+    edited: "\\staff {score} r.4 C4.4",
+  },
+  {
+    name: "setFret moves the notes tied to it too",
+    song: "3.3.4 -.3.4 -.3.4",
+    command: (score) => setFret(noteOf(score, 0, 0), 8),
+    edited: "8.3.4 -.3.4 -.3.4",
+  },
+  {
+    name: "setGhost marks a note",
+    song: "3.3.4 5.3.4",
+    command: (score) => setGhost(noteOf(score, 0, 0), true),
+    edited: "3.3{g}.4 5.3.4",
+  },
+  {
+    name: "setGhost takes the mark off",
+    song: "3.3{g}.4 5.3.4",
+    command: (score) => setGhost(noteOf(score, 0, 0), false),
+    edited: "3.3.4 5.3.4",
+  },
+  {
+    name: "setAccent sets an accent",
+    song: "3.3.4 5.3.4",
+    command: (score) => setAccent(noteOf(score, 0, 0), model.AccentuationType.Heavy),
+    edited: "3.3{hac}.4 5.3.4",
+  },
+  {
+    name: "setDynamics sets how loud a beat's notes play",
+    song: "(3.3 5.4).4 5.3.4",
+    command: (score) => setDynamics(beatOf(score, 0, 0), FF),
+    edited: "(3.3 5.4).4{dy ff} 5.3.4{dy f}",
+  },
+  {
+    name: "setDuration moves the beats after it",
+    song: "3.3.4 5.3.4 | 7.3.1",
+    command: (score) => setDuration(beatOf(score, 0, 0), Eighth),
+    edited: "3.3.8 5.3.4 | 7.3.1",
+  },
+  {
+    name: "setDuration takes a later beat's fermata along, and the next beat gets none",
+    song: "3.3.4 5.3.4{fermata medium 1} 7.3.4 8.3.4",
+    command: (score) => setDuration(beatOf(score, 0, 0), Eighth),
+    edited: "3.3.8 5.3.4{fermata medium 1} 7.3.4 8.3.4",
+  },
+  {
+    name: "insertRest puts a rest between beats",
+    song: "3.3.4 5.3.4",
+    command: (score) => insertRest(voiceOf(score, 0), 1, Eighth),
+    edited: "3.3.4 r.8 5.3.4",
+  },
+  {
+    name: "insertRest before a beat with a fermata leaves the fermata on that beat",
+    song: "3.3.4 5.3.4{fermata medium 1} 7.3.4",
+    command: (score) => insertRest(voiceOf(score, 0), 1, Quarter),
+    edited: "3.3.4 r.4 5.3.4{fermata medium 1} 7.3.4",
+  },
+  {
+    name: "removeBeat takes the hammer-on off a note whose target went",
+    song: "3.3{h}.4 5.3.4 | 1.1.1",
+    command: (score) => removeBeat(beatOf(score, 0, 1)),
+    edited: "3.3.4 | 1.1.1",
+  },
+  {
+    name: "removeBeat takes the beat's fermata with it",
+    song: "3.3.4 5.3.4{fermata medium 1} 7.3.4",
+    command: (score) => removeBeat(beatOf(score, 0, 1)),
+    edited: "3.3.4 7.3.4",
+  },
+  {
+    name: "removeBeat of a bar's only beat leaves a full-bar rest",
+    song: "3.3.4 | 5.3.4 | 1.1.1",
+    command: (score) => removeBeat(beatOf(score, 1, 0)),
+    edited: "3.3.4 | r.1 | 1.1.1",
+  },
+  {
+    name: "insertBar takes the meter, feel, clef and key of the bar before it",
+    song: "\\ts (3 4) \\tf triplet8th \\ks d \\clef f4 3.3.4 | \\ts (4 4) \\tf none \\ks c \\clef g2 5.3.4",
+    command: () => insertBar(1),
+    edited: "\\ts (3 4) \\tf triplet8th \\ks d \\clef f4 3.3.4 | r.1 | \\ts (4 4) \\tf none \\ks c \\clef g2 5.3.4",
+  },
+  {
+    name: "insertBar takes the meter it is given",
+    song: "3.3.1 | 5.3.1",
+    command: () => insertBar(1, { numerator: 7, denominator: 8 }),
+    edited: "3.3.1 | \\ts (7 8) r.1 | \\ts (4 4) 5.3.1",
+  },
+  {
+    name: "insertBar at the end adds a bar to every track",
+    song: '\\track "A" 3.3.1 \\track "B" 5.3.1',
+    command: () => insertBar(1),
+    edited: '\\track "A" 3.3.1 | r.1 \\track "B" 5.3.1 | r.1',
+  },
+  {
+    name: "insertBar at the start keeps the song's tempo, meter and instrument",
+    song: "\\tempo 87 \\instrument 30 \\ts (3 4) 3.3.4 | \\tempo 100 5.3.4",
+    command: () => insertBar(0),
+    edited: "\\tempo 87 \\instrument 30 \\ts (3 4) r.1 | 3.3.4 | \\tempo 100 5.3.4",
+  },
+  {
+    name: "insertBar inside a repeat is repeated",
+    song: "\\ro 3.3.1 | \\rc 2 5.3.1 | 7.3.1",
+    command: () => insertBar(1),
+    edited: "\\ro 3.3.1 | r.1 | \\rc 2 5.3.1 | 7.3.1",
+  },
+  {
+    name: "removeBar takes the hammer-on off a note whose target went",
+    song: "3.3.4 3.3{h}.4 | 5.3.1 | r.1 | r.1 | r.1 | 1.1.1",
+    command: () => removeBar(1),
+    edited: "3.3.4 3.3.4 | r.1 | r.1 | r.1 | 1.1.1",
+  },
+  {
+    name: "removeBar at the start keeps the tempo and instrument the next bar plays with",
+    song: "\\tempo 87 3.3.4 5.3.4{instrument 30} | 5.3.1 | \\tempo 100 7.3.1",
+    command: () => removeBar(0),
+    edited: "\\tempo 87 5.3.1{instrument 30} | \\tempo 100 7.3.1",
+  },
+  {
+    name: "removeBar at the start keeps the tempo the removed bar changed to",
+    song: '\\tempo 87 \\tempo (100 "" 0.5) 3.3.2 5.3.2 | 7.3.1',
+    command: () => removeBar(0),
+    edited: "\\tempo 100 7.3.1",
+  },
+  {
+    name: "removeBar at the start lets the next bar's own tempo stand",
+    song: "\\tempo 87 3.3.1 | \\tempo 100 7.3.1",
+    command: () => removeBar(0),
+    edited: "\\tempo 100 7.3.1",
+  },
+  {
+    name: "removeBar at the end takes it from every track",
+    song: '\\track "A" 3.3.1 | 3.4.1 \\track "B" 5.3.1 | 5.4.1',
+    command: () => removeBar(1),
+    edited: '\\track "A" 3.3.1 \\track "B" 5.3.1',
+  },
+]
+
+describe("each command makes the score as it would be written, and undo and redo are exact", () => {
+  test.each(EDITS.map((edit) => [edit.name, edit] as const))("%s", (_, { song, command, edited }) => {
+    const score = scoreOf(song)
     const editor = new ScoreEditor(score)
-    const before = texOf(score)
-    const { beat, bar } = guitarOf(score)
-    const note = new model.Note()
-    note.string = 2
-    note.fret = 3
-    editor.do(addNote(bar(0).voices[0]!.beats[0]!, note))
-    expect(beat(0, 0)!.notes.map((n) => [n.string, n.fret])).toEqual([
-      [1, 0],
-      [2, 3],
-    ])
-    expect(beat(0, 0)!.getNoteOnString(2)).toBe(note)
+    const before = stateOf(score)
+    editor.do(command(score))
+    expect(readingOf(score)).toEqual(readingOf(scoreOf(edited)))
+    expect(strayLinks(score)).toEqual([])
+    const after = stateOf(score)
     editor.undo()
-    expect(beat(0, 0)!.notes.length).toBe(1)
-    expect(beat(0, 0)!.getNoteOnString(2)).toBeNull()
-    expect(texOf(score)).toBe(before)
+    expect(stateOf(score)).toEqual(before)
+    expect(strayLinks(score)).toEqual([])
     editor.redo()
-    expect(beat(0, 0)!.notes.length).toBe(2)
-  })
-
-  test("removeNote renumbers the notes that stay, so indexes and lookups hold", () => {
-    const score = scoreOf(SONG)
-    const editor = new ScoreEditor(score)
-    const before = texOf(score)
-    const { beat } = guitarOf(score)
-    const second = new model.Note()
-    second.string = 2
-    second.fret = 5
-    editor.do(addNote(beat(0, 0)!, second))
-    editor.do(removeNote(beat(0, 0)!.notes[0]!))
-    expect(beat(0, 0)!.notes.map((n) => [n.index, n.fret])).toEqual([[0, 5]])
-    expect(beat(0, 0)!.getNoteOnString(1)).toBeNull()
-    expect(beat(0, 0)!.getNoteOnString(2)).toBe(second)
-    editor.undoAll()
-    expect(texOf(score)).toBe(before)
-  })
-
-  test("setFret moves a note and undo puts the old fret back", () => {
-    const score = scoreOf(SONG)
-    const editor = new ScoreEditor(score)
-    const before = texOf(score)
-    const note = guitarOf(score).beat(0, 0)!.notes[0]!
-    editor.do(setFret(note, 5))
-    expect(note.fret).toBe(5)
-    editor.undo()
-    expect(note.fret).toBe(0)
-    expect(texOf(score)).toBe(before)
-    editor.redo()
-    expect(note.fret).toBe(5)
-    expect(editor.head.command?.label).toBe("fret 5")
-  })
-
-  test("a note keeps a note from another beat out", () => {
-    const score = scoreOf(SONG)
-    const { bar } = guitarOf(score)
-    expect(() => addNote(bar(1).voices[0]!.beats[0]!, bar(0).voices[0]!.beats[0]!.notes[0]!)).toThrow(
-      "already belongs to another beat",
-    )
-  })
-
-  test("removeNote refuses a note that belongs to no beat", () => {
-    expect(() => removeNote(new model.Note())).toThrow("belongs to no beat")
-  })
-
-  test("a drum note round-trips through addNote and removeNote", () => {
-    const score = scoreOf(`\\articulation K 36 \\instrument percussion :4 K K |`)
-    const editor = new ScoreEditor(score)
-    const before = texOf(score)
-    const beat = score.tracks[0]!.staves[0]!.bars[0]!.voices[0]!.beats[0]!
-    const kick = new model.Note()
-    kick.percussionArticulation = 0
-    editor.do(addNote(beat, kick))
-    expect(beat.notes.length).toBe(2)
-    editor.undo()
-    expect(beat.notes.length).toBe(1)
-    expect(texOf(score)).toBe(before)
+    expect(stateOf(score)).toEqual(after)
   })
 })
 
-describe("note property commands", () => {
-  test("setGhost marks a note and undo takes the mark off", () => {
-    const score = scoreOf(SONG)
-    const editor = new ScoreEditor(score)
-    const before = texOf(score)
-    const note = guitarOf(score).beat(0, 0)!.notes[0]!
-    editor.do(setGhost(note, true))
-    expect(note.isGhost).toBe(true)
-    editor.undo()
-    expect(note.isGhost).toBe(false)
-    expect(texOf(score)).toBe(before)
-    editor.redo()
-    expect(note.isGhost).toBe(true)
-    expect(editor.head.command?.label).toBe("ghost note")
-  })
+/** The links and marks alphaTab works out or takes away, across two tracks, two voices and a repeat. */
+const LINKED = `
+  \\tempo 87
+  \\track "Guitar"
+  \\beaming (8 2 2 2 2) \\ro 3.3{h}.8 5.3{h}.8 7.3.8 (5.4 7.5).8 3.3{sl}.8 5.3.8 -.3.8 r.8 |
+  \\rc 2 3.3{lr}.4 r.4 7.3.4{fermata medium 1} 5.3{b (0 4 4 0)}.4 |
+  \\ts (3 4) \\tempo 120 3.3.8{gr} 5.3.8 7.3.8{tu 3} 5.3{pm}.8{tu 3} 7.3.8{tu 3} 3.3{ss}.4 |
+  5.3.4{tbe (0 -4 -4 0)} 1.1.4{instrument 30} (1.1 0.1{x}).4
+  \\track "Piano" \\staff {score}
+  \\voice \\spd 0 C4{slur A}.4 C4{t}.4 (C4 E4{slur A}).4 r.4 | C5.2 D5.2 | \\spu 0.5 C4.2{d} | C4.2 r.4
+  \\voice r.1 | G3.2 A3.2 | r.2{d} | r.2{d}
+`
 
-  test("setAccent sets an accentuation and undo restores it", () => {
-    const score = scoreOf(SONG)
-    const editor = new ScoreEditor(score)
-    const before = texOf(score)
-    const note = guitarOf(score).beat(0, 0)!.notes[0]!
-    editor.do(setAccent(note, model.AccentuationType.Heavy))
-    expect(note.accentuated).toBe(model.AccentuationType.Heavy)
+test("undo and redo are exact for every command at every place of a score full of links", () => {
+  const score = scoreOf(LINKED)
+  const editor = new ScoreEditor(score)
+  const before = stateOf(score)
+  const bars = score.tracks.flatMap((track) => track.staves[0]!.bars)
+  const beats = bars.flatMap((bar) => bar.voices.flatMap((voice) => voice.beats))
+  const commands = [
+    ...score.masterBars.flatMap((_, index) => [insertBar(index), removeBar(index)]),
+    ...beats.flatMap((beat) => [
+      insertRest(beat.voice, beat.index, Quarter),
+      removeBeat(beat),
+      setDuration(beat, beat.duration === Half ? Eighth : Half),
+    ]),
+    ...beats.flatMap((beat) => beat.notes).map(removeNote),
+  ]
+  const wrong = commands.filter((command) => {
+    if (!editor.do(command)) return false
+    const after = stateOf(score)
     editor.undo()
-    expect(note.accentuated).toBe(model.AccentuationType.None)
-    expect(texOf(score)).toBe(before)
+    const undone = Bun.deepEquals(stateOf(score), before)
     editor.redo()
-    expect(editor.head.command?.label).toBe("accent heavy")
-  })
-
-  test("setDynamics sets the beat's dynamics and the score passes them to its notes", () => {
-    const score = scoreOf(SONG)
-    const editor = new ScoreEditor(score)
-    const before = texOf(score)
-    const beat = guitarOf(score).beat(0, 0)!
-    editor.do(setDynamics(beat, model.DynamicValue.FF))
-    expect(beat.dynamics).toBe(model.DynamicValue.FF)
-    expect(beat.notes[0]!.dynamics).toBe(model.DynamicValue.FF)
+    const redone = Bun.deepEquals(stateOf(score), after) && strayLinks(score).length === 0
     editor.undo()
-    expect(beat.dynamics).toBe(model.DynamicValue.F)
-    expect(beat.notes[0]!.dynamics).toBe(model.DynamicValue.F)
-    expect(texOf(score)).toBe(before)
-    editor.redo()
-    expect(editor.head.command?.label).toBe("dynamics ff")
+    return !undone || !redone
   })
-
-  test("setDuration changes a beat's note length and retimes what follows", () => {
-    const score = scoreOf(SONG)
-    const editor = new ScoreEditor(score)
-    const before = texOf(score)
-    const voice = guitarOf(score).bar(0).voices[0]!
-    editor.do(setDuration(voice.beats[0]!, model.Duration.Eighth))
-    expect(voice.beats[0]!.duration).toBe(model.Duration.Eighth)
-    const eighthStart = voice.beats[1]!.playbackStart
-    expect(eighthStart).toBe(voice.beats[0]!.playbackDuration)
-    editor.undo()
-    expect(voice.beats[0]!.duration).toBe(model.Duration.Quarter)
-    expect(voice.beats[1]!.playbackStart).not.toBe(eighthStart)
-    expect(texOf(score)).toBe(before)
-    editor.redo()
-    expect(voice.beats[1]!.playbackStart).toBe(eighthStart)
-    expect(editor.head.command?.label).toBe("beat length eighth")
-  })
+  expect(wrong.map((command) => command.label)).toEqual([])
 })
 
-describe("rest and beat commands", () => {
-  test("insertRest puts a rest between beats and undo takes it out", () => {
-    const score = scoreOf(SONG)
-    const editor = new ScoreEditor(score)
-    const before = texOf(score)
-    const voice = guitarOf(score).bar(0).voices[0]!
-    editor.do(insertRest(voice, 1, model.Duration.Quarter))
-    expect(voice.beats.map((b) => b.isRest)).toEqual([false, true, false])
-    expect(voice.beats[1]!.duration).toBe(model.Duration.Quarter)
-    editor.undo()
-    expect(voice.beats.length).toBe(2)
-    expect(texOf(score)).toBe(before)
-    editor.redo()
-    expect(voice.beats.length).toBe(3)
-    expect(texOf(score)).not.toBe(before)
-  })
-
-  test("removeBeat takes a beat out and undo puts it back where it was", () => {
-    const score = scoreOf(SONG)
-    const editor = new ScoreEditor(score)
-    const before = texOf(score)
-    const voice = guitarOf(score).bar(0).voices[0]!
-    const first = voice.beats[0]!
-    editor.do(removeBeat(first))
-    expect(voice.beats.length).toBe(1)
-    editor.undo()
-    expect(voice.beats.length).toBe(2)
-    expect(voice.beats[0]).toBe(first)
-    expect(texOf(score)).toBe(before)
-    editor.redo()
-    expect(voice.beats.length).toBe(1)
-  })
-
-  test("insertRest refuses an index outside the voice's beats", () => {
-    const score = scoreOf(SONG)
-    const voice = guitarOf(score).bar(0).voices[0]!
-    expect(() => insertRest(voice, 3, model.Duration.Quarter)).toThrow(RangeError)
-  })
+test("removeNote of a beat's only let-ring note ends the beat's let ring", () => {
+  const score = scoreOf("(3.3{lr} 5.4).4 5.3.4")
+  const beat = beatOf(score, 0, 0)
+  expect(beat.isLetRing).toBe(true)
+  new ScoreEditor(score).do(removeNote(beat.notes[0]!))
+  expect(beat.isLetRing).toBe(false)
 })
 
-describe("bar commands", () => {
-  test("insertBar gives every track an empty bar with the time signature of the bar before it", () => {
-    const score = scoreOf(SONG)
-    const editor = new ScoreEditor(score)
-    const before = texOf(score)
-    editor.do(insertBar(score, 2))
-    expect(score.masterBars.length).toBe(4)
-    expect(score.masterBars[2]!.timeSignatureNumerator).toBe(4)
-    expect(score.masterBars[2]!.timeSignatureDenominator).toBe(4)
-    for (const track of score.tracks) {
-      const bar = track.staves[0]!.bars[2]!
-      expect(bar.masterBar).toBe(score.masterBars[2])
-      const rest = bar.voices[0]!.beats[0]!
-      expect(rest.isFullBarRest).toBe(true)
-      expect(bar.voices.length).toBe(track.staves[0]!.bars[0]!.voices.length)
+test("removeBar of the only bar with a second voice leaves a staff of one voice", () => {
+  const score = scoreOf("\\voice 3.3.1 | 5.3.1 \\voice r.1 | 3.6.1")
+  const staff = score.tracks[0]!.staves[0]!
+  const editor = new ScoreEditor(score)
+  editor.do(removeBar(0))
+  expect([...staff.filledVoices]).toEqual([0, 1])
+  editor.do(insertBar(1))
+  editor.do(removeBar(0))
+  expect([...staff.filledVoices]).toEqual([0])
+})
+
+test("removeBeat of a bar that is already a rest changes nothing", () => {
+  const score = scoreOf("r.1 | 3.3.1")
+  expect(new ScoreEditor(score).do(removeBeat(beatOf(score, 0, 0)))).toBe(false)
+})
+
+test("an edit keeps a slide between two pitches, which only a MusicXML file links", () => {
+  const xmlNote = (step: string, slide: string) => `
+    <note><pitch><step>${step}</step><octave>4</octave></pitch><duration>2</duration><type>half</type>
+      <notations><slide type="${slide}" number="1"/></notations></note>`
+  const xml = `<?xml version="1.0"?><score-partwise version="4.0">
+    <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+    <part id="P1"><measure number="1">
+      <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      ${xmlNote("E", "start")}${xmlNote("G", "stop")}
+    </measure></part></score-partwise>`
+  const score = importer.ScoreLoader.loadScoreFromBytes(new TextEncoder().encode(xml), new Settings())
+  const [from, to] = [noteOf(score, 0, 0), noteOf(score, 0, 1)]
+  expect(from.slideTarget).toBe(to)
+  new ScoreEditor(score).do(setGhost(to, true))
+  expect(from.slideTarget).toBe(to)
+  expect(from.slideOutType).toBe(model.SlideOutType.Shift)
+})
+
+describe("a command that does not fit the score is refused", () => {
+  const refused = (song: string, command: (score: model.Score) => ScoreCommand) => () => {
+    const score = scoreOf(song)
+    new ScoreEditor(score).do(command(score))
+  }
+
+  test("a bar outside the score", () => {
+    for (const index of [-1, 3, 0.5]) expect(refused("3.3.1 | 5.3.1", () => insertBar(index))).toThrow(RangeError)
+    for (const index of [-1, 2, 0.5]) expect(refused("3.3.1 | 5.3.1", () => removeBar(index))).toThrow(RangeError)
+  })
+
+  test("the last bar left", () => {
+    expect(refused("3.3.1", () => removeBar(0))).toThrow("last bar")
+  })
+
+  test("a rest outside the voice", () => {
+    for (const index of [-1, 2]) {
+      expect(refused("3.3.1", (score) => insertRest(voiceOf(score, 0), index, Quarter))).toThrow(RangeError)
     }
-    editor.undo()
-    expect(score.masterBars.length).toBe(3)
-    expect(texOf(score)).toBe(before)
-    editor.redo()
-    expect(score.masterBars.length).toBe(4)
-    expect(texOf(score)).not.toBe(before)
   })
 
-  test("insertBar can append after the last bar and inherits its meter", () => {
-    const score = scoreOf(SONG)
-    const editor = new ScoreEditor(score)
-    editor.do(insertBar(score, 3))
-    expect(score.masterBars.length).toBe(4)
-    expect(score.masterBars[3]!.timeSignatureNumerator).toBe(3)
-    expect(score.masterBars[3]!.timeSignatureDenominator).toBe(4)
+  test("a note that is already in a beat", () => {
+    expect(refused("3.3.4 5.3.4", (score) => addNote(beatOf(score, 0, 1), noteOf(score, 0, 0)))).toThrow("already")
   })
 
-  test("removeBar takes the bar out of every track and undo restores it whole", () => {
-    const score = scoreOf(SONG)
-    const editor = new ScoreEditor(score)
-    const before = texOf(score)
-    const { bar } = guitarOf(score)
-    const removed = bar(1)
-    editor.do(removeBar(score, 1))
-    expect(score.masterBars.length).toBe(2)
-    expect(bar(1)).not.toBe(removed)
-    editor.undo()
-    expect(score.masterBars.length).toBe(3)
-    expect(bar(1)).toBe(removed)
-    expect(removed.voices[0]!.beats.length).toBe(2)
-    expect(texOf(score)).toBe(before)
-    editor.redo()
-    expect(score.masterBars.length).toBe(2)
-    expect(texOf(score)).not.toBe(before)
+  test("a new fret for a tied note, which alphaTab would set back", () => {
+    expect(refused("3.3.4 -.3.4", (score) => setFret(noteOf(score, 0, 1), 5))).toThrow("tied")
   })
 
-  test("removing and restoring bars over and over keeps the score byte-equal", () => {
-    const score = scoreOf(SONG)
-    const editor = new ScoreEditor(score)
-    const before = texOf(score)
-    for (let round = 0; round < 3; round++) {
-      editor.do(removeBar(score, 1))
-      expect(texOf(score)).not.toBe(before)
-      editor.undo()
-      expect(texOf(score)).toBe(before)
-    }
-    editor.do(insertBar(score, 1))
-    editor.undo()
-    expect(texOf(score)).toBe(before)
-  })
-
-  test("the last bar of the score cannot be removed", () => {
-    expect(() => removeBar(scoreOf('\\track "Guitar" 0.6.4 |'), 0)).toThrow("last bar")
-    const score = scoreOf(SONG)
-    const editor = new ScoreEditor(score)
-    editor.do(removeBar(score, 1))
-    editor.do(removeBar(score, 0))
-    expect(score.masterBars.length).toBe(1)
-    expect(() => removeBar(score, 0)).toThrow("last bar")
-  })
-
-  test("bar indexes outside the score are refused before anything changes", () => {
-    const score = scoreOf(SONG)
-    expect(() => insertBar(score, 4)).toThrow(RangeError)
-    expect(() => removeBar(score, 3)).toThrow(RangeError)
-    expect(() => insertBar(score, -1)).toThrow(RangeError)
-    expect(score.masterBars.length).toBe(3)
+  test("a target in another score", () => {
+    const other = scoreOf("3.3.1")
+    expect(refused("3.3.1", () => setGhost(noteOf(other, 0, 0), true))).toThrow("not in the score")
+    expect(refused("3.3.1", () => insertRest(voiceOf(other, 0), 0, Quarter))).toThrow("not in the score")
   })
 })

@@ -3,8 +3,9 @@
  * node under the current one, so undoing and editing again starts a new branch and
  * the abandoned branch stays reachable through {@link ScoreEditor.jumpTo}.
  */
-import { model, Settings } from "@coderline/alphatab"
-import type { ScoreCommand } from "./change.ts"
+import { Settings, type model } from "@coderline/alphatab"
+import { changeSince, readState, writeChange, type ScoreChange, type ScoreCommand } from "./change.ts"
+import { liftFermatas, settle } from "./settle.ts"
 
 /**
  * One node of the history: the command that leads from the parent's state of the
@@ -15,10 +16,10 @@ import type { ScoreCommand } from "./change.ts"
 export interface ScoreHistoryNode {
   /** Stable within one editor, for a UI that tracks the tree across updates. */
   readonly id: number
-  /** The command that turns the parent's state into this one's; null at the root. */
+  /** The command that turned the parent's state into this one's; null at the root. */
   readonly command: ScoreCommand | null
-  /** The exact inverse of `command`, captured when it was applied; null at the root. */
-  readonly inverse: ScoreCommand | null
+  /** What the command changed, with all that followed from it; empty at the root. */
+  readonly change: ScoreChange
   readonly parent: ScoreHistoryNode | null
   readonly children: ScoreHistoryNode[]
   /** The child that `redo` follows from here; the last branch edited below this node. */
@@ -28,9 +29,14 @@ export interface ScoreHistoryNode {
 /**
  * The editor engine over one alphaTab score: commands in, undo and redo out.
  *
- * After every application the editor settles the score with `score.finish`,
- * which is how alphaTab rebuilds its derived state (beat chaining, note pitches,
- * bar numbers) after the importer builds a score; a command never has to.
+ * Undo and redo are exact for every command. alphaTab's `score.finish` rewrites
+ * notes the command never named (it takes the hammer-on off a note whose target
+ * went, and gives a tied note its origin's fret), so the editor records what the
+ * whole edit changed, `finish` included, and writes that back. A redo restores the
+ * objects the edit made, so later edits that hold them still apply.
+ *
+ * All edits must go through `do`: the history does not know of a change made to the
+ * score directly.
  */
 export class ScoreEditor {
   /** The score the editor edits; the same object throughout, so a player or renderer can hold it. */
@@ -41,11 +47,13 @@ export class ScoreEditor {
   private current: ScoreHistoryNode
   private nextId = 1
 
+  /** Settles the score, so that its first state is one an undo can come back to. */
   constructor(score: model.Score, settings: Settings = new Settings()) {
     this.score = score
     this.settings = settings
-    this.root = { id: 0, command: null, inverse: null, parent: null, children: [], activeChild: null }
+    this.root = { id: 0, command: null, change: [], parent: null, children: [], activeChild: null }
     this.current = this.root
+    settle(score, settings)
   }
 
   /** The node the editor sits on: the root before the first command. */
@@ -63,44 +71,59 @@ export class ScoreEditor {
     return this.current.activeChild !== null
   }
 
-  /** Applies a command and makes it the newest edit. Editing after an undo starts a new branch. */
-  do(command: ScoreCommand): void {
-    const inverse = command.apply(this.score)
-    this.settle()
-    this.append({ id: this.nextId++, command, inverse, parent: this.current, children: [], activeChild: null })
+  /**
+   * Applies a command and makes it the newest edit. Editing after an undo starts a
+   * new branch. False when the command changed nothing, which adds no edit. When the
+   * command throws, or leaves a score alphaTab cannot finish, the score is put back
+   * as it was and the error is thrown on.
+   */
+  do(command: ScoreCommand): boolean {
+    const before = readState(this.score)
+    try {
+      liftFermatas(this.score)
+      command.apply(this.score)
+      settle(this.score, this.settings)
+    } catch (error) {
+      writeChange(changeSince(before, this.score), "before")
+      settle(this.score, this.settings)
+      throw error
+    }
+    const change = changeSince(before, this.score)
+    if (change.length === 0) return false
+    const node = { id: this.nextId++, command, change, parent: this.current, children: [], activeChild: null }
+    this.current.children.push(node)
+    this.current.activeChild = node
+    this.current = node
+    return true
   }
 
   /** Takes the newest edit back. False when there is nothing to undo. */
   undo(): boolean {
-    const { parent, inverse } = this.current
-    if (!parent || !inverse) return false
-    inverse.apply(this.score)
-    this.settle()
-    this.current = parent
+    if (!this.current.parent) return false
+    this.jumpTo(this.current.parent)
     return true
   }
 
   /** Follows the branch the editor is on, down one edit. False when there is nothing to redo. */
   redo(): boolean {
-    const next = this.current.activeChild
-    if (!next?.command) return false
-    next.command.apply(this.score)
-    this.settle()
-    this.current = next
+    if (!this.current.activeChild) return false
+    this.jumpTo(this.current.activeChild)
     return true
   }
 
   /** Undoes back to the score as it was given, returning how many edits that took. */
   undoAll(): number {
-    let steps = 0
-    while (this.undo()) steps++
+    const steps = pathTo(this.current).length - 1
+    this.jumpTo(this.root)
     return steps
   }
 
   /** Redoes down the branch the editor is on, to its newest edit, returning how many steps that took. */
   redoAll(): number {
     let steps = 0
-    while (this.redo()) steps++
+    let tip = this.current
+    for (; tip.activeChild; tip = tip.activeChild) steps++
+    this.jumpTo(tip)
     return steps
   }
 
@@ -109,48 +132,27 @@ export class ScoreEditor {
     return this.current.children
   }
 
-  /** Moves to any node of the history, undoing and redoing along the path. */
+  /** Moves to any node of the history. `redo` then follows the branch the jump went down. */
   jumpTo(node: ScoreHistoryNode): void {
-    if (rootOf(node) !== this.root) throw new Error("the node belongs to another editor's history")
-    const onPath = new Set<ScoreHistoryNode>()
-    for (let n: ScoreHistoryNode | null = node; n; n = n.parent) onPath.add(n)
-    while (!onPath.has(this.current)) this.undo()
-    const path: ScoreHistoryNode[] = []
-    for (let n = node; n.parent; n = n.parent) path.unshift(n)
-    for (const next of path.slice(path.indexOf(this.current) + 1)) {
-      next.command!.apply(this.score)
-      this.settle()
-      this.current.activeChild = next
-      this.current = next
+    const down = pathTo(node)
+    if (down[0] !== this.root) throw new Error("the node belongs to another editor's history")
+    if (node === this.current) return
+    const up = pathTo(this.current)
+    let shared = 0
+    while (shared < up.length && up[shared] === down[shared]) shared++
+    for (const undone of up.slice(shared).reverse()) writeChange(undone.change, "before")
+    for (const redone of down.slice(shared)) {
+      writeChange(redone.change, "after")
+      redone.parent!.activeChild = redone
     }
-  }
-
-  /** Makes `node` the newest edit under its parent, as an edit arriving now would. */
-  private append(node: ScoreHistoryNode): void {
-    node.parent!.children.push(node)
-    node.parent!.activeChild = node
+    settle(this.score, this.settings)
     this.current = node
-  }
-
-  private settle(): void {
-    const seeded: model.Beat[] = []
-    for (const track of this.score.tracks) {
-      const beat = track.staves[0]?.bars[0]?.voices[0]?.beats[0]
-      if (beat && beat.getAutomation(model.AutomationType.Instrument) === null) seeded.push(beat)
-    }
-    this.score.finish(this.settings)
-    for (const beat of seeded) {
-      // Beat.finish seeds each track's first beat with an instrument automation
-      // when it has none, which would accumulate as the first bar moves; take the
-      // seed back.
-      beat.automations = beat.automations.filter((a) => a.type !== model.AutomationType.Instrument)
-    }
   }
 }
 
-/** The top of a node's branch: the root its editor built it from. */
-function rootOf(node: ScoreHistoryNode): ScoreHistoryNode {
-  let n = node
-  while (n.parent) n = n.parent
-  return n
+/** The nodes from the root down to a node, both included. */
+function pathTo(node: ScoreHistoryNode): ReadonlyArray<ScoreHistoryNode> {
+  const path: ScoreHistoryNode[] = []
+  for (let n: ScoreHistoryNode | null = node; n; n = n.parent) path.push(n)
+  return path.reverse()
 }

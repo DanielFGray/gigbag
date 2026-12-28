@@ -1,276 +1,240 @@
 /**
  * The editor's first commands, over alphaTab's score model: notes, beat
- * properties, rests and bars. Each one is a labelled {@link ScoreCommand} whose
- * inverse reverses it exactly; the history in `editor` applies them. A command
- * touches only what its arguments name — the editor settles the score's derived
- * state after every application.
+ * properties, rests and bars. A command checks its target against the score it is
+ * applied to, so a note or beat that an earlier edit took out is refused.
  */
 import { model } from "@coderline/alphatab";
-import { command } from "./change.js";
+import { holdsBeat, holdsNote, holdsVoice } from "./settle.js";
 /** The command that puts a built note into a beat: tab and drum entry over a chosen beat. */
 export function addNote(beat, note) {
-    if (note.beat && note.beat !== beat)
-        throw new Error("the note already belongs to another beat");
-    return command(noteLabel(note), apply, reverse);
-    function apply() {
-        beat.addNote(note);
-        refreshBeat(beat);
-    }
-    function reverse() {
-        beat.removeNote(note);
-        refreshBeat(beat);
-    }
+    return {
+        label: noteLabel(note),
+        apply(score) {
+            checkBeat(score, beat);
+            if (holdsNote(score, note))
+                throw new Error("the note already belongs to a beat");
+            beat.notes.push(note);
+            // A voice with nothing in it holds one beat marked empty, which alphaTab does not draw or play.
+            beat.isEmpty = false;
+        },
+    };
 }
-/** The command that takes a note out of its beat, keeping the note for the undo. */
+/** The command that takes a note out of its beat. A beat left without notes is a rest. */
 export function removeNote(note) {
-    const beat = note.beat;
-    if (!beat)
-        throw new Error("the note belongs to no beat");
-    return command(`remove ${noteLabel(note)}`, apply, reverse);
-    function apply() {
-        beat.removeNote(note);
-        refreshBeat(beat);
-    }
-    function reverse() {
-        beat.addNote(note);
-        refreshBeat(beat);
-    }
+    return {
+        label: `remove ${noteLabel(note)}`,
+        apply(score) {
+            checkNote(score, note);
+            note.beat.notes.splice(note.index, 1);
+        },
+    };
 }
-/** The command that puts a note on a fret. Fret 0 is the nut. */
+/** The command that puts a note on a fret. Fret 0 is the nut. A tied note has the fret of the note it holds on. */
 export function setFret(note, fret) {
-    let previous = note.fret;
-    return command(`fret ${fret}`, apply, reverse);
-    function apply() {
-        previous = note.fret;
-        note.fret = fret;
-    }
-    function reverse() {
-        note.fret = previous;
-    }
+    return {
+        label: `fret ${fret}`,
+        apply(score) {
+            checkNote(score, note);
+            if (note.isTieDestination)
+                throw new Error("a tied note keeps the fret of the note it is tied to");
+            note.fret = fret;
+        },
+    };
 }
 /** The command that marks a note as a ghost note, or takes the mark off. */
 export function setGhost(note, ghost) {
-    let previous = note.isGhost;
-    return command(ghost ? "ghost note" : "no ghost note", apply, reverse);
-    function apply() {
-        previous = note.isGhost;
-        note.isGhost = ghost;
-    }
-    function reverse() {
-        note.isGhost = previous;
-    }
+    return {
+        label: ghost ? "ghost note" : "no ghost note",
+        apply(score) {
+            checkNote(score, note);
+            note.isGhost = ghost;
+        },
+    };
 }
 /** The command that sets a note's accentuation. */
 export function setAccent(note, accent) {
-    let previous = note.accentuated;
-    return command(`accent ${model.AccentuationType[accent].toLowerCase()}`, apply, reverse);
-    function apply() {
-        previous = note.accentuated;
-        note.accentuated = accent;
-    }
-    function reverse() {
-        note.accentuated = previous;
-    }
+    return {
+        label: `accent ${model.AccentuationType[accent].toLowerCase()}`,
+        apply(score) {
+            checkNote(score, note);
+            note.accentuated = accent;
+        },
+    };
 }
-/** The command that sets a beat's dynamics; the score's finish passes them on to its notes. */
+/** The command that sets a beat's dynamics, and so its notes'. */
 export function setDynamics(beat, dynamics) {
-    let previous = beat.dynamics;
-    return command(`dynamics ${model.DynamicValue[dynamics].toLowerCase()}`, apply, reverse);
-    function apply() {
-        previous = beat.dynamics;
-        beat.dynamics = dynamics;
-    }
-    function reverse() {
-        beat.dynamics = previous;
-    }
+    return {
+        label: `dynamics ${model.DynamicValue[dynamics].toLowerCase()}`,
+        apply(score) {
+            checkBeat(score, beat);
+            beat.dynamics = dynamics;
+        },
+    };
 }
 /** The command that sets a beat's note length. */
 export function setDuration(beat, duration) {
-    let previous = beat.duration;
-    return command(`beat length ${model.Duration[duration].toLowerCase()}`, apply, reverse);
-    function apply() {
-        previous = beat.duration;
-        beat.duration = duration;
-    }
-    function reverse() {
-        beat.duration = previous;
-    }
+    return {
+        label: `beat length ${model.Duration[duration].toLowerCase()}`,
+        apply(score) {
+            checkBeat(score, beat);
+            beat.duration = duration;
+        },
+    };
 }
-/**
- * The command that inserts a rest at `index` in a voice's beats, as a pick from a
- * rest palette does. The beat is a rest, not an empty beat, so the score's finish
- * draws and times it as one.
- */
+/** The command that inserts a rest at `index` in a voice's beats, as a pick from a rest palette does. */
 export function insertRest(voice, index, duration) {
-    checkBeatIndex(voice, index);
-    const rest = new model.Beat();
-    rest.duration = duration;
-    return command("add rest", apply, reverse);
-    function apply() {
-        rest.voice = voice;
-        voice.beats.splice(index, 0, rest);
-    }
-    function reverse() {
-        const at = voice.beats.indexOf(rest);
-        if (at < 0)
-            throw new Error("the rest beat to remove is not in the voice");
-        voice.beats.splice(at, 1);
-    }
-}
-/** The command that removes a beat, keeping it for the undo. */
-export function removeBeat(beat) {
-    const voice = beat.voice;
-    const at = voice.beats.indexOf(beat);
-    if (at < 0)
-        throw new Error("the beat is not in its voice");
-    return command("remove beat", apply, reverse);
-    function apply() {
-        voice.beats.splice(voice.beats.indexOf(beat), 1);
-    }
-    function reverse() {
-        voice.beats.splice(at, 0, beat);
-    }
+    return {
+        label: "add rest",
+        apply(score) {
+            if (!holdsVoice(score, voice))
+                throw new Error("the voice is not in the score");
+            checkIndex("beat", index, voice.beats.length);
+            const rest = new model.Beat();
+            rest.duration = duration;
+            voice.beats.splice(index, 0, rest);
+        },
+    };
 }
 /**
- * The command that inserts an empty bar before the bar at `index` (or after the
- * last bar, when `index` is the bar count). The bar takes the given time
- * signature, else the one the bar before it has (or 4/4 at the start), one
- * full-bar rest in its first voice, and as many voices as the staff's first bar
- * has.
+ * The command that removes a beat. A voice always has a beat, as alphaTab needs
+ * one, so taking the only one out leaves the voice as a new bar has it.
  */
-export function insertBar(score, index, timeSignature) {
-    checkBarSlot(score, index);
-    return command("insert bar", apply, reverse);
-    function apply() {
-        const masterBar = new model.MasterBar();
-        masterBar.score = score;
-        const before = score.masterBars[index - 1];
-        masterBar.timeSignatureNumerator = timeSignature?.numerator ?? before?.timeSignatureNumerator ?? 4;
-        masterBar.timeSignatureDenominator = timeSignature?.denominator ?? before?.timeSignatureDenominator ?? 4;
-        score.masterBars.splice(index, 0, masterBar);
-        relinkMasterBars(score);
-        for (const track of score.tracks) {
-            for (const staff of track.staves) {
-                const bar = new model.Bar();
-                bar.staff = staff;
-                const prior = staff.bars[index - 1];
-                if (prior) {
-                    bar.clef = prior.clef;
-                    bar.clefOttava = prior.clefOttava;
-                    bar.keySignature = prior.keySignature;
-                    bar.keySignatureType = prior.keySignatureType;
-                }
-                const voiceCount = staff.bars.length > 0 ? staff.bars[0].voices.length : 1;
-                for (let v = 0; v < voiceCount; v++) {
-                    const voice = new model.Voice();
-                    bar.addVoice(voice);
-                    const beat = new model.Beat();
-                    if (v === 0)
-                        beat.duration = model.Duration.Whole;
-                    else
-                        beat.isEmpty = true;
-                    voice.addBeat(beat);
-                }
-                staff.bars.splice(index, 0, bar);
-                relinkBars(staff);
-            }
-        }
-        score.rebuildRepeatGroups();
-    }
-    function reverse() {
-        score.masterBars.splice(index, 1);
-        relinkMasterBars(score);
-        for (const track of score.tracks) {
-            for (const staff of track.staves) {
-                staff.bars.splice(index, 1);
-                relinkBars(staff);
-            }
-        }
-        score.rebuildRepeatGroups();
-    }
+export function removeBeat(beat) {
+    return {
+        label: "remove beat",
+        apply(score) {
+            checkBeat(score, beat);
+            const { voice } = beat;
+            if (voice.beats.length > 1)
+                voice.beats.splice(beat.index, 1);
+            else if (!beat.isEmpty && !beat.isFullBarRest)
+                voice.beats = [blankBeat(voice.index)];
+        },
+    };
 }
-/** The command that removes the bar at `index`, keeping it and its content for the undo. */
-export function removeBar(score, index) {
-    checkBarIndex(score, index);
-    if (score.masterBars.length <= 1)
-        throw new RangeError("the last bar of the score cannot be removed");
-    const masterBar = score.masterBars[index];
-    const bars = [];
-    for (const track of score.tracks) {
-        for (const staff of track.staves) {
-            const bar = staff.bars[index];
-            if (bar)
-                bars.push([staff, bar]);
-        }
+/**
+ * The command that inserts an empty bar before the bar at `index`, or after the
+ * last bar when `index` is the bar count. The bar takes its time signature (unless
+ * one is given), triplet feel, clef and key from the bar before it, or from the bar
+ * after it at the start of the song. It gets a full-bar rest in the first voice,
+ * and as many voices as that bar has. A bar inserted at the start takes over the
+ * song's starting tempo and instruments.
+ */
+export function insertBar(index, timeSignature) {
+    return {
+        label: "insert bar",
+        apply(score) {
+            checkIndex("bar", index, score.masterBars.length);
+            const neighbour = Math.max(index - 1, 0);
+            const near = score.masterBars[neighbour];
+            const masterBar = new model.MasterBar();
+            if (near) {
+                masterBar.timeSignatureNumerator = near.timeSignatureNumerator;
+                masterBar.timeSignatureDenominator = near.timeSignatureDenominator;
+                masterBar.timeSignatureCommon = near.timeSignatureCommon;
+                masterBar.tripletFeel = near.tripletFeel;
+            }
+            if (timeSignature) {
+                masterBar.timeSignatureNumerator = timeSignature.numerator;
+                masterBar.timeSignatureDenominator = timeSignature.denominator;
+                masterBar.timeSignatureCommon = false;
+            }
+            score.masterBars.splice(index, 0, masterBar);
+            for (const track of score.tracks) {
+                for (const staff of track.staves)
+                    staff.bars.splice(index, 0, blankBar(staff.bars[neighbour]));
+            }
+            if (index === 0 && near) {
+                const atStart = near.tempoAutomations.filter((tempo) => tempo.ratioPosition === 0);
+                masterBar.tempoAutomations = atStart;
+                near.tempoAutomations = near.tempoAutomations.filter((tempo) => !atStart.includes(tempo));
+                for (const track of score.tracks)
+                    moveInstrument(beatsOfBar(track, 1).slice(0, 1), beatsOfBar(track, 0)[0]);
+            }
+        },
+    };
+}
+/**
+ * The command that removes the bar at `index` from every track. When that is the
+ * first bar, the next one starts the song at the tempo and with the instruments
+ * the removed bar led into it with.
+ */
+export function removeBar(index) {
+    return {
+        label: "remove bar",
+        apply(score) {
+            checkIndex("bar", index, score.masterBars.length - 1);
+            if (score.masterBars.length === 1)
+                throw new RangeError("the last bar of the score cannot be removed");
+            if (index === 0) {
+                const [first, next] = score.masterBars;
+                const tempo = first.tempoAutomations.at(-1);
+                if (tempo && !next.tempoAutomations.some((own) => own.ratioPosition === 0)) {
+                    tempo.ratioPosition = 0;
+                    next.tempoAutomations = [tempo, ...next.tempoAutomations];
+                }
+                for (const track of score.tracks)
+                    moveInstrument(beatsOfBar(track, 0), beatsOfBar(track, 1)[0]);
+            }
+            score.masterBars.splice(index, 1);
+            for (const track of score.tracks)
+                for (const staff of track.staves)
+                    staff.bars.splice(index, 1);
+        },
+    };
+}
+/** A bar with nothing in it, in the clef and key of the one it goes next to. */
+function blankBar(near) {
+    const bar = new model.Bar();
+    if (near) {
+        bar.clef = near.clef;
+        bar.clefOttava = near.clefOttava;
+        bar.keySignature = near.keySignature;
+        bar.keySignatureType = near.keySignatureType;
     }
-    return command("remove bar", apply, reverse);
-    function apply() {
-        score.masterBars.splice(index, 1);
-        relinkMasterBars(score);
-        for (const [staff, bar] of bars) {
-            staff.bars.splice(staff.bars.indexOf(bar), 1);
-            relinkBars(staff);
-        }
-        score.rebuildRepeatGroups();
+    for (let index = 0; index < (near?.voices.length ?? 1); index++) {
+        const voice = new model.Voice();
+        voice.beats.push(blankBeat(index));
+        bar.voices.push(voice);
     }
-    function reverse() {
-        score.masterBars.splice(index, 0, masterBar);
-        relinkMasterBars(score);
-        for (const [staff, bar] of bars) {
-            staff.bars.splice(index, 0, bar);
-            relinkBars(staff);
-        }
-        score.rebuildRepeatGroups();
-    }
+    return bar;
+}
+/** The one beat of a voice with nothing in it: a full-bar rest in the first voice, nothing drawn in the others. */
+function blankBeat(voiceIndex) {
+    const beat = new model.Beat();
+    if (voiceIndex === 0)
+        beat.duration = model.Duration.Whole;
+    else
+        beat.isEmpty = true;
+    return beat;
+}
+/** The beats alphaTab reads a track's starting instrument from, when their bar is the first. */
+function beatsOfBar(track, bar) {
+    return track.staves[0]?.bars[bar]?.voices[0]?.beats ?? [];
+}
+/** Moves the last instrument change of some beats to another beat, unless that one has its own. */
+function moveInstrument(from, to) {
+    const source = from.findLast((beat) => beat.getAutomation(model.AutomationType.Instrument));
+    const instrument = source?.getAutomation(model.AutomationType.Instrument);
+    if (!source || !instrument || !to || to.getAutomation(model.AutomationType.Instrument))
+        return;
+    source.automations = source.automations.filter((automation) => automation !== instrument);
+    to.automations = [instrument, ...to.automations];
 }
 /** A note as the undo list names it: its fret on a stringed staff, just "note" elsewhere. */
 function noteLabel(note) {
     return note.isStringed ? `fret ${note.fret} on string ${note.string}` : "note";
 }
-/**
- * Keeps a beat's note bookkeeping true after its notes change: the indexes, the
- * notes per string, and the notes per pitch, which the score's finish fills back
- * in. alphaTab's own `addNote` and `removeNote` leave a removed note behind in the
- * pitch lookup and never re-index, so the commands do it here.
- */
-function refreshBeat(beat) {
-    beat.noteValueLookup.clear();
-    beat.noteStringLookup.clear();
-    beat.notes.forEach((note, index) => {
-        note.index = index;
-        if (note.string >= 0)
-            beat.noteStringLookup.set(note.string, note);
-    });
+function checkNote(score, note) {
+    if (!holdsNote(score, note))
+        throw new Error("the note is not in the score");
 }
-/** Rewires the master bars' indexes and previous/next chain after the list changed. */
-function relinkMasterBars(score) {
-    score.masterBars.forEach((masterBar, index) => {
-        masterBar.index = index;
-        masterBar.previousMasterBar = score.masterBars[index - 1] ?? null;
-        masterBar.nextMasterBar = score.masterBars[index + 1] ?? null;
-    });
+function checkBeat(score, beat) {
+    if (!holdsBeat(score, beat))
+        throw new Error("the beat is not in the score");
 }
-/** Rewires one staff's bars' indexes and previous/next chain after the list changed. */
-function relinkBars(staff) {
-    staff.bars.forEach((bar, index) => {
-        bar.index = index;
-        bar.previousBar = staff.bars[index - 1] ?? null;
-        bar.nextBar = staff.bars[index + 1] ?? null;
-    });
-}
-function checkBarIndex(score, index) {
-    if (!Number.isInteger(index) || index < 0 || index >= score.masterBars.length) {
-        throw new RangeError(`bar ${index} is outside the ${score.masterBars.length} bars of the score`);
-    }
-}
-/** Like `checkBarIndex`, but one past the end is allowed, as inserting after the last bar is. */
-function checkBarSlot(score, index) {
-    if (!Number.isInteger(index) || index < 0 || index > score.masterBars.length) {
-        throw new RangeError(`bar ${index} is outside the ${score.masterBars.length} bars of the score`);
-    }
-}
-function checkBeatIndex(voice, index) {
-    if (!Number.isInteger(index) || index < 0 || index > voice.beats.length) {
-        throw new RangeError(`beat ${index} is outside the ${voice.beats.length} beats of the voice`);
+function checkIndex(what, index, last) {
+    if (!Number.isInteger(index) || index < 0 || index > last) {
+        throw new RangeError(`${what} ${index} is outside 0 to ${last}`);
     }
 }
