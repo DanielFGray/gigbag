@@ -6,6 +6,8 @@ A student plays a passage of an alphaTab score to the click. The kit grades each
 
 - The run is the selected bars, or else the whole score. It uses the track the player draws, at the trainer speed.
 - The click follows the score: a list of click times built from the score's tempo map and per-bar meter. Compound meters (6/8, 9/8, 12/8) click dotted beats, as `clickOptionsOfTimeSignature` maps them. The count-in uses the first bar's meter.
+- Accents mark the start of each bar and of each beat group (`beatGroups`). The groups are the score's beaming where it writes one; otherwise an odd meter of 5 beats or more is 2s ending in a 3 (7/8 is 2+2+3). 15/8 and 15/16 are odd meters: they click every written beat. Groups no longer than a click add no accents.
+- `readTake` (charts/take) writes a take in the same bars and groups: it takes each bar's meter (`barTimeSignature` reads one from a score), writes `\ts`, and ties a note rather than hide a group's start.
 - The click engine's AudioContext is the one clock. The engine measures latency on it. alphaTab stays silent during a take.
 - Audio never leaves the browser and is never saved. The engine keeps the take's loudness envelope, about 100 values a second, which cannot be played back as audio.
 - The engine's `Captured` events carry the raw mic blocks, for the grader in the browser. Only the developer take recorder (`bun run record`) writes them to a file, on the developer's own machine, to build the real-take test set. An app saves the report and the envelope, never the blocks.

@@ -1,17 +1,16 @@
-/**
- * A take carries no time signature, so its grid counts four beats to a bar:
- * read only takes clicked at four beats to a bar (`beatsPerBar` 4).
- */
-export declare const BEATS_PER_BAR = 4;
+import { type TimeSignature } from "../click/timing.ts";
 /**
  * Reading a take's rhythm (docs/adr/0013): the notes of a recording played to
- * the click become a slash staff in alphaTex. Each beat chooses a grid of 4
- * (sixteenths), 3 (triplet eighths), 5 (quintuplet sixteenths) or 6
- * (sextuplet sixteenths) before its notes are snapped; a bar whose onsets all
- * fall on 5 or 3 even pulses gets that tuplet across the bar. The grid is
- * counted from the first beat after the click's count-in.
+ * the click become a slash staff in alphaTex, in bars of the meters given.
+ * Each quarter-note beat chooses a grid of 4 (sixteenths), 3 (triplet
+ * eighths), 5 (quintuplet sixteenths) or 6 (sextuplet sixteenths) before its
+ * notes are snapped; a bar whose onsets all fall on 5 or 3 even pulses gets
+ * that tuplet across the bar, when a standard value can write it. A beat a
+ * bar line cuts stays on the 16th grid, because a tuplet value cannot cross a
+ * bar line. The grids are counted from the first beat after the click's
+ * count-in.
  */
-/** The grids a beat can choose: notes per beat. */
+/** The grids a beat can choose: notes per quarter note. */
 export type BeatSubdivision = 3 | 4 | 5 | 6;
 /** A note or chord onset in a take. */
 export type TakeNote = {
@@ -25,7 +24,14 @@ export type TakeNote = {
     readonly strength?: number;
 };
 export type TakeOptions = {
+    /** Quarter notes a minute, as a score's tempo counts them. */
     readonly bpm: number;
+    /**
+     * The meter of each bar from the first beat after the count-in; the last one
+     * goes on for as long as the take does. A bar must be a whole number of
+     * 16ths, or `readTake` throws.
+     */
+    readonly meters: readonly [TimeSignature, ...Array<TimeSignature>];
     /**
      * The click-to-recording delay expected before the notes are read, in ms:
      * measured from the count-in clicks when the microphone heard them,
@@ -61,4 +67,4 @@ export type TakeReading = {
  * then refined by their grid), placed nearest the expected delay.
  * Sounds during the count-in are not notes.
  */
-export declare function readTake(notesInput: ReadonlyArray<number | TakeNote>, { bpm, expectedDelayMs, shift }: TakeOptions): TakeReading;
+export declare function readTake(notesInput: ReadonlyArray<number | TakeNote>, { bpm, meters, expectedDelayMs, shift }: TakeOptions): TakeReading;

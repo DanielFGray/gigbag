@@ -13,6 +13,7 @@ import { LEAD_SECONDS, listen, matchOnsets } from "../../scripts/onsets.ts"
 import { readWav, SAMPLE_RATE } from "../../scripts/soundfont.ts"
 import { readPhrase } from "./phrase.ts"
 import { type ScoreOnset, scoreOnsets } from "./score-onsets.ts"
+import type { TimeSignature } from "../click/timing.ts"
 import { readTake } from "./take.ts"
 
 const DIR = join(import.meta.dir, "../../test/fixtures/soundfont")
@@ -145,7 +146,14 @@ describe("soundfont fixtures", () => {
       ).join(" "),
     ).join(" | ")
 
-  for (const name of ["straight-16ths", "triplets", "quintuplets", "five-over-four"]) {
+  for (const { name, meter } of [
+    { name: "straight-16ths", meter: { numerator: 4, denominator: 4 } },
+    { name: "triplets", meter: { numerator: 4, denominator: 4 } },
+    { name: "quintuplets", meter: { numerator: 4, denominator: 4 } },
+    { name: "five-over-four", meter: { numerator: 4, denominator: 4 } },
+    { name: "seven-eight", meter: { numerator: 7, denominator: 8 } },
+    { name: "fifteen-sixteen", meter: { numerator: 15, denominator: 16 } },
+  ] as ReadonlyArray<{ name: string; meter: TimeSignature }>) {
     test(`${name} reads back with the rhythm of its alphaTex`, () => {
       const fixture = fixtures.find((f) => f.name === name)!
       // The listener's note rise in dB is the onset's strength, as a mic take gives it.
@@ -159,7 +167,12 @@ describe("soundfont fixtures", () => {
               },
             ],
       )
-      const reading = readTake(heard, { bpm: fixture.score.tempo, expectedDelayMs: 0, shift: 0 })
+      const reading = readTake(heard, {
+        bpm: fixture.score.tempo,
+        meters: [meter],
+        expectedDelayMs: 0,
+        shift: 0,
+      })
       expect(reading.tex).not.toBeNull()
       const read = readPhrase(reading.tex!, fixture.score.tempo)
       if (!("score" in read)) throw new Error(read.problems.map((p) => p.message).join("; "))

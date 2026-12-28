@@ -14,21 +14,39 @@ export type Subdivision = 1 | 2 | 3 | 4
 export interface TimeSignature {
   readonly numerator: number
   readonly denominator: number
+  /** The beat groups the score writes for the bar (its beaming), as lengths in 16th notes that fill it. */
+  readonly grouping?: ReadonlyArray<number>
 }
 
 /**
  * The click options a time signature implies. A simple meter clicks each written beat: the numerator, with
- * `subdivision` 1. A compound meter (an eighth or shorter denominator, and a numerator of 6, 9, 12 and so on)
+ * `subdivision` 1. A compound meter (an eighth or shorter denominator, and a numerator of 6, 9, 12, 18 and so on)
  * clicks its dotted beats, a third of the numerator, with `subdivision` 3 to score the eighths inside each. 3/8 has
- * one dotted beat per bar, which is too few to click, so it counts as simple.
+ * one dotted beat per bar, which is too few to click, so it counts as simple. 15/8 and 15/16 count as odd meters,
+ * not compound: every written beat clicks (`beatGroups` gives their accents).
  */
 export const clickOptionsOfTimeSignature = ({
   numerator,
   denominator,
 }: TimeSignature): { readonly beatsPerBar: number; readonly subdivision: Subdivision } =>
-  denominator >= 8 && numerator > 3 && numerator % 3 === 0
+  denominator >= 8 && numerator > 3 && numerator % 3 === 0 && (numerator % 2 === 0 || numerator === 9)
     ? { beatsPerBar: numerator / 3, subdivision: 3 }
     : { beatsPerBar: numerator, subdivision: 1 }
+
+/**
+ * The groups a bar of the meter falls into, as lengths in 16th notes: the score's `grouping` when it has one,
+ * otherwise the dotted beats of a compound meter, 2s ending in a 3 for an odd meter of 5 beats or more, and the
+ * whole bar for the rest. The click accents where they start, and a take's note values show them.
+ */
+export const beatGroups = (meter: TimeSignature): ReadonlyArray<number> => {
+  if (meter.grouping !== undefined) return meter.grouping
+  const { numerator, denominator } = meter
+  const beat = 16 / denominator
+  const { beatsPerBar, subdivision } = clickOptionsOfTimeSignature(meter)
+  if (subdivision === 3) return Array<number>(beatsPerBar).fill(3 * beat)
+  if (numerator < 5 || numerator % 2 === 0) return [numerator * beat]
+  return [...Array<number>((numerator - 3) / 2).fill(2 * beat), 3 * beat]
+}
 
 export interface Hit {
   /** Signed error in milliseconds: negative is early, positive is late. */

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import type { TimeSignature } from "../click/timing.ts"
 import { readPhrase } from "./phrase.ts"
 import { readTake, type TakeOptions } from "./take.ts"
 
@@ -11,9 +12,28 @@ function notesAt(slots: ReadonlyArray<number>, delayMs = 30, extra: ReadonlyArra
   return [...slots.map((s, i) => s * SLOT_MS + delayMs + jitter(i)), ...extra].sort((a, b) => a - b)
 }
 
-const options = (o: Partial<TakeOptions> = {}): TakeOptions => ({ bpm: BPM, expectedDelayMs: 20, shift: 0, ...o })
+const meter = (numerator: number, denominator: number, grouping?: ReadonlyArray<number>) =>
+  grouping === undefined ? { numerator, denominator } : { numerator, denominator, grouping }
+const options = (o: Partial<TakeOptions> = {}): TakeOptions => ({
+  bpm: BPM,
+  meters: [meter(4, 4)],
+  expectedDelayMs: 20,
+  shift: 0,
+  ...o,
+})
 const rhythmOf = (slots: ReadonlyArray<number>, extra: ReadonlyArray<number> = []) =>
   rhythm(readTake(notesAt(slots, 30, extra), options()).tex)
+
+/** The rhythm of notes at `slots` read in `meters`, each bar led by its time signature. */
+const rhythmIn = (meters: TakeOptions["meters"], slots: ReadonlyArray<number>) => {
+  const { tex } = readTake(notesAt(slots), options({ meters }))
+  const read = readPhrase(tex!, null)
+  if (!("score" in read)) throw new Error(read.problems.map((p) => p.message).join("; "))
+  const signatures = read.score.masterBars.map((b) => `${b.timeSignatureNumerator}/${b.timeSignatureDenominator}`)
+  return rhythm(tex)
+    .split(" | ")
+    .map((bar, i) => `${signatures[i]}: ${bar}`)
+}
 
 /** What alphaTab reads from the take's alphaTex, bar by bar: duration, then "r" for a rest, "." for a dot, "[n/d]" for a tuplet, "~" for a tie. */
 function rhythm(tex: string | null): string {
@@ -41,6 +61,10 @@ function notesAtBeats(beats: ReadonlyArray<number>, delayMs = 30): ReadonlyArray
 }
 
 const repeat = (token: string, count: number) => Array.from({ length: count }, () => token).join(" ")
+
+/** The rhythm of notes at `beats` read in `meters`. */
+const rhythmAtBeats = (beats: ReadonlyArray<number>, meters: TakeOptions["meters"]) =>
+  rhythm(readTake(notesAtBeats(beats), options({ meters })).tex)
 
 describe("readTake", () => {
   test("snaps notes to 16ths and rests until the first note", () => {
@@ -148,5 +172,68 @@ describe("readTake", () => {
       options({ expectedDelayMs: 30 }),
     )
     expect(weighted.unsureBeats).toEqual([{ bar: 0, beat: 0, subdivision: 5 }])
+  })
+
+  test("an odd meter fills bars of its own length, its values showing the 2+2+3 groups", () => {
+    expect(rhythmIn([meter(7, 8)], [0, 14, 22])).toEqual(["7/8: 2 4.~", "7/8: 2 4."])
+    expect(rhythmIn([meter(15, 16)], [0, 3, 15])).toEqual(["15/16: 8 16~ 16 2~ 8.~", "15/16: 2. 8.~"])
+  })
+
+  test("a compound meter groups by dotted beats", () => {
+    expect(rhythmIn([meter(6, 8)], [0, 12, 14])).toEqual(["6/8: 2.", "6/8: 8 8 8~ 4.~"])
+  })
+
+  test("a grouping from the score shapes the values", () => {
+    // 3+2+2 eighths in 16ths.
+    expect(rhythmIn([meter(7, 8, [6, 4, 4])], [0])).toEqual(["7/8: 4. 2~"])
+  })
+
+  test("each bar takes its own meter, and the last one goes on", () => {
+    expect(rhythmIn([meter(7, 8), meter(3, 4)], [14, 26, 38])).toEqual(["3/4: 2.", "3/4: 2.", "3/4: 2."])
+  })
+
+  test("a shift can move a take back past the first beat by more than a bar", () => {
+    const reading = readTake(notesAt([0]), options({ meters: [meter(7, 8)], shift: -16 }))
+    expect(rhythm(reading.tex)).toBe("2r 4r 8")
+  })
+
+  test("drifting bars are counted in the meter's bars", () => {
+    // Slots 28 and 30 open the third bar of 7/8; counted 16 to a bar, they would be in the second.
+    const onGrid = Array.from({ length: 14 }, (_, i) => i * 2)
+    const dragging = [28, 30].map((s) => (s + 0.45) * SLOT_MS + 30)
+    const reading = readTake(notesAt(onGrid, 30, dragging), options({ meters: [meter(7, 8)] }))
+    expect(reading.driftingBars.map((b) => b.bar)).toEqual([2])
+  })
+
+  test("a meter the 16th grid cannot hold is refused", () => {
+    expect(() => readTake(notesAt([0]), options({ meters: [meter(7, 32)] }))).toThrow("7/32")
+  })
+
+  test("a quintuplet beat inside a 7/8 bar reads as tuplets, the bar keeping its groups", () => {
+    // The quintuplet fills the second quarter of the bar; a bar line cuts the fourth.
+    const beats = [0, 1, 1.2, 1.4, 1.6, 1.8, 2]
+    const reading = readTake(notesAtBeats(beats), options({ meters: [meter(7, 8)] }))
+    expect(rhythm(reading.tex)).toBe("4 16[5/4] 16[5/4] 16[5/4] 16[5/4] 16[5/4] 4.")
+    expect(reading.unsureBeats).toEqual([])
+  })
+
+  test("a beat a bar line cuts stays on the 16th grid", () => {
+    // Quintuplet spacing over the fourth quarter of a 7/8 bar, across its bar line.
+    const beats = [0, 3, 3.2, 3.4, 3.6, 3.8]
+    const reading = readTake(notesAtBeats(beats), options({ meters: [meter(7, 8)] }))
+    expect(rhythm(reading.tex)).toBe("2 4~ 16 16 | 16 16 8~ 4~ 4.~")
+    expect(reading.unsureBeats).toEqual([])
+  })
+
+  test("three straight quarters in a 3/4 bar are not bar-pulse triplets", () => {
+    expect(rhythmIn([meter(3, 4)], [0, 4, 8])).toEqual(["3/4: 4 4 4"])
+  })
+
+  test("an unsure beat in an odd meter is reported by the meter's beat", () => {
+    // A stray note a quintuplet's width into the first beat of the second 7/8 bar.
+    const beats = [4, 4.4, 5, 6]
+    const reading = readTake(notesAtBeats(beats), options({ meters: [meter(7, 8)] }))
+    expect(reading.unsureBeats).toEqual([{ bar: 0, beat: 0, subdivision: 4 }])
+    expect(rhythm(reading.tex)).toBe("8r 8 8 8 8~ 8 8~")
   })
 })
