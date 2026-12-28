@@ -11,6 +11,7 @@ Browser music tools shared by dfg.codes, dfg.rocks and setlist.
 | `gigbag.js/render`, `gigbag.js/static` | a score as static SVG, on the server or in the browser, with its HTML and print CSS                                                                                                                                                                           |
 | `gigbag.js/charts/*`                   | chord charts: ChordPro documents, transposition, voicings, numerals, phrases, recorded takes, a score's notes in time (`score-onsets`)                                                                                                                        |
 | `gigbag.js/click/*`                    | a click track that listens on the mic and scores how far each note lands from the beat: the `useClickTrack` hook, its controls (`controls`) and readouts (`readouts`), and `pairing`, which scores a take against written notes such as `charts/score-onsets` |
+| `gigbag.js/editor/*`                   | a tab editor worked from the keyboard (`TabEditor` in `tab-editor`), and the edits it makes on alphaTex text (`tab-edit`, `tab-history`, `tab-keys`)                                                                                                          |
 | `bunx gigbag patch`                    | writes the shared alphaTab patch into an app (see AGENTS.md)                                                                                                                                                                                                  |
 
 Score practice (a take graded against a score for timing and pitch) is designed in [docs/design/score-practice.md](docs/design/score-practice.md).
@@ -24,6 +25,12 @@ Apps install the kit as a git dependency on a tag (`"gigbag.js": "git+…#vX.Y.Z
 ## Score player
 
 `useScorePlayer` returns `state` without the playback position, and the position apart from it as `position`. alphaTab reports the position about every 10 ms while a score plays, so read it only in the component that shows it: pass `position` to `SeekBar`, or call `usePositionMs(position)` (`gigbag.js/player/position`). The component that calls the hook then renders only when the rest of the state changes. `bun run e2e:player` checks this in Chromium with real playback.
+
+## Tab editor
+
+`TabEditor` (`gigbag.js/editor/tab-editor`) edits one guitar track of an alphaTex score. Digits write frets on the cursor's string (two quick digits make 10 to 30), the arrows move between beats and strings, `+` and `-` change the note value, and letters add techniques; the editor's Keys list holds the rest. A click on the tab puts the cursor on that beat and string. Moving past a bar's last beat adds a rest of the same length, and past a full last bar starts a new bar. A bar whose beats do not add up is marked and kept.
+
+The text is the only document. Each edit reads it into alphaTab's score model, changes that, and writes it back with alphaTab's own alphaTex exporter, so other tracks and anything else alphaTab reads are kept. The first change rewrites the text in the exporter's layout. `onChange` gets the new text after each change. `bun run e2e:editor` types an exercise into the editor in Chromium and checks the text, undo, clicking and the redraw time.
 
 ## License
 
