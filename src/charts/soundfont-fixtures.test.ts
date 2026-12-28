@@ -142,16 +142,9 @@ describe("soundfont fixtures", () => {
     expect(onsets.some((onset) => onset.pitches.length === 4)).toBe(true)
   })
 
-  for (const name of [
-    "straight-16ths",
-    "triplets",
-    "quintuplets",
-    "five-over-four",
-    "seven-eight",
-    "fifteen-sixteen",
-  ]) {
+  for (const fixture of fixtures) {
+    const { name } = fixture
     test(`${name} reads back with the rhythm of its alphaTex`, () => {
-      const fixture = fixtures.find((f) => f.name === name)!
       const [first, ...rest] = fixture.score.masterBars.map(barTimeSignature)
       const reading = readTake(
         fixture.heard.map((seconds) => seconds * 1000),
