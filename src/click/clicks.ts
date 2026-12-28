@@ -1,7 +1,7 @@
 import { Iterable } from "effect"
 import { countInBeats } from "./click.ts"
 
-/** One click: when it sounds, in seconds after the count-in's first click, and whether it starts a bar. */
+/** One click: when it sounds, in seconds after the count-in's first click, and whether it starts a bar or a beat group. */
 export interface Click {
   readonly seconds: number
   readonly accent: boolean
@@ -9,7 +9,7 @@ export interface Click {
 
 /** What the click plays: a steady count-in, then the run's clicks. */
 export interface Clicks {
-  /** `beats` clicks `secondsPerBeat` apart from 0, `beatsPerBar` to a bar, the first of each accented. */
+  /** `beats` clicks `secondsPerBeat` apart from 0, `beatsPerBar` to a bar, those at `accents` accented. */
   readonly countIn: CountIn
   /**
    * When the run starts, in seconds after the count-in's first click: the
@@ -28,6 +28,8 @@ export interface Clicks {
 export interface CountIn {
   readonly beats: number
   readonly beatsPerBar: number
+  /** The accented clicks of a bar, counted from 0. */
+  readonly accents: ReadonlyArray<number>
   readonly secondsPerBeat: number
 }
 
@@ -39,17 +41,18 @@ export interface CountIn {
 export const steadyClicks = (bpm: number, beatsPerBar: number): Clicks => {
   const secondsPerBeat = 60 / bpm
   const beats = countInBeats(beatsPerBar)
+  const countIn = { beats, beatsPerBar, accents: [0], secondsPerBeat }
   return {
-    countIn: { beats, beatsPerBar, secondsPerBeat },
+    countIn,
     startSeconds: beats * secondsPerBeat,
-    clicks: Iterable.makeBy((n) => gridClick(beats + n, secondsPerBeat, beatsPerBar)),
+    clicks: Iterable.makeBy((n) => gridClick(beats + n, countIn)),
   }
 }
 
 /** The count-in's clicks, then the run's: everything the click plays, in order. */
 export const playOrder = ({ countIn, clicks }: Clicks): Iterable<Click> =>
   Iterable.appendAll(
-    Iterable.makeBy((n) => gridClick(n, countIn.secondsPerBeat, countIn.beatsPerBar), { length: countIn.beats }),
+    Iterable.makeBy((n) => gridClick(n, countIn), { length: countIn.beats }),
     clicks,
   )
 
@@ -57,7 +60,7 @@ export const playOrder = ({ countIn, clicks }: Clicks): Iterable<Click> =>
  * Click `n` of a steady grid. Each time is computed from its index, so no
  * rounding adds up over a long session.
  */
-const gridClick = (n: number, secondsPerBeat: number, beatsPerBar: number): Click => ({
+const gridClick = (n: number, { secondsPerBeat, beatsPerBar, accents }: CountIn): Click => ({
   seconds: n * secondsPerBeat,
-  accent: n % beatsPerBar === 0,
+  accent: accents.includes(n % beatsPerBar),
 })

@@ -1,10 +1,13 @@
-/**
- * A take carries no time signature, so its grid counts four beats to a bar:
- * read only takes clicked at four beats to a bar (`beatsPerBar` 4).
- */
-export declare const BEATS_PER_BAR = 4;
+import { type TimeSignature } from "../click/timing.ts";
 export type TakeOptions = {
+    /** Quarter notes a minute, as a score's tempo counts them. */
     readonly bpm: number;
+    /**
+     * The meter of each bar from the first beat after the count-in; the last one
+     * goes on for as long as the take does. A bar must be a whole number of
+     * 16ths, or `readTake` throws.
+     */
+    readonly meters: readonly [TimeSignature, ...Array<TimeSignature>];
     /**
      * The click-to-recording delay expected before the notes are read, in ms:
      * measured from the count-in clicks when the microphone heard them,
@@ -33,4 +36,4 @@ export type TakeReading = {
  * notes on either side of a slot pull it the same way), placed in the grid
  * slot nearest the expected delay. Sounds during the count-in are not notes.
  */
-export declare function readTake(notesMs: ReadonlyArray<number>, { bpm, expectedDelayMs, shift }: TakeOptions): TakeReading;
+export declare function readTake(notesMs: ReadonlyArray<number>, { bpm, meters, expectedDelayMs, shift }: TakeOptions): TakeReading;
