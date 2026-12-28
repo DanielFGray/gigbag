@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { playOrder } from "../click/clicks.ts"
 import { readPhrase } from "./phrase.ts"
 import { type ScoreOnsetOptions, scoreClicks, scoreOnsets } from "./score-onsets.ts"
 
@@ -148,21 +149,23 @@ describe("scoreClicks", () => {
   /** Which of each bar's clicks are accented, `x` for an accent. `bars` gives the clicks per bar. */
   const accentsOf = (tex: string, bars: ReadonlyArray<number>) => {
     const clicks = scoreClicks(scoreOf(tex), options({ bars: { first: 0, last: bars.length - 1 } }))!
-    const marks = [...clicks.clicks].map((click) => (click.accent ? "x" : ".")).join("")
-    let at = 0
-    return { bars: bars.map((n) => marks.slice(at, (at += n))), countIn: clicks.countIn.accents }
+    // As the engine plays them: the count-in's clicks, then the run's.
+    const played = [...playOrder(clicks)].map((click) => (click.accent ? "x" : ".")).join("")
+    let at = clicks.countIn.beats
+    return { bars: bars.map((n) => played.slice(at, (at += n))), countIn: played.slice(0, clicks.countIn.beats) }
   }
 
   test("an odd meter with no grouping in the score is accented in 2s ending in a 3, count-in too", () => {
     expect(accentsOf("\\ts 7 8 r.16 | \\ts 15 16 r.16 | \\ts 5 4 r.16", [7, 15, 5])).toEqual({
       bars: ["x.x.x..", "x.x.x.x.x.x.x..", "x.x.."],
-      countIn: [0, 2, 4],
+      countIn: "x.x.x..x.x.x..",
     })
   })
 
   test("a grouping written in the score wins, and carries on to later bars it fits", () => {
-    const tex = "\\ts 7 8 \\beaming (8 2 3 2) r.16 | r.16 | \\ts 4 4 r.16 | \\ts 4 4 \\beaming (8 3 3 2) r.16"
-    // Carried into 4/4, which it does not fill, 2+3+2 would accent beat 2. 3+3+2 eighths puts a group start between quarter clicks.
+    const tex =
+      "\\ts 7 8 \\beaming (16 2 2 2 2 2 2 2) \\beaming (8 2 3 2) r.16 | r.16 | \\ts 4 4 r.16 | \\ts 4 4 \\beaming (8 3 3 2) r.16"
+    // The coarser rule groups the 7/8 bar, though the finer one is written first. Carried into 4/4, which it does not fill, 2+3+2 would accent beat 2. 3+3+2 eighths puts a group start between quarter clicks.
     expect(accentsOf(tex, [7, 7, 4, 4]).bars).toEqual(["x.x..x.", "x.x..x.", "x...", "x..x"])
   })
 
