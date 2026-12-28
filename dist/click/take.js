@@ -1,3 +1,4 @@
+import { EMPTY_ENVELOPE } from "./envelope.js";
 import { placeHit } from "./timing.js";
 export const NEW_TAKE = {
     beat: null,
@@ -7,6 +8,7 @@ export const NEW_TAKE = {
     reportedLatencyMs: null,
     missedClick: false,
     notesMs: [],
+    envelope: EMPTY_ENVELOPE,
     dropouts: 0,
     failure: null,
 };
@@ -18,6 +20,8 @@ export const takeStep = (take, event) => {
             return { ...take, device: event.device, reportedLatencyMs: event.reportedLatencyMs };
         case "Level":
             return { ...take, level: event.peak };
+        case "Envelope":
+            return { ...take, envelope: { ...take.envelope, levels: take.envelope.levels + event.levels } };
         case "MeasuredLatency":
             return { ...take, latencyMs: event.latencyMs };
         case "MissedClick":
