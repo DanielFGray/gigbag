@@ -173,8 +173,7 @@ const barIndexOf = (bars, slot) => bars.findLastIndex((bar) => bar.start <= slot
 /** The first quarter-note beat that starts inside the bar. */
 const barFirstBeat = (bar) => Math.ceil(bar.start / SLOTS_PER_QUARTER);
 /** Whether a bar line cuts the beat: a tuplet value cannot cross one, so such a beat stays on the 16th grid. */
-const beatIsCut = (bars, beat) => barIndexOf(bars, beat * SLOTS_PER_QUARTER) !==
-    barIndexOf(bars, (beat + 1) * SLOTS_PER_QUARTER - 1e-9);
+const beatIsCut = (bars, beat) => barIndexOf(bars, beat * SLOTS_PER_QUARTER) !== barIndexOf(bars, (beat + 1) * SLOTS_PER_QUARTER - 1e-9);
 /** Quarter-note beat of a position in slots; a little before the first beat belongs to beat 0. */
 function beatIndexOf(pos) {
     return pos < 0 && pos > -SLOTS_PER_QUARTER / 2 ? 0 : Math.floor(pos / SLOTS_PER_QUARTER);

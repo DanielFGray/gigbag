@@ -279,8 +279,7 @@ const barFirstBeat = (bar: Bar): number => Math.ceil(bar.start / SLOTS_PER_QUART
 
 /** Whether a bar line cuts the beat: a tuplet value cannot cross one, so such a beat stays on the 16th grid. */
 const beatIsCut = (bars: ReadonlyArray<Bar>, beat: number): boolean =>
-  barIndexOf(bars, beat * SLOTS_PER_QUARTER) !==
-  barIndexOf(bars, (beat + 1) * SLOTS_PER_QUARTER - 1e-9)
+  barIndexOf(bars, beat * SLOTS_PER_QUARTER) !== barIndexOf(bars, (beat + 1) * SLOTS_PER_QUARTER - 1e-9)
 
 /** Quarter-note beat of a position in slots; a little before the first beat belongs to beat 0. */
 function beatIndexOf(pos: number): number {
@@ -563,9 +562,7 @@ function writeSlashStaff(
       let groupStart = barStart
       let group = 0
       while (groupStart + groupTicks[group]! <= at) groupStart += groupTicks[group++]!
-      const ends = new Set(
-        groupTicks.map((_, i) => groupTicks.slice(0, i + 1).reduce((sum, g) => sum + g, barStart)),
-      )
+      const ends = new Set(groupTicks.map((_, i) => groupTicks.slice(0, i + 1).reduce((sum, g) => sum + g, barStart)))
       const offset = at - groupStart
       const value = VALUES.find((v) => {
         if (at + v.ticks > to) return false
