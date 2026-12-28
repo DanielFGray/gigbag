@@ -10,6 +10,7 @@ A student plays a passage of an alphaTab score to the click. The kit grades each
 - `readTake` (charts/take, designed in [take-rhythm.md](take-rhythm.md)) writes a take in the same bars and groups: it takes each bar's meter (`barTimeSignature` reads one from a score), writes `\ts`, and ties a note rather than hide a group's start.
 - The click engine's AudioContext is the one clock. The engine measures latency on it. alphaTab stays silent during a take.
 - A take's audio stays in the browser until the player saves the take. A saved take keeps its audio (see Saved audio).
+- The engine keeps the take's loudness envelope at 100 values a second on the click's clock from the first beat after the count-in, with the speaker-to-mic latency removed: one 6-bit dBFS level each 10 ms in a base64url string (6 KB a minute), which cannot be played back as audio. `Take.envelope` carries it; with a missed click, the browser's latency estimate is removed instead.
 - The engine's `Captured` events carry the raw mic blocks, for the grader in the browser. The developer take recorder (`bun run record`) writes them out as WAV, lossless, to the developer's own computer, to build the real-take test set.
 
 ## Saved audio
@@ -17,6 +18,14 @@ A student plays a passage of an alphaTab score to the click. The kit grades each
 A saved take keeps what the player sounded like: a teacher listens back, and a later grader can grade it again.
 
 **The kit** encodes the captured blocks to mono Opus at about 32 kbit/s (about 0.25 MB a minute). The audio starts at the report's time zero, with the measured latency already taken out, so a note time in the report is a position in the audio. The mic hears the click, so the recording holds it too. The kit stores and uploads nothing.
+
+`encodeOpus` (click/opus) takes a `RecordedTake` and gives one Ogg Opus file:
+
+- Ogg, because it states the encoder's lead-in and the true length, so a decoder gives the take back to the sample. WebKit plays it from iOS 18.4.
+- The browser encodes (WebCodecs `AudioEncoder`; the kit writes the Ogg pages itself). Safari has it from 26. A browser without it fails the call, and the app saves the report without audio.
+- A take with no measured latency fails too: it has no report to line up with.
+- Everything before time zero is cut: the count-in, and the start of a first note played early.
+- A browser resamples a 44.1 kHz take to Opus's 48 kHz; Chromium's audio is then about 0.7 ms late.
 
 The rest is the app's. These are dfg.rocks' rules.
 
