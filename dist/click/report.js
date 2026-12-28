@@ -70,4 +70,4 @@ export const tightBandMs = (hits, band = tolerance) => hits.length === 0 ? band(
 export const chartRangeMs = (hits, band = tolerance) => Math.max(2 * tightBandMs(hits, band), Math.ceil(Math.max(0, ...hits.map((hit) => Math.abs(hit.offsetMs))) / 10) * 10);
 const tendency = (meanMs) => (Math.abs(meanMs) < 2 ? "centred" : meanMs < 0 ? "rushing" : "dragging");
 const METER_FLOOR_DB = -60;
-const MISSED_CLICK = "The mic did not hear the click, so it cannot time your notes. Play the click through speakers, not headphones, and turn it up.";
+export const MISSED_CLICK = "The mic did not hear the click, so it cannot time your notes. Play the click through speakers, not headphones, and turn it up.";

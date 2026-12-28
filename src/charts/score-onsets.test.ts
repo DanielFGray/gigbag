@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { playOrder } from "../click/clicks.ts"
 import { readPhrase } from "./phrase.ts"
-import { type ScoreOnsetOptions, scoreClicks, scoreOnsets } from "./score-onsets.ts"
+import { type ScoreOnsetOptions, scoreClicks, scoreOnsets, scoreRunBars } from "./score-onsets.ts"
 
 function scoreOf(tex: string) {
   const read = readPhrase(tex, null)
@@ -68,6 +68,24 @@ describe("scoreOnsets", () => {
       expect(timeline(tex, { bars: { first: 2, last: 2 } })).toEqual(["-62.5:43", "0:45"])
       expect(timeline(tex, { bars: { first: 1, last: 1 } })).toEqual(["0:41"])
     })
+  })
+
+  test("a run of no particular bars is the whole score, a repeat at its end included", () => {
+    const score = scoreOf("\\tempo 120 . 0.6.1 | \\ro 0.5.1 | \\rc 2 0.4.1")
+    const run = { track: 0, speed: 1 }
+    expect(scoreOnsets(score, run).map((onset) => onset.pitches[0])).toEqual([40, 45, 50, 45, 50])
+    expect(scoreRunBars(score, run).map(({ bar, startMs, endMs }) => [bar, startMs, endMs])).toEqual([
+      [0, 0, 2000],
+      [1, 2000, 4000],
+      [2, 4000, 6000],
+      [1, 6000, 8000],
+      [2, 8000, 10000],
+    ])
+  })
+
+  test("a bar's clicks follow its meter, and a pick-up's are counted back from its end", () => {
+    const score = scoreOf("\\tempo 120 . \\ac 0.6.4 | \\ts 3 4 0.6.2{d}")
+    expect(scoreRunBars(score, { track: 0, speed: 1 }).map((bar) => bar.beatsMs)).toEqual([[0], [500, 1000, 1500]])
   })
 
   test("only the chosen track's notes count, from all its staves and voices", () => {

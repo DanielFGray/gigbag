@@ -198,6 +198,7 @@ const INERT_ACTIONS = {
     setMute: noop,
     setZoom: noop,
     setNotation: noop,
+    redraw: noop,
     clearSelection: noop,
     selectBars: noop,
     tap: noop,

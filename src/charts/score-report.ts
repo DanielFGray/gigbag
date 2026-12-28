@@ -7,6 +7,7 @@
 import type { Band } from "../click/timing.ts"
 import { summarize } from "../click/timing.ts"
 import type { Alignment, AlignedOnset } from "./score-align.ts"
+import type { ScoreOnsetOptions } from "./score-onsets.ts"
 import type { OnsetPitch } from "./score-pitch.ts"
 import { barIndexOf, type RhythmLabel } from "./score-rhythm.ts"
 
@@ -53,10 +54,33 @@ export interface FigureReport extends ScoreSummary {
   readonly figure: RhythmLabel
 }
 
+/** The window a played note fell in: "ok" is outside tight and inside ok; "off" is outside both. */
+export type Grade = "tight" | "ok" | "off"
+
+/** One written onset of the run, as it was played. Times are ms on the report's clock. */
+export interface OnsetReport {
+  /** The master bar of the written notes, counted from 0. */
+  readonly bar: number
+  /** When the score writes it. */
+  readonly atMs: number
+  readonly status: AlignedOnset["status"]
+  /** The note played for it, or null. */
+  readonly playedMs: number | null
+  /** The student's own pulse against the click here. */
+  readonly driftMs: number
+  /** Offset minus drift, what the note is graded by; null when unplayed. */
+  readonly placementMs: number | null
+  /** Null when unplayed. */
+  readonly grade: Grade | null
+}
+
 /** The score take report: plain JSON data, versioned, with nothing stored by the kit. */
 export interface ScoreTakeReport<Envelope = unknown> {
   readonly version: typeof SCORE_TAKE_REPORT_VERSION
-  /** Pitch results, or "timing only" when the take has none (as before pitch existed). */
+  /** What was played: `scoreOnsets(score, run)` lists the written onsets `onsets` reports, in the same order. */
+  readonly run: ScoreOnsetOptions
+  readonly onsets: ReadonlyArray<OnsetReport>
+  /** Pitch results, one for each of `onsets`, or "timing only" when the take has none (as before pitch existed). */
   readonly pitch: "timing only" | PitchResults
   readonly whole: ScoreSummary
   /** One entry per master bar that has written onsets, by bar index. */
@@ -72,6 +96,7 @@ export interface ScoreTakeReport<Envelope = unknown> {
 /** The extra facts a report carries besides the alignment, labels and tolerance. */
 export interface ScoreTakeReportDetails<Envelope = unknown> {
   readonly envelope: Envelope
+  readonly run: ScoreOnsetOptions
   /** Pitch results for the take; omitted (or undefined) leaves the report "timing only". */
   readonly pitch?: PitchResults
 }
@@ -85,7 +110,7 @@ export function scoreTakeReport<Envelope>(
   take: Alignment,
   labels: ReadonlyArray<RhythmLabel>,
   band: Band,
-  { envelope, pitch }: ScoreTakeReportDetails<Envelope>,
+  { envelope, run, pitch }: ScoreTakeReportDetails<Envelope>,
 ): ScoreTakeReport<Envelope> {
   if (labels.length !== take.onsets.length)
     throw new RangeError(`got ${labels.length} labels for ${take.onsets.length} onsets`)
@@ -122,6 +147,16 @@ export function scoreTakeReport<Envelope>(
 
   return {
     version: SCORE_TAKE_REPORT_VERSION,
+    run: structuredClone(run),
+    onsets: entries.map(({ onset, bar }) => ({
+      bar,
+      atMs: onset.written.atMs,
+      status: onset.status,
+      playedMs: onset.playedMs,
+      driftMs: onset.driftMs,
+      placementMs: onset.placementMs,
+      grade: gradeOf(onset, band),
+    })),
     pitch: pitch ?? "timing only",
     whole: summarizeOnsets(take.onsets, take.extra.length, band),
     bars,
@@ -129,6 +164,14 @@ export function scoreTakeReport<Envelope>(
     notes: playedNoteTimes(take),
     envelope,
   }
+}
+
+/** The window a played note fell in, as `summarize` counts it. */
+function gradeOf({ placementMs, gapMs }: AlignedOnset, band: Band): Grade | null {
+  if (placementMs === null) return null
+  const { tightMs, okMs } = band(gapMs)
+  const error = Math.abs(placementMs)
+  return error <= tightMs ? "tight" : error <= okMs ? "ok" : "off"
 }
 
 /** The summary of a group of onsets, with the extra notes counted for it. */
@@ -161,25 +204,30 @@ function meanDrift(onsets: ReadonlyArray<AlignedOnset>): number {
   return played.length === 0 ? 0 : played.reduce((sum, onset) => sum + onset.driftMs, 0) / played.length
 }
 
-/** Each extra note belongs to the bar of the written onset nearest it in time. */
+/**
+ * The written onset nearest `atMs`, the earlier of two as near. An extra note
+ * has no written bar of its own: it counts, and is drawn, in this onset's.
+ */
+export function nearestOnset<T extends { readonly atMs: number }>(
+  onsets: ReadonlyArray<T>,
+  atMs: number,
+): T | undefined {
+  let nearest: T | undefined
+  for (const onset of onsets)
+    if (nearest === undefined || Math.abs(onset.atMs - atMs) < Math.abs(nearest.atMs - atMs)) nearest = onset
+  return nearest
+}
+
+/** How many extra notes each bar counts, by master bar index. */
 function assignExtras(
   take: Alignment,
   entries: ReadonlyArray<{ readonly onset: AlignedOnset; readonly bar: number }>,
 ): ReadonlyMap<number, number> {
+  const onsets = entries.map(({ onset, bar }) => ({ atMs: onset.written.atMs, bar }))
   const counts = new Map<number, number>()
-  if (entries.length === 0) return counts
   for (const atMs of take.extra) {
-    let nearest = entries[0]!
-    let distance = Math.abs(nearest.onset.written.atMs - atMs)
-    for (let i = 1; i < entries.length; i++) {
-      const entry = entries[i]!
-      const next = Math.abs(entry.onset.written.atMs - atMs)
-      if (next < distance) {
-        nearest = entry
-        distance = next
-      }
-    }
-    counts.set(nearest.bar, (counts.get(nearest.bar) ?? 0) + 1)
+    const bar = nearestOnset(onsets, atMs)?.bar
+    if (bar !== undefined) counts.set(bar, (counts.get(bar) ?? 0) + 1)
   }
   return counts
 }
