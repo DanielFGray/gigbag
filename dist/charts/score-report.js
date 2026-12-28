@@ -9,7 +9,7 @@ export const MIN_FIGURE_COUNT = 2;
  * labels `rhythmLabels` gives the run), and `band` grades each note at its
  * gap. `extra` notes are counted in the bar of the nearest written onset.
  */
-export function scoreTakeReport(take, labels, band, { envelope, pitch }) {
+export function scoreTakeReport(take, labels, band, { envelope, run, pitch }) {
     if (labels.length !== take.onsets.length)
         throw new RangeError(`got ${labels.length} labels for ${take.onsets.length} onsets`);
     const entries = take.onsets.map((onset, i) => ({
@@ -33,6 +33,16 @@ export function scoreTakeReport(take, labels, band, { envelope, pitch }) {
     figures.sort(worstFirst);
     return {
         version: SCORE_TAKE_REPORT_VERSION,
+        run: structuredClone(run),
+        onsets: entries.map(({ onset, bar }) => ({
+            bar,
+            atMs: onset.written.atMs,
+            status: onset.status,
+            playedMs: onset.playedMs,
+            driftMs: onset.driftMs,
+            placementMs: onset.placementMs,
+            grade: gradeOf(onset, band),
+        })),
         pitch: pitch ?? "timing only",
         whole: summarizeOnsets(take.onsets, take.extra.length, band),
         bars,
@@ -40,6 +50,14 @@ export function scoreTakeReport(take, labels, band, { envelope, pitch }) {
         notes: playedNoteTimes(take),
         envelope,
     };
+}
+/** The window a played note fell in, as `summarize` counts it. */
+function gradeOf({ placementMs, gapMs }, band) {
+    if (placementMs === null)
+        return null;
+    const { tightMs, okMs } = band(gapMs);
+    const error = Math.abs(placementMs);
+    return error <= tightMs ? "tight" : error <= okMs ? "ok" : "off";
 }
 /** The summary of a group of onsets, with the extra notes counted for it. */
 function summarizeOnsets(onsets, extra, band) {
