@@ -11,10 +11,10 @@ import { type RhythmLabel } from "./score-rhythm.ts";
 export declare const SCORE_TAKE_REPORT_VERSION = 1;
 /** A rhythm figure must occur at least this many times to be listed: one chance occurrence is not a figure to work on. */
 export declare const MIN_FIGURE_COUNT = 2;
-/** Pitch results the report carries when a take has them; absent, the report reads "timing only". */
-export type PitchResults = Readonly<Record<string, unknown>>;
+/** Per-onset pitch results, one per aligned onset (null where there is none); absent, the report reads "timing only". */
+export type PitchResults = ReadonlyArray<unknown>;
 /** What the report records for a whole piece, one bar or one rhythm figure. */
-export interface TakeSummary {
+export interface ScoreSummary {
     /** Played written onsets: notes the alignment paired with the score. */
     readonly count: number;
     /** Mean placement (offset minus drift) in ms: negative rushes, positive drags. */
@@ -34,14 +34,14 @@ export interface TakeSummary {
     readonly notHeard: number;
 }
 /** One bar of the report: its summary and the student's pulse there. */
-export interface BarReport extends TakeSummary {
+export interface BarReport extends ScoreSummary {
     /** The master bar's 0-based index. */
     readonly bar: number;
     /** Mean drift of the bar's played notes: the student's pulse against the click, in ms. */
     readonly driftMs: number;
 }
 /** One rhythm figure of the report, with the label that names it. */
-export interface FigureReport extends TakeSummary {
+export interface FigureReport extends ScoreSummary {
     readonly figure: RhythmLabel;
 }
 /** The score take report: plain JSON data, versioned, with nothing stored by the kit. */
@@ -49,7 +49,7 @@ export interface ScoreTakeReport<Envelope = unknown> {
     readonly version: typeof SCORE_TAKE_REPORT_VERSION;
     /** Pitch results, or "timing only" when the take has none (as before pitch existed). */
     readonly pitch: "timing only" | PitchResults;
-    readonly whole: TakeSummary;
+    readonly whole: ScoreSummary;
     /** One entry per master bar that has written onsets, by bar index. */
     readonly bars: ReadonlyArray<BarReport>;
     /** Rhythm figures with at least MIN_FIGURE_COUNT onsets, worst first. */

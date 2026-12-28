@@ -33,7 +33,7 @@ const band =
 describe("scoreTakeReport", () => {
   test("summarises placement into the tight and ok bands for the whole piece", () => {
     const score = scoreOf("0.6.4 0.6.4 0.6.4 0.6.4")
-    // Offsets -20, 0, 0, 20 ms: still within their custom 10/25 ms windows only as shown.
+    // Offsets -20, 0, 0 and 20 ms against a 10 ms tight and 25 ms ok band.
     const report = reportOf(score, [-20, 500, 1000, 1520], band(10, 25))
 
     expect(report.version).toBe(1)
@@ -128,6 +128,68 @@ describe("scoreTakeReport", () => {
     ])
   })
 
+  test("ranks a figure with only not-heard legato notes after one with timing evidence", () => {
+    const score = scoreOf("3.6{h}.8 5.6.8 3.6{h}.8 5.6.8 3.6{h}.8 5.6.8 3.6{h}.8 5.6.8")
+    const report = reportOf(score, [0, 500, 1000, 1500], band(10, 25))
+
+    expect(
+      report.figures.map(({ figure, count, missed, notHeard }) => ({
+        place: figure.place,
+        count,
+        missed,
+        notHeard,
+      })),
+    ).toEqual([
+      { place: "on the beat", count: 3, missed: 0, notHeard: 0 },
+      { place: "offbeat 8th", count: 0, missed: 0, notHeard: 3 },
+    ])
+  })
+
+  test("ranks a mostly missed figure worse than an on-time one outside the tight band", () => {
+    const score = scoreOf(`${Array(8).fill("0.6.8").join(" ")} | ${Array(8).fill("0.6.8").join(" ")}`)
+    // Beats alternate 14 ms early and late; all offbeats are skipped except the first, played on time.
+    const played = score.onsets.flatMap((onset, i) => {
+      if (i % 2 === 0) return [onset.atMs + (Math.floor(i / 2) % 2 === 0 ? 14 : -14)]
+      return i === 1 ? [onset.atMs] : []
+    })
+    const report = reportOf(score, played, band(10, 25))
+
+    expect(
+      report.figures.map(({ figure, count, missed, bands }) => ({
+        place: figure.place,
+        count,
+        missed,
+        tight: bands.tight,
+        ok: bands.ok,
+      })),
+    ).toEqual([
+      { place: "offbeat 8th", count: 1, missed: 6, tight: 1, ok: 1 },
+      { place: "on the beat", count: 7, missed: 0, tight: 0, ok: 1 },
+    ])
+  })
+
+  test("breaks a tie in the ok band by the tight band", () => {
+    const score = scoreOf(`${Array(8).fill("0.6.8").join(" ")} | ${Array(8).fill("0.6.8").join(" ")}`)
+    // Every note plays; beats alternate 14 ms early and late while offbeats are on time.
+    const played = score.onsets.map(
+      (onset, i) => onset.atMs + (i % 2 === 0 ? (Math.floor(i / 2) % 2 === 0 ? 14 : -14) : 0),
+    )
+    const report = reportOf(score, played, band(10, 25))
+
+    expect(
+      report.figures.map(({ figure, count, missed, bands }) => ({
+        place: figure.place,
+        count,
+        missed,
+        tight: bands.tight,
+        ok: bands.ok,
+      })),
+    ).toEqual([
+      { place: "on the beat", count: 7, missed: 0, tight: 0, ok: 1 },
+      { place: "offbeat 8th", count: 7, missed: 0, tight: 1, ok: 1 },
+    ])
+  })
+
   test("carries the envelope and pitch results, says timing only without them, and round-trips through JSON", () => {
     const score = scoreOf("0.6.4 0.6.4 0.6.4 0.6.4")
     const played = [0, 500, 1000, 1500]
@@ -138,7 +200,7 @@ describe("scoreTakeReport", () => {
     expect(timing.envelope).toEqual(envelope)
     expect(JSON.parse(JSON.stringify(timing))).toEqual(timing)
 
-    const pitch = { onsets: [{ verdict: "right", cents: 4 }] }
+    const pitch = [{ verdict: "right", cents: 4 }, null, null, null]
     const pitched = reportOf(score, played, band(10, 25), { envelope, pitch })
     expect(pitched.pitch).toEqual(pitch)
     expect(pitched.envelope).toEqual(envelope)

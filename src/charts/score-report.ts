@@ -15,11 +15,11 @@ export const SCORE_TAKE_REPORT_VERSION = 1
 /** A rhythm figure must occur at least this many times to be listed: one chance occurrence is not a figure to work on. */
 export const MIN_FIGURE_COUNT = 2
 
-/** Pitch results the report carries when a take has them; absent, the report reads "timing only". */
-export type PitchResults = Readonly<Record<string, unknown>>
+/** Per-onset pitch results, one per aligned onset (null where there is none); absent, the report reads "timing only". */
+export type PitchResults = ReadonlyArray<unknown>
 
 /** What the report records for a whole piece, one bar or one rhythm figure. */
-export interface TakeSummary {
+export interface ScoreSummary {
   /** Played written onsets: notes the alignment paired with the score. */
   readonly count: number
   /** Mean placement (offset minus drift) in ms: negative rushes, positive drags. */
@@ -40,7 +40,7 @@ export interface TakeSummary {
 }
 
 /** One bar of the report: its summary and the student's pulse there. */
-export interface BarReport extends TakeSummary {
+export interface BarReport extends ScoreSummary {
   /** The master bar's 0-based index. */
   readonly bar: number
   /** Mean drift of the bar's played notes: the student's pulse against the click, in ms. */
@@ -48,7 +48,7 @@ export interface BarReport extends TakeSummary {
 }
 
 /** One rhythm figure of the report, with the label that names it. */
-export interface FigureReport extends TakeSummary {
+export interface FigureReport extends ScoreSummary {
   readonly figure: RhythmLabel
 }
 
@@ -57,7 +57,7 @@ export interface ScoreTakeReport<Envelope = unknown> {
   readonly version: typeof SCORE_TAKE_REPORT_VERSION
   /** Pitch results, or "timing only" when the take has none (as before pitch existed). */
   readonly pitch: "timing only" | PitchResults
-  readonly whole: TakeSummary
+  readonly whole: ScoreSummary
   /** One entry per master bar that has written onsets, by bar index. */
   readonly bars: ReadonlyArray<BarReport>
   /** Rhythm figures with at least MIN_FIGURE_COUNT onsets, worst first. */
@@ -131,7 +131,7 @@ export function scoreTakeReport<Envelope>(
 }
 
 /** The summary of a group of onsets, with the extra notes counted for it. */
-function summarizeOnsets(onsets: ReadonlyArray<AlignedOnset>, extra: number, band: Band): TakeSummary {
+function summarizeOnsets(onsets: ReadonlyArray<AlignedOnset>, extra: number, band: Band): ScoreSummary {
   const played = onsets.filter((onset) => onset.status === "played")
   const summary = summarize(
     played.map((onset) => ({ offsetMs: onset.placementMs!, gapMs: onset.gapMs })),
@@ -170,7 +170,8 @@ function assignExtras(
   for (const atMs of take.extra) {
     let nearest = entries[0]!
     let distance = Math.abs(nearest.onset.written.atMs - atMs)
-    for (const entry of entries.slice(1)) {
+    for (let i = 1; i < entries.length; i++) {
+      const entry = entries[i]!
       const next = Math.abs(entry.onset.written.atMs - atMs)
       if (next < distance) {
         nearest = entry
@@ -196,15 +197,29 @@ const figureKey = ({ place, tags, cell }: RhythmLabel): string => JSON.stringify
 /** A label as plain data, with no reference into the score or the caller's array. */
 const plainLabel = ({ place, tags, cell }: RhythmLabel): RhythmLabel => ({ place, tags: [...tags], cell })
 
-/** Worst first: fewest notes in the tight band, then fewest in ok, then largest error, then spread, then label. */
-function worstFirst(a: FigureReport, b: FigureReport): number {
-  return (
-    a.bands.tight - b.bands.tight ||
-    a.bands.ok - b.bands.ok ||
-    Math.abs(b.meanMs) - Math.abs(a.meanMs) ||
-    b.spreadMs - a.spreadMs ||
-    compare(figureKey(a.figure), figureKey(b.figure))
-  )
+/**
+ * The share of a figure's timing evidence in each band: a missed onset is
+ * evidence and lies in neither band, while a not-heard legato onset is no
+ * evidence either way. Undefined when the figure has no timing evidence.
+ */
+const evidenceShares = (report: FigureReport) => {
+  const evidence = report.count + report.missed
+  return evidence === 0
+    ? undefined
+    : {
+        ok: (report.count * report.bands.ok) / evidence,
+        tight: (report.count * report.bands.tight) / evidence,
+      }
 }
 
-const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
+/**
+ * Worst first: no timing evidence ranks after every figure that has it, then
+ * the smaller share in the ok band is worse, then the smaller share in the
+ * tight band. Ties keep the order the figures first occur.
+ */
+function worstFirst(a: FigureReport, b: FigureReport): number {
+  const x = evidenceShares(a)
+  const y = evidenceShares(b)
+  if (x === undefined || y === undefined) return x === undefined ? (y === undefined ? 0 : 1) : -1
+  return x.ok - y.ok || x.tight - y.tight
+}

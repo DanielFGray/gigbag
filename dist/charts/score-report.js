@@ -76,7 +76,8 @@ function assignExtras(take, entries) {
     for (const atMs of take.extra) {
         let nearest = entries[0];
         let distance = Math.abs(nearest.onset.written.atMs - atMs);
-        for (const entry of entries.slice(1)) {
+        for (let i = 1; i < entries.length; i++) {
+            const entry = entries[i];
             const next = Math.abs(entry.onset.written.atMs - atMs);
             if (next < distance) {
                 nearest = entry;
@@ -101,12 +102,29 @@ function playedNoteTimes(take) {
 const figureKey = ({ place, tags, cell }) => JSON.stringify([place, [...tags].sort(), cell]);
 /** A label as plain data, with no reference into the score or the caller's array. */
 const plainLabel = ({ place, tags, cell }) => ({ place, tags: [...tags], cell });
-/** Worst first: fewest notes in the tight band, then fewest in ok, then largest error, then spread, then label. */
+/**
+ * The share of a figure's timing evidence in each band: a missed onset is
+ * evidence and lies in neither band, while a not-heard legato onset is no
+ * evidence either way. Undefined when the figure has no timing evidence.
+ */
+const evidenceShares = (report) => {
+    const evidence = report.count + report.missed;
+    return evidence === 0
+        ? undefined
+        : {
+            ok: (report.count * report.bands.ok) / evidence,
+            tight: (report.count * report.bands.tight) / evidence,
+        };
+};
+/**
+ * Worst first: no timing evidence ranks after every figure that has it, then
+ * the smaller share in the ok band is worse, then the smaller share in the
+ * tight band. Ties keep the order the figures first occur.
+ */
 function worstFirst(a, b) {
-    return (a.bands.tight - b.bands.tight ||
-        a.bands.ok - b.bands.ok ||
-        Math.abs(b.meanMs) - Math.abs(a.meanMs) ||
-        b.spreadMs - a.spreadMs ||
-        compare(figureKey(a.figure), figureKey(b.figure)));
+    const x = evidenceShares(a);
+    const y = evidenceShares(b);
+    if (x === undefined || y === undefined)
+        return x === undefined ? (y === undefined ? 0 : 1) : -1;
+    return x.ok - y.ok || x.tight - y.tight;
 }
-const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
