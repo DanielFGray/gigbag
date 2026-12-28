@@ -29,10 +29,13 @@ const IMPOSSIBLE_COST = 1000;
  * per pitch that fits, lowest string first. A string plays one note at a time,
  * so where the pitches of an entry cannot all sit on the neck together, as many
  * as can are kept, lower ones first. `tuning` is the pitch of each open string,
- * lowest string first (add the capo's frets to each).
+ * lowest string first (add the capo's frets to each). An entry with no pitch
+ * that fits gets no position and takes no part in the path.
  */
 export function fingering(run, tuning = STANDARD_TUNING) {
-    const steps = run.map((pitches) => statesOf(shapesOf(pitches, tuning)));
+    const options = run.map((pitches) => shapesOf(pitches, tuning));
+    const sounds = options.map((shapes) => shapes[0].length > 0);
+    const steps = options.filter((_, i) => sounds[i]).map(statesOf);
     // Viterbi: the cheapest way to reach each state, and the state it came from.
     let costs = steps[0]?.map((state) => state.cost) ?? [];
     const cameFrom = [];
@@ -59,7 +62,8 @@ export function fingering(run, tuning = STANDARD_TUNING) {
         path[i] = steps[i][state].shape;
         state = cameFrom[i - 1]?.[state] ?? 0;
     }
-    return path;
+    let step = 0;
+    return sounds.map((sounding) => (sounding ? path[step++] : []));
 }
 /** Every hand position that can hold each shape. A shape of open strings leaves the hand anywhere. */
 function statesOf(shapes) {
@@ -68,12 +72,11 @@ function statesOf(shapes) {
         const lowest = fretted.length === 0 ? HIGHEST_FRET : Math.min(...fretted);
         const highest = fretted.length === 0 ? 1 : Math.max(...fretted);
         const span = Math.max(0, highest - lowest);
-        const strings = shape.map((p) => p.string);
-        const first = strings[0] ?? 0;
-        const last = strings.at(-1) ?? 0;
+        const first = shape[0].string;
+        const last = shape.at(-1).string;
         const holdCost = SPAN_COST * Math.max(0, span - EASY_SPAN) +
             HEIGHT_COST * fretted.reduce((sum, fret) => sum + fret, 0) +
-            GAP_COST * Math.max(0, last - first + 1 - strings.length) +
+            GAP_COST * (last - first + 1 - shape.length) +
             (span > REACH || fingersNeeded(fretsOf(shape)) > 4 ? IMPOSSIBLE_COST : 0);
         const from = Math.min(lowest, Math.max(1, highest - REACH));
         return Array.from({ length: lowest - from + 1 }, (_, i) => ({
@@ -86,7 +89,7 @@ function statesOf(shapes) {
 }
 /** The shape as `fretting` takes it: a fret or null for each string up to the highest played. */
 function fretsOf(shape) {
-    const frets = Array((shape.at(-1)?.string ?? -1) + 1).fill(null);
+    const frets = Array(shape.at(-1).string + 1).fill(null);
     for (const { string, fret } of shape)
         frets[string] = fret;
     return frets;

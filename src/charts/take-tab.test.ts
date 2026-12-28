@@ -62,7 +62,12 @@ describe("takeTab", () => {
 
   test("a note let go inside a triplet rests on the triplet's grid", () => {
     const third = 4 / 3
-    const notes = [0, 2 * third, 4, 4 + third, 4 + 2 * third].map((slot) => ({ slot, slots: third, pitches: [40] }))
+    // The first note is let go nearest the triplet's second point, not the beat's second 16th.
+    const notes = [0, 2 * third, 4, 4 + third, 4 + 2 * third].map((slot) => ({
+      slot,
+      slots: slot === 0 ? 1.6 : third,
+      pitches: [40],
+    }))
     const { rhythm } = tabOf([...notes, { slot: 8, slots: 8, pitches: [45] }])
     expect(rhythm).toBe("8[3/2] 8r[3/2] 8[3/2] 8[3/2] 8[3/2] 8[3/2] 2")
   })

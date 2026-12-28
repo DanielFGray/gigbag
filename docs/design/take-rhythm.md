@@ -63,7 +63,7 @@ An onset with no heard pitch is a dead note, held to the next note.
 
 `fingering` (charts/fingering) chooses them for the whole take together, as the least-cost path through the hand positions that can play each note or chord. It costs moving the hand, moving across strings, stretching past a power chord's two frets, skipping a string, and playing high on the neck. A shape past four frets or four fingers is used only when nothing else holds the notes. Several paths often sound the same pitches: where a fretted note and an open string tie, the tab may not be the one the player used.
 
-The tuning is the track's. Pitches it cannot hold together are left out and reported in `leftOut`, lower pitches kept.
+A note with no pitch to play does not move the hand. The tuning is the track's. Pitches it cannot hold together are left out and reported in `leftOut`, lower pitches kept.
 
 ## Chord names
 
