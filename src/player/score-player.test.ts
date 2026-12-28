@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { PlayerMode, synth, type model } from "@coderline/alphatab"
-import { beatSpanOf, selectionLabel } from "../charts/score-bars.ts"
+import { type BeatSpan, beatSpanOf, selectionLabel } from "../charts/score-bars.ts"
 import { createMixer, setMute, setSolo, setTrackVolume } from "../charts/score-mixer.ts"
 import type { Notation } from "../charts/score-notation.ts"
 import {
@@ -90,6 +90,8 @@ function fakeApi() {
     syncEvents: true,
     playbackRangeChanged: new Emitter<{ playbackRange: unknown }>(),
     playbackRangeHighlightChanged: new Emitter<{ startBeat?: model.Beat; endBeat?: model.Beat }>(),
+    beatMouseDown: new Emitter<model.Beat>(),
+    beatMouseUp: new Emitter<model.Beat | null | undefined>(),
     get playbackRange() {
       return range
     },
@@ -187,6 +189,8 @@ const handlerCount = (api: ReturnType<typeof fakeApi>["api"]) =>
     api.error,
     api.playbackRangeChanged,
     api.playbackRangeHighlightChanged,
+    api.beatMouseDown,
+    api.beatMouseUp,
   ].reduce((sum, emitter) => sum + emitter.handlers.size, 0)
 
 test("a loaded score makes the state ready, and the draw events bracket rendered", () => {
@@ -860,6 +864,47 @@ test("clearSelection drops the range, the highlight and the selection", () => {
   expect(moves).toEqual(["range:none", "clear-highlight"])
   expect(api.playbackRange).toBeNull()
   expect(player.getState().selection).toBeNull()
+})
+
+// A tap as alphaTab reports it: the press and release on one beat, its one-beat reset of the range, then the click.
+const tapOn = ({ api, beats, player }: ReturnType<typeof barred>, down: number, up = down) => {
+  api.beatMouseDown.emit(beats[down]!)
+  api.playbackRange = null
+  api.beatMouseUp.emit(beats[up]!)
+  player.tap()
+}
+
+const selected = ({ player }: ReturnType<typeof barred>) => {
+  const { selection } = player.getState()
+  return selection && selectionLabel(selection)
+}
+
+test("with selectByTap, a tap selects its bar, the next extends to the tapped bar, and the third starts over", () => {
+  const changes: Array<string | null> = []
+  const keys = barred({
+    selectByTap: true,
+    onSelectionChange: (selection: BeatSpan | null) => void changes.push(selection && selectionLabel(selection)),
+  })
+  tapOn(keys, 4)
+  expect(selected(keys)).toBe("Bar 2")
+  tapOn(keys, 1)
+  expect(selected(keys)).toBe("Bars 1–2")
+  expect(changes.at(-1)).toBe("Bars 1–2")
+  tapOn(keys, 5)
+  expect(selected(keys)).toBe("Bar 3")
+  // Clearing drops the first tap: the next one is a first tap again.
+  keys.player.clearSelection()
+  tapOn(keys, 0)
+  expect(selected(keys)).toBe("Bar 1")
+})
+
+test("a drag, and a tap without selectByTap, select no whole bar", () => {
+  const dragged = barred({ selectByTap: true })
+  tapOn(dragged, 0, 1)
+  expect(selected(dragged)).toBeNull()
+  const plain = barred()
+  tapOn(plain, 4)
+  expect(selected(plain)).toBeNull()
 })
 
 test("a selection change restarts the trainer's loop count", () => {

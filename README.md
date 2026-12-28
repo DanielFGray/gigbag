@@ -2,16 +2,16 @@
 
 Browser music tools shared by dfg.codes, dfg.rocks and setlist.
 
-| Import                                 | What it holds                                                                                                                                                                                                                 |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `gigbag.js`                            | alphaTab asset URLs and settings helpers                                                                                                                                                                                      |
-| `gigbag.js/vite`                       | the Vite plugin that serves alphaTab's fonts, sound font and script                                                                                                                                                           |
-| `gigbag.js/react`                      | `StaticScoreFrame`: shows the static score until the player has drawn, and always in print                                                                                                                                    |
-| `gigbag.js/player/*`                   | the score player: the `useScorePlayer` hook (load, play, seek, speed trainer, tracks and mixer) and its controls                                                                                                              |
-| `gigbag.js/render`, `gigbag.js/static` | a score as static SVG, on the server or in the browser, with its HTML and print CSS                                                                                                                                           |
-| `gigbag.js/charts/*`                   | chord charts: ChordPro documents, transposition, voicings, numerals, phrases, recorded takes, a score's notes in time (`score-onsets`), and a take aligned with them (`score-align`: each note's offset, drift and placement) |
-| `gigbag.js/click/*`                    | a click track that listens on the mic and scores how far each note lands from the beat: the `useClickTrack` hook, its controls (`controls`) and readouts (`readouts`)                                                         |
-| `bunx gigbag patch`                    | writes the shared alphaTab patch into an app (see AGENTS.md)                                                                                                                                                                  |
+| Import                                 | What it holds                                                                                                                                                                                                                                                     |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `gigbag.js`                            | alphaTab asset URLs and settings helpers                                                                                                                                                                                                                          |
+| `gigbag.js/vite`                       | the Vite plugin that serves alphaTab's fonts, sound font and script                                                                                                                                                                                               |
+| `gigbag.js/react`                      | `StaticScoreFrame`: shows the static score until the player has drawn, and always in print                                                                                                                                                                        |
+| `gigbag.js/player/*`                   | the score player: the `useScorePlayer` hook (load, play, seek, speed trainer, tracks and mixer, selecting bars) and its controls                                                                                                                                  |
+| `gigbag.js/render`, `gigbag.js/static` | a score as static SVG, on the server or in the browser, with its HTML and print CSS                                                                                                                                                                               |
+| `gigbag.js/charts/*`                   | chord charts: ChordPro documents, transposition, voicings, numerals, phrases, recorded takes, a score's notes in time (`score-onsets`), and a take aligned with them (`score-align`: each note's offset, drift and placement)                                     |
+| `gigbag.js/click/*`                    | a click track that listens on the mic and scores how far each note lands from the beat: the `useClickTrack` hook, its controls (`controls`) and readouts (`readouts`); `recording` keeps a take's audio and `take-upload` sends it to a server and reads it there |
+| `bunx gigbag patch`                    | writes the shared alphaTab patch into an app (see AGENTS.md)                                                                                                                                                                                                      |
 
 Score practice (a take graded against a score for timing and pitch) is designed in [docs/design/score-practice.md](docs/design/score-practice.md).
 
@@ -24,6 +24,21 @@ Apps install the kit as a git dependency on a tag (`"gigbag.js": "git+…#vX.Y.Z
 ## Score player
 
 `useScorePlayer` returns `state` without the playback position, and the position apart from it as `position`. alphaTab reports the position about every 10 ms while a score plays, so read it only in the component that shows it: pass `position` to `SeekBar`, or call `usePositionMs(position)` (`gigbag.js/player/position`). The component that calls the hook then renders only when the rest of the state changes. `bun run e2e:player` checks this in Chromium with real playback.
+
+A mouse selects by dragging. On a touch screen a drag scrolls the page, so pass `selectByTap: true`: tapping a bar selects it, and tapping another extends the selection to it.
+
+## Recording takes
+
+`bun run record` serves a page for recording the real-take test set ([score practice](docs/design/score-practice.md)): load a score file, select bars, record, and the audio (WAV), its details (JSON) and a copy of the score are written to `~/music/gigbag-takes` (or `GIGBAG_TAKES`). Open it at http://localhost:4391.
+
+To record on a phone, both the phone and the computer must be on the same [tailnet](https://tailscale.com/kb/1136/tailnet):
+
+1. On the computer, run `bun run record --tailnet`. It prints an `https://` address: browsers open the mic only over HTTPS.
+2. Open that address on the phone and allow the microphone.
+3. Choose a score file, tap the first bar and then the last, and press Record. Play through the phone's speaker, not headphones: the latency is measured from the count-in clicks the mic hears. Keep the screen on until you press Stop.
+4. Write the verdict, then press "Stop and save". The status says whether the take reached the computer; if not, press "Upload again" or download the two files.
+
+Stop the recorder with Ctrl-C, which also takes the address down. `bun run e2e:record` tests the page at phone width with touch and a fake mic.
 
 ## License
 
