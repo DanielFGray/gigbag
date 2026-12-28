@@ -52,7 +52,7 @@ A step is counted as `InstrumentArticulation.staffLine` is, so a drum hit's step
 
 ## Drawing an edit
 
-After an edit the host draws again with `api.render`. With `{ firstChangedMasterBar, reuseViewport: true }` alphaTab lays out again only from the system that holds that bar (page layout with lazy loading). The bar to pass is the first one the edit's `ScoreChange` reaches, which can lie before the one the command named: `finish` takes a hammer-on off the note before a removed one.
+After an edit the host draws again with `api.render`. With `{ firstChangedMasterBar, reuseViewport: true }` alphaTab lays out again only from the system that holds that bar (page layout with lazy loading). The bar to pass is the first one the edit's `ScoreChange` reaches, which can lie before the one the command named: `finish` takes a hammer-on off the note before a removed one. `TabEditor` does not pass it yet: it draws the whole score again with `api.renderScore`, and finds what a click is on with its own reading of the tab staff, not `hitScore`.
 
 Measured with `bun run bench:render`: Chromium 390 px wide, tablature, alphaTab's worker on, median of 9, a desktop under load from other work. Milliseconds for all of it drawn again, then from the edited bar on:
 
