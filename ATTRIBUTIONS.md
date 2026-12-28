@@ -37,6 +37,7 @@ dfg.rocks and setlist both accept this condition.
 
 ## Research
 
+- **de Cheveigné, A. and Kawahara, H.** (2002). "YIN, a fundamental frequency estimator for speech and music." _The Journal of the Acoustical Society of America_ 111(4), 1917–1930. The live pitch tracker (`src/click/pitch.ts`) uses its cumulative mean normalised difference function, thresholded first dip and parabolic interpolation. <https://doi.org/10.1121/1.1458024>
 - **Krumhansl, C. L.** (1990). _Cognitive Foundations of Musical Pitch_. Oxford University Press. The key profiles and the correlation method in `guessKey` (`src/charts/lyrics.ts`). <https://global.oup.com/academic/product/cognitive-foundations-of-musical-pitch-9780195054663>
 - **Viterbi, A. J.** (1967). "Error Bounds for Convolutional Codes and an Asymptotically Optimum Decoding Algorithm." _IEEE Transactions on Information Theory_ 13(2), 260–269. The least-cost path that `readTake` in `src/charts/take.ts` uses to choose the grids of a take's beats together. <https://doi.org/10.1109/TIT.1967.1054010>
 
