@@ -9,6 +9,8 @@ export interface OnsetPitches {
     readonly pitches: ReadonlyArray<number>;
     /** One note, two (a power chord or double stop), or three or more. */
     readonly shape: "single" | "two-note" | "chord";
+    /** How long after the onset the last of the pitches stops sounding, in ms: the note's end, for rests. */
+    readonly soundsMs: number;
 }
 export interface OnsetPitchesOptions {
     /** Whether the instrument plays one note at a time (bass, voice): each onset then keeps its loudest note. */

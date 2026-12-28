@@ -73,6 +73,8 @@ export type TakeReading = {
    * `onsetPitches` (charts/onset-pitches) gives each of them its pitches.
    */
   readonly onsetsMs: ReadonlyArray<number>
+  /** Where each note of the staff sits, for `writeStaff` to write it again with other content; null with `tex`. */
+  readonly grid: StaffGrid | null
   /** The delay the take's notes show, in ms. */
   readonly delayMs: number
   /** Bars (0 is the phrase's first) whose notes sit between grid points: `drift` is their mean distance from their points, in slots, late positive. */
@@ -103,7 +105,7 @@ export function readTake(
   const expected = expectedDelayMs / msPerTick
   const bars = barsOver(meters, (moved[0] ?? 0) - expected - SLOT, (moved.at(-1) ?? 0) - expected + SLOT)
   if (played.length === 0)
-    return { tex: null, onsetsMs: [], delayMs: expectedDelayMs, driftingBars: [], unsureBeats: [] }
+    return { tex: null, grid: null, onsetsMs: [], delayMs: expectedDelayMs, driftingBars: [], unsureBeats: [] }
 
   const beats = beatsOf(bars)
   const readAt = (delay: number) =>
@@ -133,8 +135,10 @@ export function readTake(
   for (const { tick, ms } of notes) firstAt.set(tick, Math.min(ms, firstAt.get(tick) ?? ms))
   const starts = [...firstAt.keys()].sort((a, b) => a - b)
   const firstBar = barIndexOf(bars, starts[0]!)
+  const grid: StaffGrid = { starts, bars, tuplets: writtenTuplets(reading.chosen), msPerTick }
   return {
-    tex: slashStaff(starts, bars, writtenTuplets(reading.chosen)),
+    tex: writeStaff(grid, SLASH_STAFF),
+    grid,
     onsetsMs: starts.map((tick) => firstAt.get(tick)!),
     delayMs: delay * msPerTick,
     driftingBars: driftingBars(notes, bars, firstBar),
@@ -143,6 +147,31 @@ export function readTake(
       .filter((b) => b.bar >= firstBar)
       .map((b) => ({ bar: b.bar - firstBar, beat: b.index })),
   }
+}
+
+/** The notes of a take placed in bars: when each starts, in ticks from the first beat, and the tuplets they are written in. */
+export type StaffGrid = {
+  readonly starts: ReadonlyArray<number>
+  readonly bars: ReadonlyArray<Bar>
+  readonly tuplets: ReadonlyArray<Written>
+  readonly msPerTick: number
+}
+
+/** What a staff writes on a grid's notes. */
+export type StaffContent = {
+  /** The alphaTex before the first bar. */
+  readonly header: string
+  /** Note `index` in alphaTex, without its duration; `tied` where it goes on from the value before. */
+  readonly note: (index: number, tied: boolean) => string
+  /** How long note `index` was heard to sound from its start, or undefined to hold it to the next note. */
+  readonly soundsMs: (index: number) => number | undefined
+}
+
+/** alphaTex puts a tie on the note, and a dot or a tuplet on the beat: `C4{t}.4{d}`. */
+const SLASH_STAFF: StaffContent = {
+  header: "\\staff {slash}",
+  note: (_, tied) => (tied ? "C4{t}" : "C4"),
+  soundsMs: () => undefined,
 }
 
 /** A bar: where it starts, in ticks from the first beat, and the lengths of its beat groups. */
@@ -412,30 +441,51 @@ function writtenTuplets(chosen: Reading["chosen"]): ReadonlyArray<Written> {
 }
 
 /**
- * alphaTex for notes starting at `starts` (sorted ticks). Bars before the first
- * note are left out. Each note lasts until the next one, or to the end of its
- * bar for the last.
+ * alphaTex for the notes of a grid. Bars before the first note are left out.
+ * Each note lasts until the next one, or to the end of its bar for the last.
+ * Where it stops sounding a 16th or more before that, a rest follows it from
+ * the grid point nearest its end; a shorter gap is how a note is let go.
  */
-function slashStaff(starts: ReadonlyArray<number>, bars: ReadonlyArray<Bar>, tuplets: ReadonlyArray<Written>): string {
+export function writeStaff(
+  { starts, bars, tuplets, msPerTick }: StaffGrid,
+  { header, note, soundsMs }: StaffContent,
+): string {
   const written = bars.slice(barIndexOf(bars, starts[0]!), barIndexOf(bars, starts.at(-1)!) + 1)
   const beats: Array<Array<string>> = written.map(() => [])
   // A note longer than one value continues as tied notes; a rest needs no tie.
-  const write = (from: number, to: number, note: boolean) =>
+  const write = (from: number, to: number, index: number | null) =>
     pieces(from, to, written, tuplets).forEach((piece, i) => {
-      // alphaTex puts a tie on the note, and a dot or a tuplet on the beat: `C4{t}.4{d}`.
-      const head = note ? (i > 0 ? "C4{t}" : "C4") : "r"
+      const head = index === null ? "r" : note(index, i > 0)
       const effect = piece.tuplet !== undefined ? `{tu ${piece.tuplet}}` : piece.value.dotted ? "{d}" : ""
       beats[piece.bar]!.push(`${head}.${piece.value.duration}${effect}`)
     })
-  if (starts[0]! > written[0]!.start) write(written[0]!.start, starts[0]!, false)
+  if (starts[0]! > written[0]!.start) write(written[0]!.start, starts[0]!, null)
   const end = written.at(-1)!.start + written.at(-1)!.length
-  starts.forEach((start, i) => write(start, starts[i + 1] ?? end, true))
+  starts.forEach((start, i) => {
+    const next = starts[i + 1] ?? end
+    const sounds = soundsMs(i)
+    const stops = sounds === undefined ? next : stopOf(start, start + sounds / msPerTick, next, tuplets)
+    write(start, stops, i)
+    if (stops < next) write(stops, next, null)
+  })
   const signature = ({ meter }: Bar) => `\\ts ${meter.numerator} ${meter.denominator}`
   const tex = written.map((bar, i) => {
     const changed = i === 0 || signature(bar) !== signature(written[i - 1]!)
     return [...(changed ? [signature(bar)] : []), ...beats[i]!].join(" ")
   })
-  return `\\staff {slash}\n${tex.join(" | ")}`
+  return `${header}\n${tex.join(" | ")}`
+}
+
+/** Where a note from `start` that was heard until `heard` is written to stop: a grid point after its start, or `next`. */
+function stopOf(start: number, heard: number, next: number, tuplets: ReadonlyArray<Written>): number {
+  if (next - heard < SLOT) return next
+  const tupletOver = (tick: number) => tuplets.find((t) => tick >= t.start && tick < t.start + t.length)
+  const around = tupletOver(heard)
+  const nearest =
+    around === undefined
+      ? Math.round(heard / SLOT) * SLOT
+      : around.start + Math.round((heard - around.start) / around.unit) * around.unit
+  return Math.min(next, Math.max(nearest, start + (tupletOver(start)?.unit ?? SLOT)))
 }
 
 /**

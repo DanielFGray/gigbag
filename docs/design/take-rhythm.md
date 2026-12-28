@@ -1,6 +1,6 @@
 # Take rhythm
 
-`readTake` (charts/take) turns the note times of a recording played to the click into a rhythm: a slash staff in alphaTex, in the meters of the bars played. The notes say when; the reading decides which grid each beat was played on. Each written note then gets its pitches (see Pitches).
+`readTake` (charts/take) turns the note times of a recording played to the click into a rhythm: a slash staff in alphaTex, in the meters of the bars played. The notes say when; the reading decides which grid each beat was played on. Each written note then gets its pitches (see Pitches), and the whole is written as tab (see Tab).
 
 ## Beats and grids
 
@@ -46,6 +46,24 @@ Limits, measured on SoundFont renders (the thresholds await the real-take set):
 - The release of the note before can be heard as a new note.
 
 Drum takes need a model that tells the drums apart; there is none here.
+
+## Tab
+
+`takeTab` (charts/take-tab) writes a reading as a tab staff: the rhythm of the slash staff, the pitches of each note and a string and fret for each. The slash staff says when a note was attacked. The tab also says when it stopped.
+
+### Note ends and rests
+
+A note's end is where basic-pitch stops hearing the last of its pitches (`soundsMs`). Where that is a 16th or more before the next note (or the end of the bar), the note is written to the grid point nearest its end, on the grid of its beat, and a rest follows. A shorter gap is how a player lets a note go, so the note holds. A note longer than one value continues as tied notes.
+
+The model hears a note as long as it sounds, release included. On the SoundFont renders a note's end is at most about 40 ms early and up to 250 ms late. So a rest is written where there is one to hear, often shorter than the score had it, and a short rest after a ringing note reads as held.
+
+An onset with no heard pitch is a dead note, held to the next note.
+
+### Strings and frets
+
+`fingering` (charts/fingering) chooses them for the whole take together, as the least-cost path through the hand positions that can play each note or chord. It costs moving the hand, moving across strings, stretching past a power chord's two frets, skipping a string, and playing high on the neck. A shape past four frets or four fingers is used only when nothing else holds the notes. Several paths often sound the same pitches: where a fretted note and an open string tie, the tab may not be the one the player used.
+
+The tuning is the track's. Pitches it cannot hold together are left out and reported in `leftOut`, lower pitches kept.
 
 ## Limits
 

@@ -31,6 +31,8 @@ export type TakeReading = {
      * `onsetPitches` (charts/onset-pitches) gives each of them its pitches.
      */
     readonly onsetsMs: ReadonlyArray<number>;
+    /** Where each note of the staff sits, for `writeStaff` to write it again with other content; null with `tex`. */
+    readonly grid: StaffGrid | null;
     /** The delay the take's notes show, in ms. */
     readonly delayMs: number;
     /** Bars (0 is the phrase's first) whose notes sit between grid points: `drift` is their mean distance from their points, in slots, late positive. */
@@ -56,3 +58,49 @@ export type TakeReading = {
  * least-cost reading. Sounds during the count-in are not notes.
  */
 export declare function readTake(notesMs: ReadonlyArray<number>, { bpm, meters, expectedDelayMs, shift }: TakeOptions): TakeReading;
+/** The notes of a take placed in bars: when each starts, in ticks from the first beat, and the tuplets they are written in. */
+export type StaffGrid = {
+    readonly starts: ReadonlyArray<number>;
+    readonly bars: ReadonlyArray<Bar>;
+    readonly tuplets: ReadonlyArray<Written>;
+    readonly msPerTick: number;
+};
+/** What a staff writes on a grid's notes. */
+export type StaffContent = {
+    /** The alphaTex before the first bar. */
+    readonly header: string;
+    /** Note `index` in alphaTex, without its duration; `tied` where it goes on from the value before. */
+    readonly note: (index: number, tied: boolean) => string;
+    /** How long note `index` was heard to sound from its start, or undefined to hold it to the next note. */
+    readonly soundsMs: (index: number) => number | undefined;
+};
+/** A bar: where it starts, in ticks from the first beat, and the lengths of its beat groups. */
+type Bar = {
+    readonly start: number;
+    readonly length: number;
+    readonly meter: TimeSignature;
+    readonly groups: ReadonlyArray<number>;
+};
+type Span = {
+    readonly start: number;
+    readonly length: number;
+};
+type NoteValue = {
+    readonly ticks: number;
+    readonly duration: 1 | 2 | 4 | 8 | 16;
+    readonly dotted: boolean;
+};
+/** A tuplet written in the score: each of its units is `value` with alphaTex's `tu count`. */
+type Written = Span & {
+    readonly count: 3 | 5 | 6;
+    readonly unit: number;
+    readonly value: NoteValue;
+};
+/**
+ * alphaTex for the notes of a grid. Bars before the first note are left out.
+ * Each note lasts until the next one, or to the end of its bar for the last.
+ * Where it stops sounding a 16th or more before that, a rest follows it from
+ * the grid point nearest its end; a shorter gap is how a note is let go.
+ */
+export declare function writeStaff({ starts, bars, tuplets, msPerTick }: StaffGrid, { header, note, soundsMs }: StaffContent): string;
+export {};

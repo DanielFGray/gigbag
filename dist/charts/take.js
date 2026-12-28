@@ -50,7 +50,7 @@ export function readTake(notesMs, { bpm, meters, expectedDelayMs, shift }) {
     const expected = expectedDelayMs / msPerTick;
     const bars = barsOver(meters, (moved[0] ?? 0) - expected - SLOT, (moved.at(-1) ?? 0) - expected + SLOT);
     if (played.length === 0)
-        return { tex: null, onsetsMs: [], delayMs: expectedDelayMs, driftingBars: [], unsureBeats: [] };
+        return { tex: null, grid: null, onsetsMs: [], delayMs: expectedDelayMs, driftingBars: [], unsureBeats: [] };
     const beats = beatsOf(bars);
     const readAt = (delay) => chooseGrids(moved.map((tick, i) => ({ at: tick - delay, gap: i === 0 ? Infinity : tick - moved[i - 1], ms: played[i] })), beats, msPerTick);
     let cheapest = readAt(expected);
@@ -74,8 +74,10 @@ export function readTake(notesMs, { bpm, meters, expectedDelayMs, shift }) {
         firstAt.set(tick, Math.min(ms, firstAt.get(tick) ?? ms));
     const starts = [...firstAt.keys()].sort((a, b) => a - b);
     const firstBar = barIndexOf(bars, starts[0]);
+    const grid = { starts, bars, tuplets: writtenTuplets(reading.chosen), msPerTick };
     return {
-        tex: slashStaff(starts, bars, writtenTuplets(reading.chosen)),
+        tex: writeStaff(grid, SLASH_STAFF),
+        grid,
         onsetsMs: starts.map((tick) => firstAt.get(tick)),
         delayMs: delay * msPerTick,
         driftingBars: driftingBars(notes, bars, firstBar),
@@ -85,6 +87,12 @@ export function readTake(notesMs, { bpm, meters, expectedDelayMs, shift }) {
             .map((b) => ({ bar: b.bar - firstBar, beat: b.index })),
     };
 }
+/** alphaTex puts a tie on the note, and a dot or a tuplet on the beat: `C4{t}.4{d}`. */
+const SLASH_STAFF = {
+    header: "\\staff {slash}",
+    note: (_, tied) => (tied ? "C4{t}" : "C4"),
+    soundsMs: () => undefined,
+};
 /**
  * The bars that hold ticks `first` to `last`, and one more, because a note can
  * snap to the end of its bar. A shift can move a note before the first beat;
@@ -301,30 +309,48 @@ function writtenTuplets(chosen) {
     });
 }
 /**
- * alphaTex for notes starting at `starts` (sorted ticks). Bars before the first
- * note are left out. Each note lasts until the next one, or to the end of its
- * bar for the last.
+ * alphaTex for the notes of a grid. Bars before the first note are left out.
+ * Each note lasts until the next one, or to the end of its bar for the last.
+ * Where it stops sounding a 16th or more before that, a rest follows it from
+ * the grid point nearest its end; a shorter gap is how a note is let go.
  */
-function slashStaff(starts, bars, tuplets) {
+export function writeStaff({ starts, bars, tuplets, msPerTick }, { header, note, soundsMs }) {
     const written = bars.slice(barIndexOf(bars, starts[0]), barIndexOf(bars, starts.at(-1)) + 1);
     const beats = written.map(() => []);
     // A note longer than one value continues as tied notes; a rest needs no tie.
-    const write = (from, to, note) => pieces(from, to, written, tuplets).forEach((piece, i) => {
-        // alphaTex puts a tie on the note, and a dot or a tuplet on the beat: `C4{t}.4{d}`.
-        const head = note ? (i > 0 ? "C4{t}" : "C4") : "r";
+    const write = (from, to, index) => pieces(from, to, written, tuplets).forEach((piece, i) => {
+        const head = index === null ? "r" : note(index, i > 0);
         const effect = piece.tuplet !== undefined ? `{tu ${piece.tuplet}}` : piece.value.dotted ? "{d}" : "";
         beats[piece.bar].push(`${head}.${piece.value.duration}${effect}`);
     });
     if (starts[0] > written[0].start)
-        write(written[0].start, starts[0], false);
+        write(written[0].start, starts[0], null);
     const end = written.at(-1).start + written.at(-1).length;
-    starts.forEach((start, i) => write(start, starts[i + 1] ?? end, true));
+    starts.forEach((start, i) => {
+        const next = starts[i + 1] ?? end;
+        const sounds = soundsMs(i);
+        const stops = sounds === undefined ? next : stopOf(start, start + sounds / msPerTick, next, tuplets);
+        write(start, stops, i);
+        if (stops < next)
+            write(stops, next, null);
+    });
     const signature = ({ meter }) => `\\ts ${meter.numerator} ${meter.denominator}`;
     const tex = written.map((bar, i) => {
         const changed = i === 0 || signature(bar) !== signature(written[i - 1]);
         return [...(changed ? [signature(bar)] : []), ...beats[i]].join(" ");
     });
-    return `\\staff {slash}\n${tex.join(" | ")}`;
+    return `${header}\n${tex.join(" | ")}`;
+}
+/** Where a note from `start` that was heard until `heard` is written to stop: a grid point after its start, or `next`. */
+function stopOf(start, heard, next, tuplets) {
+    if (next - heard < SLOT)
+        return next;
+    const tupletOver = (tick) => tuplets.find((t) => tick >= t.start && tick < t.start + t.length);
+    const around = tupletOver(heard);
+    const nearest = around === undefined
+        ? Math.round(heard / SLOT) * SLOT
+        : around.start + Math.round((heard - around.start) / around.unit) * around.unit;
+    return Math.min(next, Math.max(nearest, start + (tupletOver(start)?.unit ?? SLOT)));
 }
 /**
  * The note values that fill `[from, to)`, each with its bar: a tuplet's units

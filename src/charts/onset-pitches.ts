@@ -11,6 +11,8 @@ export interface OnsetPitches {
   readonly pitches: ReadonlyArray<number>
   /** One note, two (a power chord or double stop), or three or more. */
   readonly shape: "single" | "two-note" | "chord"
+  /** How long after the onset the last of the pitches stops sounding, in ms: the note's end, for rests. */
+  readonly soundsMs: number
 }
 
 export interface OnsetPitchesOptions {
@@ -45,7 +47,12 @@ export function onsetPitches(
     for (const { pitch, amplitude } of own) loudness.set(pitch, Math.max(amplitude, loudness.get(pitch) ?? 0))
     if (loudness.size === 0) return null
     const pitches = singleLine ? [loudest(loudness)] : played(loudness)
-    return { pitches, shape: pitches.length === 1 ? "single" : pitches.length === 2 ? "two-note" : "chord" }
+    const ends = own.filter((note) => pitches.includes(note.pitch)).map((note) => note.atMs + note.durationMs)
+    return {
+      pitches,
+      shape: pitches.length === 1 ? "single" : pitches.length === 2 ? "two-note" : "chord",
+      soundsMs: Math.max(...ends) - atMs,
+    }
   })
 }
 
