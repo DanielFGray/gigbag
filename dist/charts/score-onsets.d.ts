@@ -25,7 +25,7 @@ export type ScoreOnset = {
     readonly beats: ReadonlyArray<model.Beat>;
     /** The onset's position in MIDI ticks in alphaTab's played timeline: the tick `atMs` reads through the run's tempo map and speed. */
     readonly tick: number;
-    /** The onset's offset in MIDI ticks from the start of the played bar it falls in; a grace note before a bar's first beat is negative. */
+    /** The onset's offset in MIDI ticks from the start of the played bar slice it sounds in; it measures the slice, not the onset's written bar (a grace note before a bar line sounds in the previous slice, near its end). */
     readonly barTick: number;
 };
 export type ScoreOnsetOptions = {

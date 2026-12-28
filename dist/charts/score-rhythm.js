@@ -1,3 +1,11 @@
+/**
+ * Rhythm figure labels for each written onset (docs/design/score-practice.md,
+ * "Rhythm figures"): where in its beat the onset falls, what the written score
+ * puts around it, and the shape of the figure it sits in. The labels read the
+ * written score only — the onsets' ticks and each bar's time signature — so
+ * they are fixed per piece and can be computed once.
+ */
+import { model } from "@coderline/alphatab";
 import { clickOptionsOfTimeSignature } from "../click/timing.js";
 import { barTimeSignature, ticksPerBeatOf } from "./score-bars.js";
 /**
@@ -11,16 +19,35 @@ export function rhythmLabels(onsets) {
     const attackedTicks = new Set(onsets.map((onset) => onset.tick));
     // The labels see only the bars their onsets name: a beat beyond the last onset's bar is not written as far as they know, so it is not "empty" there.
     const last = onsets.at(-1);
-    const horizon = last === undefined ? 0 : last.tick - last.barTick + barOf(last).calculateDuration();
+    const horizon = last === undefined ? 0 : last.tick - attacksOf(last)[0].playbackStart + barOf(last).calculateDuration();
+    // A grace note is squeezed in beside the beat, not on it: it stays out of the gap chain, so its neighbours measure past it.
+    const grace = onsets.map(isGrace);
+    const before = new Array(onsets.length);
+    const after = new Array(onsets.length);
+    let plain = -1;
+    for (let i = 0; i < onsets.length; i++) {
+        before[i] = plain < 0 ? undefined : plain;
+        if (!grace[i])
+            plain = i;
+    }
+    plain = -1;
+    for (let i = onsets.length - 1; i >= 0; i--) {
+        after[i] = plain < 0 ? undefined : plain;
+        if (!grace[i])
+            plain = i;
+    }
     return onsets.map((onset, i) => {
+        const attacks = attacksOf(onset);
         const bar = barOf(onset);
         const meter = barTimeSignature(bar);
         const unit = ticksPerBeatOf(meter);
+        const { beatsPerBar, subdivision } = clickOptionsOfTimeSignature(meter);
         // A pick-up bar is written short; its onsets sit where the full bar it stands for puts them, like the click counts them.
-        const shift = bar.isAnacrusis ? clickOptionsOfTimeSignature(meter).beatsPerBar * unit - bar.calculateDuration() : 0;
-        const offset = mod(onset.barTick + shift, unit);
-        const place = placeInBeat(offset, unit);
-        const previous = attacksOf(onset).map((beat) => beat.previousBeat);
+        const shift = bar.isAnacrusis ? beatsPerBar * unit - bar.calculateDuration() : 0;
+        // The offset in the bar the beat is written in; alphaTab pulls a grace note before its bar, so it can be negative.
+        const offset = mod(attacks[0].playbackStart + shift, unit);
+        const place = placeInBeat(offset, unit, subdivision === 3);
+        const previous = attacks.map((beat) => beat.previousBeat);
         const tags = [];
         if (previous.some((beat) => beat?.isRest === true))
             tags.push("after a rest");
@@ -36,35 +63,36 @@ export function rhythmLabels(onsets) {
         }
         if (i === 0)
             tags.push("first note of a run");
-        const gapBefore = i === 0 ? undefined : onset.tick - onsets[i - 1].tick;
-        const gapAfter = i === onsets.length - 1 ? undefined : onsets[i + 1].tick - onset.tick;
-        return { place, tags, cell: cellOf(gapBefore, gapAfter, place) };
+        const gapBefore = before[i] === undefined ? undefined : onset.tick - onsets[before[i]].tick;
+        const gapAfter = after[i] === undefined ? undefined : onsets[after[i]].tick - onset.tick;
+        return { place, tags, cell: grace[i] ? null : cellOf(gapBefore, gapAfter, place) };
     });
 }
-/** A positive remainder: a grace note before a bar's first beat has a negative offset. */
+/** A positive remainder: alphaTab pulls a grace note before its own bar, so a beat's offset in its own bar can be negative. */
 const mod = (value, by) => ((value % by) + by) % by;
 /**
- * Where an onset at `offset` ticks into its beat falls. Twelve steps name the
- * straight sixteenth grid (0, 3, 6, 9) and the triplet grid (4, 8) on one
- * scale; a step no written figure reaches through them is another division.
+ * Where an onset at `offset` ticks into its beat falls. Twelve steps cover
+ * both grids on one scale: a simple beat names its straight sixteenths
+ * (0, 3, 6, 9) and its triplet divisions (4, 8); a dotted beat is three
+ * eighths (0, 4, 8), so its finer steps have no name.
  */
-const placeInBeat = (offset, unit) => {
+const placeInBeat = (offset, unit, dotted) => {
     const step = (offset * 12) / unit;
     if (!Number.isInteger(step))
         return "other tuplet";
     switch (step) {
         case 0:
             return "on the beat";
-        case 3:
-            return "16th e";
         case 4:
             return "triplet 2nd";
-        case 6:
-            return "offbeat 8th";
         case 8:
             return "triplet 3rd";
+        case 3:
+            return dotted ? "other tuplet" : "16th e";
+        case 6:
+            return dotted ? "other tuplet" : "offbeat 8th";
         case 9:
-            return "16th a";
+            return dotted ? "other tuplet" : "16th a";
         default:
             return "other tuplet";
     }
@@ -80,16 +108,18 @@ const cellOf = (gapBefore, gapAfter, place) => {
     return gapBefore > gapAfter ? "long-short" : "short-long";
 };
 /**
- * The onset's beats that start a note here, so the tags read the voice that
+ * The onset's beats that start a note here, so the labels read the voice that
  * plays the attack: `ScoreOnset.beats` also lists beats that other voices only
  * sound through, and a beat of tied notes or of rests starts nothing.
  */
 const attacksOf = (onset) => {
     const here = onset.beats.filter((beat) => beat.playbackStart === onset.barTick);
     const attacking = here.filter((beat) => !beat.isRest && beat.notes.length > 0 && !beat.notes.every((note) => note.isTieDestination));
-    // The onset exists because a beat plays here, so the strict filter finds it; the fallbacks only keep a mis-shape from erasing the tags.
+    // A grace note that alphaTab pulls before its own bar sounds at the end of the previous slice, so no beat of it matches `barTick`: the last fallback hands it over.
     return attacking.length > 0 ? attacking : here.length > 0 ? here : onset.beats;
 };
+/** Whether the onset is a grace note: an ornament squeezed in beside the beat, not a position of the beat's grid. */
+const isGrace = (onset) => attacksOf(onset).some((beat) => beat.graceType !== model.GraceType.None);
 /** A written beat that only continues a tie: no note of it starts here. */
 const isTiedBeat = (beat) => beat !== null && !beat.isRest && beat.notes.length > 0 && beat.notes.every((note) => note.isTieDestination);
 /** The master bar an onset's beats are written in: every beat of the onset shares it. */

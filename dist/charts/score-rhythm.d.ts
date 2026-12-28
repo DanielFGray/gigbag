@@ -13,7 +13,7 @@ export type RhythmTag = "after a rest" | "after a tie" | "after a long note" | "
  * feel" an uneven ratio on the beat's triplet grid.
  */
 export type RhythmCell = "long-short" | "short-long" | "even" | "triplet feel";
-/** The rhythm figure labels of one onset. `cell` is null at the ends of the run, where one neighbour onset is missing. */
+/** The rhythm figure labels of one onset. `cell` is null at the ends of the run and on a grace note, where the gap it would measure is missing or an ornament's squeeze. */
 export type RhythmLabel = {
     readonly place: PlaceInBeat;
     readonly tags: ReadonlyArray<RhythmTag>;

@@ -74,6 +74,27 @@ describe("rhythmLabels", () => {
     expect(tagsOf(tex)).toEqual([["first note of a run"], ...Array(5).fill([])])
   })
 
+  test("a dotted beat holds only three eighths: its sixteenths have no straight-grid name", () => {
+    // Twelve sixteenths in 6/8: two dotted beats of six. The straight names of a simple beat (1 e & a) do not exist here.
+    const tex = `\\tempo 120 \\ts 6 8 ${"0.6.16 ".repeat(11)}0.6.16`
+    expect(placesOf(tex)).toEqual([
+      "on the beat",
+      "other tuplet",
+      "triplet 2nd",
+      "other tuplet",
+      "triplet 3rd",
+      "other tuplet",
+      "on the beat",
+      "other tuplet",
+      "triplet 2nd",
+      "other tuplet",
+      "triplet 3rd",
+      "other tuplet",
+    ])
+    expect(cellsOf(tex)).toEqual([null, ...Array(10).fill("even"), null])
+    expect(tagsOf(tex)).toEqual([["first note of a run"], ...Array(11).fill([])])
+  })
+
   test("a dotted figure reads long-short at each short note", () => {
     // Two dotted-eighth + sixteenth figures, then quarters.
     const tex = "\\tempo 120 . 0.6.8{d} 0.6.16 0.6.8{d} 0.6.16 0.6.4 0.6.4"
@@ -139,6 +160,61 @@ describe("rhythmLabels", () => {
       "on the beat",
       "on the beat",
     ])
+  })
+
+  test("a grace note before a bar line is an ornament, not a beat position", () => {
+    // The grace sounds at the end of the first bar's slice but is written in
+    // the second, so its labels read its own bar's frame: other tuplet, and no
+    // tag from the plain quarter before it. It stays out of the gap chain, so
+    // the quarters it sits between stay even.
+    const tex = "\\tempo 120 . 0.6.4 0.6.4 0.6.4 0.6.4 | 2.6{gr}.16 0.6.4 0.6.4 0.6.4"
+    expect(placesOf(tex)).toEqual([
+      "on the beat",
+      "on the beat",
+      "on the beat",
+      "on the beat",
+      "other tuplet",
+      "on the beat",
+      "on the beat",
+      "on the beat",
+    ])
+    expect(cellsOf(tex)).toEqual([null, "even", "even", "even", null, "even", "even", null])
+    expect(tagsOf(tex)).toEqual([["first note of a run"], [], [], [], [], [], [], []])
+    // The frame survives a meter change across the bar line: the grace reads the 6/8 bar it leads into.
+    const crossMeter = "\\tempo 120 . 0.6.4 0.6.4 0.6.4 0.6.4 | \\ts 6 8 2.6{gr}.16 0.6.8 0.6.8 0.6.8 0.6.8 0.6.8"
+    expect(placesOf(crossMeter)).toEqual([
+      "on the beat",
+      "on the beat",
+      "on the beat",
+      "on the beat",
+      "other tuplet",
+      "on the beat",
+      "triplet 2nd",
+      "triplet 3rd",
+      "on the beat",
+      "triplet 2nd",
+    ])
+    expect(cellsOf(crossMeter)).toEqual([
+      null,
+      "even",
+      "even",
+      "even",
+      null,
+      "long-short",
+      "even",
+      "even",
+      "even",
+      null,
+    ])
+  })
+
+  test("a grace note inside a bar stays out of the gap chain too", () => {
+    // A grace squeezed before the half note: the quarter before it and the half
+    // after it measure past the grace.
+    const tex = "\\tempo 120 . 0.6.4 3.6{gr}.16 5.6.2 r.2"
+    expect(placesOf(tex)).toEqual(["on the beat", "other tuplet", "on the beat"])
+    expect(cellsOf(tex)).toEqual([null, null, null])
+    expect(tagsOf(tex)).toEqual([["first note of a run"], [], []])
   })
 
   test("a division the beat's straight and triplet grids do not name reads other tuplet", () => {
