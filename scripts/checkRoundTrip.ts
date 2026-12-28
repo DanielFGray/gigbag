@@ -228,7 +228,8 @@ if (previous) {
       kind.files.add(file)
       kinds.set(kindOf(line), kind)
     }
-  for (const [name, { events, files }] of [...kinds].sort(([a], [b]) => a.localeCompare(b))) console.log(`  ${name}: ${events} in ${files.size} files`)
+  for (const [name, { events, files }] of [...kinds].sort(([a], [b]) => a.localeCompare(b)))
+    console.log(`  ${name}: ${events} in ${files.size} files`)
   if (values.show)
     for (const { file, lines } of loaded) {
       console.log(`\nagainst ${file}`)
