@@ -8,7 +8,7 @@
 import { ChordProParser } from "chordsheetjs";
 import { clickOptionsOfTimeSignature } from "../click/timing.js";
 import { isBarMark } from "./bar-mark.js";
-import { onsetPitches } from "./onset-pitches.js";
+import { filteredPitches } from "./onset-pitches.js";
 import { SOUNDS_THROUGH_MS } from "./score-pitch.js";
 import { spell } from "./spelling.js";
 /**
@@ -27,6 +27,8 @@ export function chartClick(source) {
 }
 /** `x2`, `(x3)`: the line is played that many times. */
 const REPEAT = /^\(?x(\d+)\)?$/;
+/** Maximum expanded slots and bars in a practice chart. */
+const MAX_CHART_SLOTS = 10_000;
 /**
  * The chord changes of a drawn chart (`renderLyrics`, so in the key shown).
  * A bar's chords share it evenly; in a bar with beat slashes, each chord or
@@ -37,6 +39,7 @@ export function chordPractice(lines, beatsPerBar) {
     const beats = [];
     let barred = true;
     let barStart = 0;
+    let expanded = 0;
     for (const line of lines) {
         const pairs = line.filter((item) => item.kind === "pair");
         const written = pairs.flatMap(({ chord, start, end }) => chord
@@ -50,6 +53,11 @@ export function chordPractice(lines, beatsPerBar) {
             barred = false;
         const times = written.reduce((most, token) => Math.max(most, Number(REPEAT.exec(token.text)?.[1] ?? 1)), 1);
         const bars = barsOf(tokens);
+        expanded +=
+            times *
+                Math.max(1, bars.reduce((sum, bar) => sum + Math.max(1, bar.length), 0));
+        if (expanded > MAX_CHART_SLOTS)
+            throw new RangeError("Chord practice chart exceeds 10,000 expanded slots");
         for (let time = 0; time < times; time++) {
             for (const bar of bars) {
                 const slashed = bar.some((token) => token.text === "/");
@@ -98,13 +106,12 @@ function strumsOf(notes) {
         else
             groups.push({ atMs: note.atMs, notes: [note] });
     }
-    const played = onsetPitches(groups.map((group) => group.atMs), inOrder, { singleLine: false });
     let ringing = [];
-    return groups.map((group, i) => {
+    return groups.map((group) => {
         ringing = ringing.filter((note) => note.atMs + note.durationMs >= group.atMs + SOUNDS_THROUGH_MS);
-        const lowest = Math.min(...[...ringing, ...group.notes].map((note) => note.pitch));
-        // A group's first note is at its onset, so it always has pitches.
-        ringing.push(...group.notes.filter((note) => played[i].pitches.includes(note.pitch)));
+        const pitches = new Set(filteredPitches(group.notes, false));
+        ringing.push(...group.notes.filter((note) => pitches.has(note.pitch)));
+        const lowest = Math.min(...ringing.map((note) => note.pitch));
         return { atMs: group.atMs, lowest, heard: new Set(ringing.map((note) => note.pitch % 12)) };
     });
 }
@@ -142,52 +149,55 @@ function changesTo(changes, strums) {
  * `notes` are what basic-pitch heard (`transcribeAudio`).
  */
 export function followChords(changes, notes) {
-    const strums = strumsOf(notes);
+    return matchChanges(changes, strumsOf(notes), () => 0);
+}
+/**
+ * Match the most changes in order, then minimize the total normalized timing
+ * error (each eligible pair costs less than one). On ties use the earliest
+ * strum, then the earliest chart change.
+ */
+function matchChanges(changes, strums, cost) {
     const starts = changesTo(changes, strums);
-    // most[i][j]: how many of the changes from i can be heard in the strums from j.
-    const most = Array.from({ length: changes.length + 1 }, () => new Int32Array(strums.length + 1));
+    const reward = Math.min(changes.length, strums.length) + 1;
+    const pairValue = (i, j) => (starts[i][j] ? reward - cost(i, strums[j].atMs) : -Infinity);
+    const most = Array.from({ length: changes.length + 1 }, () => new Float64Array(strums.length + 1));
     for (let i = changes.length - 1; i >= 0; i--) {
         for (let j = strums.length - 1; j >= 0; j--) {
-            const taken = starts[i][j] ? 1 + most[i + 1][j + 1] : 0;
-            most[i][j] = Math.max(taken, most[i + 1][j], most[i][j + 1]);
+            most[i][j] = Math.max(pairValue(i, j) + most[i + 1][j + 1], most[i + 1][j], most[i][j + 1]);
         }
     }
     const heard = Array(changes.length).fill(null);
-    for (let i = 0, j = 0; i < changes.length && j < strums.length;) {
-        if (starts[i][j] && most[i][j] === 1 + most[i + 1][j + 1])
-            heard[i++] = strums[j++].atMs;
-        else if (most[i][j] === most[i][j + 1])
-            j++;
-        else
-            i++;
+    let from = 0;
+    for (let j = 0; j < strums.length && most[from][j] > 0; j++) {
+        const target = most[from][j];
+        for (let i = from; i < changes.length; i++) {
+            if (pairValue(i, j) + most[i + 1][j + 1] !== target)
+                continue;
+            heard[i] = strums[j].atMs;
+            from = i + 1;
+            break;
+        }
     }
     return heard;
 }
 /** The furthest from its beat a change is still taken for that change. */
 const REACH_BEATS = 4;
 /**
- * Rehearsal along a click: each change heard nearest its beat, between the
+ * Rehearsal along a click: match as many changes in order as possible,
+ * minimizing total timing error, between the
  * beats of the changes either side, or null. `beats` are `chordPractice`'s,
  * `bpm` the click's, and `notes` are on the click's clock (`transcribeTake`),
  * where 0 is the chart's first beat.
  */
 export function timeChords(changes, beats, notes, bpm) {
-    const strums = strumsOf(notes);
-    const starts = changesTo(changes, strums);
     const beatMs = 60_000 / bpm;
     const due = beats.map((beat) => beat * beatMs);
     const reach = REACH_BEATS * beatMs;
-    return due.map((dueMs, i) => {
+    const heard = matchChanges(changes, strumsOf(notes), (i, atMs) => {
+        const dueMs = due[i];
         const after = Math.max(due[i - 1] ?? -Infinity, dueMs - reach);
         const before = Math.min(due[i + 1] ?? Infinity, dueMs + reach);
-        let best = null;
-        for (const [j, { atMs }] of strums.entries()) {
-            if (!starts[i][j] || atMs <= after || atMs >= before)
-                continue;
-            const offsetMs = atMs - dueMs;
-            if (best === null || Math.abs(offsetMs) < Math.abs(best.offsetMs))
-                best = { atMs, offsetMs };
-        }
-        return best;
+        return atMs > after && atMs < before ? Math.abs(atMs - dueMs) / reach : Infinity;
     });
+    return heard.map((atMs, i) => (atMs === null ? null : { atMs, offsetMs: atMs - due[i] }));
 }

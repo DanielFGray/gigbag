@@ -8,7 +8,7 @@ A chart puts chords over words and usually writes no rhythm, so what is checked 
 
 - A chord written again before another is one change: nothing audible marks the second.
 - N.C., and a name that spells no chord (an optional chord in parentheses is one), ask for nothing.
-- `x2` on a line plays that line twice.
+- `x2` on a line plays that line twice. Practice rejects charts with more than 10,000 expanded slots (including empty bars), before expanding the repeats.
 - Tab and phrase lines hold no chords.
 
 ## Two modes
@@ -16,13 +16,13 @@ A chart puts chords over words and usually writes no rhythm, so what is checked 
 The player chooses between them.
 
 - **At the player's own pace** (`followChords`): no click. The changes are matched to what was played in chart order, as many as can be, each at the earliest place that allows it. A skipped chord is missed alone: taking a later one for it would lose every change between.
-- **Along a click** (`timeChords`): each change is due on a beat, and reports how early or late it came. It is matched within four beats, between the beats of the changes either side. The kit reports the offset and leaves the tolerance to the app.
+- **Along a click** (`timeChords`): each change is due on a beat, and reports how early or late it came. It is matched within four beats, between the beats of the changes either side. Both modes match as many changes as possible in chart order, using each strum once. Click mode minimizes the total absolute timing error among equally complete matches; ties use the earliest strum. The kit reports the offset and leaves the tolerance to the app.
 
 Only a chart that bars its chords says which beat each falls on. A line's bars are the cells between its `|` marks. In a bar with beat slashes each chord or slash is one beat; otherwise the bar's chords share it evenly. When a line with chords or words has no bar lines, the chart has no beats (`beats` is null) and offers own-pace practice only: a guessed duration would grade the player against a rhythm nobody wrote.
 
 ## When a chord counts
 
-basic-pitch (see [score practice](score-practice.md), "Pitch") lists the notes it heard. Notes starting within 120 ms of each other are a strum, and notes still ringing into it sound in it, so a picked chord counts once its notes ring together. The overtones and stray quiet notes basic-pitch reports are dropped as for any take with no written pitches (`onsetPitches`, [take rhythm](take-rhythm.md), "Pitches").
+basic-pitch (see [score practice](score-practice.md), "Pitch") lists the notes it heard. Notes starting within 120 ms of each other are a strum, and notes still ringing into it sound in it, so a picked chord counts once its notes ring together. The overtones and stray quiet notes basic-pitch reports are dropped as for any take with no written pitches (the filter shared with `onsetPitches`, [take rhythm](take-rhythm.md), "Pitches").
 
 A strum names a chord when:
 

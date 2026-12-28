@@ -48,7 +48,8 @@ export declare function chordPractice(lines: ReadonlyArray<ChartLine>, beatsPerB
  */
 export declare function followChords(changes: ReadonlyArray<ChordChange>, notes: ReadonlyArray<PitchNote>): ReadonlyArray<number | null>;
 /**
- * Rehearsal along a click: each change heard nearest its beat, between the
+ * Rehearsal along a click: match as many changes in order as possible,
+ * minimizing total timing error, between the
  * beats of the changes either side, or null. `beats` are `chordPractice`'s,
  * `bpm` the click's, and `notes` are on the click's clock (`transcribeTake`),
  * where 0 is the chart's first beat.
