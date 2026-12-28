@@ -11,7 +11,7 @@ import { midi, type model } from "@coderline/alphatab"
 import { countInBeats } from "../click/click.ts"
 import type { Click, Clicks } from "../click/clicks.ts"
 import { beatGroups, clickOptionsOfTimeSignature } from "../click/timing.ts"
-import { type BarSpan, barTimeSignature, TICKS_PER_QUARTER } from "./score-bars.ts"
+import { type BarSpan, barTimeSignature, TICKS_PER_QUARTER, ticksPerBeatOf } from "./score-bars.ts"
 
 export type ScoreOnset = {
   /**
@@ -26,6 +26,10 @@ export type ScoreOnset = {
   readonly durationMs: number
   /** The written beats these notes come from: one per voice and staff that plays here. */
   readonly beats: ReadonlyArray<model.Beat>
+  /** The onset's position in MIDI ticks in alphaTab's played timeline: the tick `atMs` reads through the run's tempo map and speed. */
+  readonly tick: number
+  /** The onset's offset in MIDI ticks from the start of the played bar slice it sounds in; it measures the slice, not the onset's written bar (a grace note before a bar line sounds in the previous slice, near its end). */
+  readonly barTick: number
 }
 
 export type ScoreOnsetOptions = {
@@ -67,6 +71,8 @@ export function scoreOnsets(score: model.Score, options: ScoreOnsetOptions): Rea
         pitches: [...new Set(notes.map((note) => note.key))].sort((a, b) => a - b),
         durationMs: Math.max(...notes.map((note) => time(note.start + note.length) - time(note.start))),
         beats,
+        tick: start,
+        barTick: beatSlice.start,
       })
     }
   }
@@ -124,8 +130,8 @@ export function scoreClicks(score: model.Score, options: ScoreOnsetOptions): Cli
 /** A bar's clicks: how many, how far apart in ticks, and which are accented. */
 function clickOfBar({ masterBar: bar }: midi.MasterBarTickLookup) {
   const meter = barTimeSignature(bar)
-  const { beatsPerBar, subdivision } = clickOptionsOfTimeSignature(meter)
-  const ticksPerClick = ((TICKS_PER_QUARTER * 4) / meter.denominator) * subdivision
+  const { beatsPerBar } = clickOptionsOfTimeSignature(meter)
+  const ticksPerClick = ticksPerBeatOf(meter)
   const groups = beatGroups(meter).map((sixteenths) => (sixteenths * TICKS_PER_QUARTER) / 4)
   // Groups of one click each would accent every click.
   const starts = groups.every((ticks) => ticks <= ticksPerClick) ? [0] : startsOf(groups)

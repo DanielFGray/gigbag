@@ -10,7 +10,7 @@
 import { midi } from "@coderline/alphatab";
 import { countInBeats } from "../click/click.js";
 import { beatGroups, clickOptionsOfTimeSignature } from "../click/timing.js";
-import { barTimeSignature, TICKS_PER_QUARTER } from "./score-bars.js";
+import { barTimeSignature, TICKS_PER_QUARTER, ticksPerBeatOf } from "./score-bars.js";
 /** The onsets of `track` over `bars`, in play order. Empty when the run never plays. */
 export function scoreOnsets(score, options) {
     const run = playRun(score, options);
@@ -40,6 +40,8 @@ export function scoreOnsets(score, options) {
                 pitches: [...new Set(notes.map((note) => note.key))].sort((a, b) => a - b),
                 durationMs: Math.max(...notes.map((note) => time(note.start + note.length) - time(note.start))),
                 beats,
+                tick: start,
+                barTick: beatSlice.start,
             });
         }
     }
@@ -96,8 +98,8 @@ export function scoreClicks(score, options) {
 /** A bar's clicks: how many, how far apart in ticks, and which are accented. */
 function clickOfBar({ masterBar: bar }) {
     const meter = barTimeSignature(bar);
-    const { beatsPerBar, subdivision } = clickOptionsOfTimeSignature(meter);
-    const ticksPerClick = ((TICKS_PER_QUARTER * 4) / meter.denominator) * subdivision;
+    const { beatsPerBar } = clickOptionsOfTimeSignature(meter);
+    const ticksPerClick = ticksPerBeatOf(meter);
     const groups = beatGroups(meter).map((sixteenths) => (sixteenths * TICKS_PER_QUARTER) / 4);
     // Groups of one click each would accent every click.
     const starts = groups.every((ticks) => ticks <= ticksPerClick) ? [0] : startsOf(groups);
