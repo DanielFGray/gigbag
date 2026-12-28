@@ -80,6 +80,44 @@ describe("scoreOnsets", () => {
     expect(chord?.beats.map((beat) => beat.notes.length)).toEqual([2])
   })
 
+  describe("legato marks an onset that may start without an attack", () => {
+    /** One mark per onset: `L` legato, `.` plainly attacked. */
+    const marks = (tex: string) => {
+      const score = scoreOf(`\\tempo 120 . ${tex}`)
+      const bars = { first: 0, last: score.masterBars.length - 1 }
+      return scoreOnsets(score, options({ bars }))
+        .map((onset) => (onset.legato ? "L" : "."))
+        .join("")
+    }
+
+    test.each([
+      ["hammer-ons and pull-offs", "3.3{h}.4 5.3{h}.4 3.3.4 3.3.4", ".LL."],
+      ["a shift slide's destination", "3.3{ss}.4 5.3.4 5.3.2", ".L."],
+      ["not a slide in from nowhere", "3.3.4 5.3{sib}.4 5.3{sia}.2", "..."],
+      ["left-hand and beat taps", "3.3{lht}.4 5.3{tt}.4 3.3.2", "LL."],
+      ["a legato beat", "3.3{legatoorigin}.4 5.3.4 3.3.2", ".L."],
+      ["every note a slur passes over", "0.6{slur a}.4 2.6.4 | 3.6.4 5.6{slur a}.4 7.6.2", ".LLL."],
+      ["a hammered grace note's beat", "0.6.1 | 3.3{gr h}.16 5.3.1", "..L"],
+      ["an on-beat grace note's beat", "3.3{gr ob h}.16 5.3.1", ".L"],
+    ])("%s", (_, tex, expected) => {
+      expect(marks(tex)).toBe(expected)
+    })
+
+    test("one plain attack in a chord makes the onset plain", () => {
+      expect(marks("(3.3{h} 1.2).4 (5.3 1.2).4 (3.3{h} 1.2{h}).4 (5.3 3.2).4")).toBe("...L")
+    })
+
+    test("notes that only ring on do not count: ties and other voices", () => {
+      expect(marks("(3.3{h} 1.2).2 (5.3 1.2{t}).2")).toBe(".L")
+      expect(marks("\\voice 3.3{h}.4 5.3.4 \\voice 0.6.2")).toBe(".L")
+    })
+
+    test("a tremolo's later strokes are attacks", () => {
+      // The other voice's rests split the held note, so its second half starts no written note.
+      expect(marks("\\voice 0.6{tp 3}.1 \\voice r.2 r.2")).toBe("..")
+    })
+  })
+
   test("a run the score never plays has no onsets", () => {
     expect(timeline("0.6.1", { bars: { first: 3, last: 4 } })).toEqual([])
   })

@@ -18,6 +18,7 @@ export function scoreOnsets(score, options) {
         return [];
     const { played, slices, from, to, time } = run;
     const { track } = options;
+    const slurred = beatsUnderSlurs(score.tracks[track]);
     const onsets = [];
     // A grace note before a bar's first beat sounds in the previous bar's slice:
     // look one slice either side, and keep the onsets whose beats belong to the run.
@@ -35,11 +36,14 @@ export function scoreOnsets(score, options) {
             if (notes.length === 0)
                 continue;
             const first = Math.min(...notes.map((note) => note.start));
+            const starting = startingNotes(beatSlice).filter((note) => trackOf(note.beat) === track);
             onsets.push({
                 atMs: time(first),
                 pitches: [...new Set(notes.map((note) => note.key))].sort((a, b) => a - b),
                 durationMs: Math.max(...notes.map((note) => time(note.start + note.length) - time(note.start))),
                 beats,
+                // None starts here when alphaTab re-strikes a held note (a trill, a tremolo): those are attacks.
+                legato: starting.length > 0 && starting.every((note) => isLegato(note, slurred)),
             });
         }
     }
@@ -151,6 +155,39 @@ function beatSlicesOf(slice) {
     for (let beat = slice.firstBeat; beat !== null; beat = beat === slice.lastBeat ? null : beat.nextBeat)
         out.push(beat);
     return out;
+}
+/**
+ * The written notes that start in a beat slice. Its beats include those still
+ * ringing from before, and a tied note only rings on.
+ */
+const startingNotes = (slice) => slice.highlightedBeats
+    .filter((item) => item.playbackStart >= slice.start && item.playbackStart < slice.end)
+    .flatMap((item) => item.beat.notes)
+    .filter((note) => !note.isTieDestination);
+const isLegato = (note, slurred) => note.isHammerPullDestination ||
+    note.slideOrigin !== null ||
+    note.isLeftHandTapped ||
+    note.beat.tap ||
+    note.isSlurDestination ||
+    note.beat.isLegatoDestination ||
+    slurred.has(note.beat);
+/** The beats inside a slur. alphaTab marks only the note a slur ends on. */
+function beatsUnderSlurs(track) {
+    const under = new Set();
+    const notes = (track?.staves ?? [])
+        .flatMap((staff) => staff.bars)
+        .flatMap((bar) => bar.voices)
+        .flatMap((voice) => voice.beats)
+        .flatMap((beat) => beat.notes);
+    for (const { beat, slurDestination } of notes) {
+        if (slurDestination === null)
+            continue;
+        const end = slurDestination.beat.absolutePlaybackStart;
+        for (let next = beat.nextBeat; next !== null && next.absolutePlaybackStart < end; next = next.nextBeat) {
+            under.add(next);
+        }
+    }
+    return under;
 }
 const trackOf = (beat) => beat.voice.bar.staff.track.index;
 /** Milliseconds since tick 0 at each tick, through the tempo changes (sorted by tick, the first at 0). */

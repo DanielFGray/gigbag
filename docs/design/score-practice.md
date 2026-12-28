@@ -13,6 +13,7 @@ A student plays a passage of an alphaTab score to the click. The kit grades each
 ## Timing
 
 - **Written onsets** come from `scoreOnsets` (charts/score-onsets): alphaTab's MIDI reading in play order.
+- **Legato** onsets may make no attack the detector hears: every note that starts there is a hammer-on or pull-off destination, a slide's destination, tapped or slurred. An unheard legato note is "not heard", never "missed". A slide in from nowhere is picked, so it is not legato.
 - **Alignment** pairs played notes with written onsets in order, like a diff. A slip of any size is drift, so a skipped beat reads as missed notes plus a drift change, and a repeated bar reads as extra notes plus a drift change. Written onsets closer together than MERGE_SECONDS (a grace note, a flam) form one group.
 - **Offset** is the played time minus the written time, on the click's clock, after latency.
 - **Drift** is the student's own pulse against the click. It is a fit of straight-line segments, with a cost for each new segment, over the offsets of notes that start on a beat. Only on-beat notes count, so an offbeat or a 16th played wrong cannot move it. A change starts where the on-beat notes change, so it does not leak across a bar line. A ramp is allowed, so a gradual speed-up reads as drift. (A running median was tried in the prototype: it took rushed offbeats for drift and spread a dragged bar into the next one.)
