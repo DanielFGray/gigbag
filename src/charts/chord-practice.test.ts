@@ -17,11 +17,11 @@ const SHAPES = {
   Am: [45, 52, 57, 60, 64],
 } as const
 
-const note = (atMs: number, pitch: number, durationMs = 400): PitchNote => ({
+const note = (atMs: number, pitch: number, durationMs = 400, amplitude = 0.5): PitchNote => ({
   atMs,
   pitch,
   durationMs,
-  amplitude: 0.5,
+  amplitude,
   contourCents: [],
 })
 
@@ -48,6 +48,12 @@ describe("own-pace chord practice", () => {
     // C with no fifth, high up; then the root and fifth alone, which could be C minor.
     expect(follow("[C]one", [note(0, 72), note(5, 76)])).toEqual([0])
     expect(follow("[C]one", [note(0, 48), note(5, 55)])).toEqual([null])
+  })
+
+  test("an overtone basic-pitch hears does not stand in for a missing note", () => {
+    // C minor, with its root's fifth harmonic heard faintly as the major third.
+    const minor = [note(0, 48, 400, 0.8), note(5, 55), note(10, 63), note(15, 76, 400, 0.4)]
+    expect(follow("[C]one", minor)).toEqual([null])
   })
 
   test("one note struck again while another chord rings is not a chord", () => {

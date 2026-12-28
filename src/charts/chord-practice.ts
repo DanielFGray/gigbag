@@ -9,7 +9,9 @@ import { ChordProParser } from "chordsheetjs"
 import { clickOptionsOfTimeSignature } from "../click/timing.ts"
 import { isBarMark } from "./bar-mark.ts"
 import type { ChartItem, ChartLine } from "./lyrics.ts"
+import { onsetPitches } from "./onset-pitches.ts"
 import type { PitchNote } from "./pitch-notes.ts"
+import { SOUNDS_THROUGH_MS } from "./score-pitch.ts"
 import { spell, type Spelling } from "./spelling.ts"
 
 /** One chord the player has to change to. */
@@ -121,30 +123,37 @@ function barsOf(tokens: ReadonlyArray<Token>): ReadonlyArray<ReadonlyArray<Token
 
 /** Notes that start this close after a strum's first note belong to it. */
 const STRUM_MS = 120
-/** A note that still sounds this long into a strum sounds in it. */
-const RINGING_MS = 40
 
-/** The notes struck together, and the pitches still ringing from before. */
+/** What sounds at one strum, ringing notes included. */
 type Strum = {
   readonly atMs: number
-  readonly struck: ReadonlyArray<number>
-  readonly ringing: ReadonlyArray<number>
+  /** The lowest pitch sounding. */
+  readonly lowest: number
+  /** The pitch classes played: basic-pitch's overtone and stray notes are left out (`onsetPitches`). */
+  readonly heard: ReadonlySet<number>
 }
 
 function strumsOf(notes: ReadonlyArray<PitchNote>): ReadonlyArray<Strum> {
   const inOrder = [...notes].sort((a, b) => a.atMs - b.atMs)
-  const strums: Array<{ atMs: number; struck: Array<number>; ringing: ReadonlyArray<number> }> = []
-  let sounding: Array<PitchNote> = []
+  const groups: Array<{ readonly atMs: number; readonly notes: Array<PitchNote> }> = []
   for (const note of inOrder) {
-    const last = strums.at(-1)
-    if (last && note.atMs - last.atMs <= STRUM_MS) last.struck.push(note.pitch)
-    else {
-      sounding = sounding.filter((earlier) => earlier.atMs + earlier.durationMs >= note.atMs + RINGING_MS)
-      strums.push({ atMs: note.atMs, struck: [note.pitch], ringing: sounding.map((earlier) => earlier.pitch) })
-    }
-    sounding.push(note)
+    const last = groups.at(-1)
+    if (last && note.atMs - last.atMs <= STRUM_MS) last.notes.push(note)
+    else groups.push({ atMs: note.atMs, notes: [note] })
   }
-  return strums
+  const played = onsetPitches(
+    groups.map((group) => group.atMs),
+    inOrder,
+    { singleLine: false },
+  )
+  let ringing: Array<PitchNote> = []
+  return groups.map((group, i) => {
+    ringing = ringing.filter((note) => note.atMs + note.durationMs >= group.atMs + SOUNDS_THROUGH_MS)
+    const lowest = Math.min(...[...ringing, ...group.notes].map((note) => note.pitch))
+    // A group's first note is at its onset, so it always has pitches.
+    ringing.push(...group.notes.filter((note) => played[i]!.pitches.includes(note.pitch)))
+    return { atMs: group.atMs, lowest, heard: new Set(ringing.map((note) => note.pitch % 12)) }
+  })
 }
 
 /**
@@ -154,16 +163,11 @@ function strumsOf(notes: ReadonlyArray<PitchNote>): ReadonlyArray<Strum> {
  * for C, which it holds. Ringing notes count, since a note basic-pitch hears
  * struck again while the rest ring is not a chord of its own.
  */
-function names(strum: Strum, chord: Spelling): boolean {
-  const sounding = [...strum.struck, ...strum.ringing]
-  const lowest = Math.min(...sounding) % 12
+function names({ lowest, heard }: Strum, chord: Spelling): boolean {
+  const bass = lowest % 12
   const fits =
-    chord.bass === chord.root
-      ? chord.required.includes(lowest) || chord.optional.includes(lowest)
-      : lowest === chord.bass
-  if (!fits) return false
-  const heard = new Set(sounding.map((pitch) => pitch % 12))
-  return chord.required.every((pitchClass) => heard.has(pitchClass))
+    chord.bass === chord.root ? chord.required.includes(bass) || chord.optional.includes(bass) : bass === chord.bass
+  return fits && chord.required.every((pitchClass) => heard.has(pitchClass))
 }
 
 /** How much a chord's name says: the notes it requires, a slash bass counting over none. */

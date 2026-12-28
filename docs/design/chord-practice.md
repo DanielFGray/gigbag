@@ -22,7 +22,7 @@ Only a chart that bars its chords says which beat each falls on. A line's bars a
 
 ## When a chord counts
 
-basic-pitch (see [score practice](score-practice.md), "Pitch") lists the notes it heard. Notes starting within 120 ms of each other are a strum, and notes still ringing into it sound in it, so a picked chord counts once its notes ring together.
+basic-pitch (see [score practice](score-practice.md), "Pitch") lists the notes it heard. Notes starting within 120 ms of each other are a strum, and notes still ringing into it sound in it, so a picked chord counts once its notes ring together. The overtones and stray quiet notes basic-pitch reports are dropped as for any take with no written pitches (`onsetPitches`, [take rhythm](take-rhythm.md), "Pitches").
 
 A strum names a chord when:
 
@@ -35,7 +35,7 @@ Among the chart's chords, a strum is taken for those that say most about it, so 
 
 ## Known limits
 
-- basic-pitch hears overtones as notes. An overtone can stand in for a missing tone, such as the major third above a root in a minor strum.
+- An overtone basic-pitch hears nearly as loud as the note under it can still be taken for a played note, and a quiet played note for an overtone.
 - A low string basic-pitch misses can leave a higher note lowest, which lets a chord pass for one it holds.
 - A bass note of the chord before that still rings below the new chord can hold it back until it stops.
 - These rules are not yet tuned on real takes; the test audio is a rendered guitar.

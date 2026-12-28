@@ -8,6 +8,8 @@
 import { ChordProParser } from "chordsheetjs";
 import { clickOptionsOfTimeSignature } from "../click/timing.js";
 import { isBarMark } from "./bar-mark.js";
+import { onsetPitches } from "./onset-pitches.js";
+import { SOUNDS_THROUGH_MS } from "./score-pitch.js";
 import { spell } from "./spelling.js";
 /**
  * The click a chart asks for: its `{tempo}` as clicks a minute, or null, and
@@ -86,23 +88,25 @@ function barsOf(tokens) {
 }
 /** Notes that start this close after a strum's first note belong to it. */
 const STRUM_MS = 120;
-/** A note that still sounds this long into a strum sounds in it. */
-const RINGING_MS = 40;
 function strumsOf(notes) {
     const inOrder = [...notes].sort((a, b) => a.atMs - b.atMs);
-    const strums = [];
-    let sounding = [];
+    const groups = [];
     for (const note of inOrder) {
-        const last = strums.at(-1);
+        const last = groups.at(-1);
         if (last && note.atMs - last.atMs <= STRUM_MS)
-            last.struck.push(note.pitch);
-        else {
-            sounding = sounding.filter((earlier) => earlier.atMs + earlier.durationMs >= note.atMs + RINGING_MS);
-            strums.push({ atMs: note.atMs, struck: [note.pitch], ringing: sounding.map((earlier) => earlier.pitch) });
-        }
-        sounding.push(note);
+            last.notes.push(note);
+        else
+            groups.push({ atMs: note.atMs, notes: [note] });
     }
-    return strums;
+    const played = onsetPitches(groups.map((group) => group.atMs), inOrder, { singleLine: false });
+    let ringing = [];
+    return groups.map((group, i) => {
+        ringing = ringing.filter((note) => note.atMs + note.durationMs >= group.atMs + SOUNDS_THROUGH_MS);
+        const lowest = Math.min(...[...ringing, ...group.notes].map((note) => note.pitch));
+        // A group's first note is at its onset, so it always has pitches.
+        ringing.push(...group.notes.filter((note) => played[i].pitches.includes(note.pitch)));
+        return { atMs: group.atMs, lowest, heard: new Set(ringing.map((note) => note.pitch % 12)) };
+    });
 }
 /**
  * Whether a strum names the chord: the root and the notes that set it apart
@@ -111,16 +115,10 @@ function strumsOf(notes) {
  * for C, which it holds. Ringing notes count, since a note basic-pitch hears
  * struck again while the rest ring is not a chord of its own.
  */
-function names(strum, chord) {
-    const sounding = [...strum.struck, ...strum.ringing];
-    const lowest = Math.min(...sounding) % 12;
-    const fits = chord.bass === chord.root
-        ? chord.required.includes(lowest) || chord.optional.includes(lowest)
-        : lowest === chord.bass;
-    if (!fits)
-        return false;
-    const heard = new Set(sounding.map((pitch) => pitch % 12));
-    return chord.required.every((pitchClass) => heard.has(pitchClass));
+function names({ lowest, heard }, chord) {
+    const bass = lowest % 12;
+    const fits = chord.bass === chord.root ? chord.required.includes(bass) || chord.optional.includes(bass) : bass === chord.bass;
+    return fits && chord.required.every((pitchClass) => heard.has(pitchClass));
 }
 /** How much a chord's name says: the notes it requires, a slash bass counting over none. */
 const detail = (chord) => chord.required.length + (chord.bass === chord.root ? 0 : 0.5);
