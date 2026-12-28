@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { clickOptionsOfTimeSignature } from "./timing.ts"
+import { clickOptionsOfTimeSignature, summarize, tolerance } from "./timing.ts"
 
 const clickOf = (numerator: number, denominator: number) => clickOptionsOfTimeSignature({ numerator, denominator })
 
@@ -34,4 +34,41 @@ test("15/8 and 15/16 are odd meters, not compound: they click each written beat"
     { beatsPerBar: 15, subdivision: 1 },
     { beatsPerBar: 15, subdivision: 1 },
   ])
+})
+
+test("the tolerance curve passes through its anchors, clamped outside them", () => {
+  expect(tolerance(75)).toEqual({ tightMs: 15, okMs: 38 })
+  expect(tolerance(125)).toEqual({ tightMs: 13, okMs: 33 })
+  expect(tolerance(250)).toEqual({ tightMs: 11, okMs: 27 })
+  expect(tolerance(500)).toEqual({ tightMs: 8, okMs: 20 })
+  expect(tolerance(1000)).toEqual({ tightMs: 8, okMs: 20 })
+  expect(tolerance(40)).toEqual({ tightMs: 15, okMs: 38 })
+})
+
+test("both windows narrow with every ms of gap between the outer anchors, without a jump", () => {
+  // A step at an anchor would drop a window by whole ms at once.
+  for (let gapMs = 75; gapMs < 500; gapMs++) {
+    const [at, next] = [tolerance(gapMs), tolerance(gapMs + 1)]
+    for (const drop of [at.tightMs - next.tightMs, at.okMs - next.okMs]) {
+      expect(drop).toBeGreaterThan(0)
+      expect(drop).toBeLessThan(0.2)
+    }
+  }
+})
+
+test("a higher strictness narrows both windows, a lower one widens them", () => {
+  expect(tolerance(500, 2)).toEqual({ tightMs: 4, okMs: 10 })
+  expect(tolerance(75, 2)).toEqual({ tightMs: 7.5, okMs: 19 })
+  expect(tolerance(500, 0.5)).toEqual({ tightMs: 16, okMs: 40 })
+})
+
+test("summarize grades each note by the band at its own gap", () => {
+  // 12 ms is outside the 500 ms gap's tight window and inside the 75 ms one's.
+  const summary = summarize([
+    { offsetMs: 12, gapMs: 500 },
+    { offsetMs: 12, gapMs: 75 },
+  ])
+  expect(summary.tight).toBe(0.5)
+  // The band given replaces the curve: neither note is inside ±10 ms.
+  expect(summarize([{ offsetMs: 12, gapMs: 75 }], () => ({ tightMs: 10, okMs: 25 })).tight).toBe(0)
 })
