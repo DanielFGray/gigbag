@@ -209,6 +209,61 @@ try {
       { timeout: 5000 },
     )
     .catch(() => failures.push("the pad by the note is off the screen"))
+
+  // By touch alone, a new bar at the end of the score takes a quarter rest and then a note, or a drum hit.
+  await page.setInputFiles("input[type=file]", {
+    name: "rests.alphatex",
+    mimeType: "text/plain",
+    buffer: Buffer.from(
+      `\\track "G" \\staff {tabs} 3.6.1 |\n\\track "D" \\instrument percussion \\articulation defaults kickhit.1 |`,
+    ),
+  })
+  await page.getByRole("button", { name: "Save .alphatex" }).waitFor()
+  for (const [track, start, write] of [
+    [0, "3", "Fret 5"],
+    [1, null, "Snare"],
+  ] as const) {
+    await page.selectOption("select[aria-label=Track]", String(track))
+    await page.waitForFunction(
+      (drums) => document.querySelector("[data-part=status]")?.textContent?.includes(drums ? "Crash" : "string 1"),
+      track === 1,
+    )
+    await page.locator("[data-part=cursor]").waitFor()
+    const note = start === null ? await centre(page.locator("[data-part=cursor]")) : await centre(drawn(start).first())
+    await page.touchscreen.tap(note.x, note.y)
+    await press("Dock the pad")
+    await page.getByRole("button", { name: "Add a bar" }).tap()
+    await press("Quarter")
+    await press("Rest")
+    await press("Insert a beat")
+    await press("Next beat")
+    await press(write)
+    await press("Undock the pad")
+    await press("Close the pad")
+  }
+  const rested = await saved(page)
+  // Tracks share bars, so the drums' new bar 2 pushes the guitar's to bar 3.
+  check(
+    "a rest and then a note in the new bar",
+    rested.score.tracks.map((each) =>
+      each.staves[0]!.bars[each.index === 0 ? 2 : 1]!.voices[0]!.beats.map((beat) => [
+        beat.duration,
+        beat.notes.map((note) =>
+          note.isStringed ? note.fret : each.percussionArticulations[note.percussionArticulation]!.id,
+        ),
+      ]),
+    ),
+    [
+      [
+        [4, []],
+        [4, [5]],
+      ],
+      [
+        [4, []],
+        [4, [38]],
+      ],
+    ],
+  )
 } finally {
   await browser.close()
   void server.stop()

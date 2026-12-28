@@ -137,10 +137,12 @@ export function EntryPad({
           )}
       {group(
         "Note",
-        5,
+        6,
         <>
           {action("Delete", { type: "delete" }, undefined, "⌫")}
           {action("Rest", { type: "rest" }, position.rest)}
+          {/* Next does not move on past a last rest, so this is how touch writes after one. */}
+          {action("Insert a beat", { type: "insertBeat" }, undefined, "+ Beat")}
           {drums ? null : technique("tie")}
           {technique("ghost")}
           {technique("accent")}
