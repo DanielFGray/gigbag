@@ -1,0 +1,145 @@
+import { describe, expect, test } from "bun:test"
+import type { PitchNote } from "./pitch-notes.ts"
+import { readPhrase } from "./phrase.ts"
+import { alignTake } from "./score-align.ts"
+import { scoreOnsets } from "./score-onsets.ts"
+import { attachPitches, dropOvertones, gradePitch } from "./score-pitch.ts"
+
+function onsetsOf(tex: string) {
+  const read = readPhrase(`\\tempo 120 . ${tex}`, null)
+  if (!("score" in read)) throw new Error(read.problems.map((p) => p.message).join("; "))
+  return scoreOnsets(read.score, { track: 0, bars: { first: 0, last: read.score.masterBars.length - 1 }, speed: 1 })
+}
+
+function heardNote(atMs: number, pitch: number, contourCents: ReadonlyArray<number> = [0]): PitchNote {
+  return { atMs, durationMs: 400, pitch, amplitude: 0.8, contourCents }
+}
+
+describe("gradePitch", () => {
+  test("a right pitch reports its cents sharp and its vibrato width", () => {
+    const onsets = onsetsOf("0.6.4")
+    const alignment = alignTake([10], onsets)
+    const wave = [25, -25, -25, 25]
+    const contour = [0, 0, 0, ...Array.from({ length: 20 }, (_, i) => wave[i % 4]!), 0, 0]
+    const grade = gradePitch(alignment, [heardNote(10, 40, contour)])[0]!
+    expect(grade).toMatchObject({ verdict: "right", sounded: [40], missing: [], extra: [], targetReached: null })
+    expect(grade.cents).toBeCloseTo(0, 5)
+    expect(grade.vibratoCents).toBeCloseTo(50, 5)
+
+    const sharp = gradePitch(alignment, [heardNote(10, 40, Array(20).fill(20))])[0]!
+    expect(sharp.cents).toBeCloseTo(20, 5)
+    expect(sharp.vibratoCents).toBeCloseTo(0, 5)
+  })
+
+  test("a wrong pitch is wrong and names the missing and extra pitches", () => {
+    const onsets = onsetsOf("0.6.4")
+    const grade = gradePitch(alignTake([0], onsets), [heardNote(0, 41)])[0]!
+    expect(grade).toEqual({
+      verdict: "wrong",
+      sounded: [],
+      missing: [40],
+      extra: [41],
+      cents: null,
+      vibratoCents: null,
+      targetReached: null,
+    })
+  })
+
+  test("a chord names which written notes sounded and drops basic-pitch's overtone notes", () => {
+    const onsets = onsetsOf("(0.6 2.5 2.4).4")
+    const notes = [
+      heardNote(5, 40),
+      heardNote(5, 47),
+      heardNote(8, 52),
+      heardNote(5, 68), // 40 + 28
+      heardNote(5, 59), // 40 + 19
+      heardNote(5, 64), // 52 + 12
+    ]
+    expect(gradePitch(alignTake([0], onsets), notes)[0]).toMatchObject({
+      verdict: "right",
+      sounded: [40, 47, 52],
+      missing: [],
+      extra: [],
+    })
+    const partial = [...notes.slice(0, 2), heardNote(5, 60)]
+    expect(gradePitch(alignTake([0], onsets), partial)[0]).toMatchObject({
+      verdict: "wrong",
+      sounded: [40, 47],
+      missing: [52],
+      extra: [60],
+    })
+  })
+
+  test("only overtones of the written note leave it missing", () => {
+    const onsets = onsetsOf("0.6.4")
+    const notes = [52, 59, 64, 68].map((pitch) => heardNote(0, pitch))
+    expect(gradePitch(alignTake([0], onsets), notes)[0]).toMatchObject({
+      verdict: "wrong",
+      sounded: [],
+      missing: [40],
+      extra: [],
+    })
+    expect(dropOvertones([40, 52, 59, 64, 68, 70], [40])).toEqual([40, 70])
+  })
+
+  test("a written bend reports whether its target was reached and the cents from the target", () => {
+    const onsets = onsetsOf("3.3{b 4}.2") // Bb3, bent up 2 semitones to C4
+    expect(onsets[0]!.pitches).toEqual([58])
+    const reached = gradePitch(alignTake([0], onsets), [heardNote(0, 60)])[0]!
+    expect(reached).toMatchObject({ verdict: "right", sounded: [58], missing: [], extra: [], targetReached: true })
+    expect(reached.cents).toBeCloseTo(0, 5)
+
+    const missed = gradePitch(alignTake([0], onsets), [heardNote(0, 58)])[0]!
+    expect(missed).toMatchObject({ verdict: "right", sounded: [58], missing: [], extra: [], targetReached: false })
+    expect(missed.cents).toBeCloseTo(-200, 5)
+  })
+
+  test("a written slide destination reaches its target and its moving pitches are not wrong notes", () => {
+    const onsets = onsetsOf("3.3{ss}.4 5.3.4")
+    expect(onsets.map((onset) => onset.pitches)).toEqual([[58], [60]])
+    const notes = [heardNote(0, 58), { ...heardNote(390, 59), durationMs: 150 }, heardNote(600, 60)]
+    const grade = gradePitch(alignTake([0, 500], onsets), notes)[1]!
+    expect(grade).toMatchObject({ verdict: "right", sounded: [60], missing: [], extra: [], targetReached: true })
+    expect(grade.cents).toBeCloseTo(0, 5)
+
+    const stuck = gradePitch(alignTake([0, 500], onsets), [{ ...heardNote(0, 58), durationMs: 1000 }])[1]!
+    expect(stuck).toMatchObject({ verdict: "wrong", sounded: [], missing: [60], extra: [], targetReached: false })
+  })
+
+  test("an unplayed onset has no pitch grade", () => {
+    const onsets = onsetsOf("0.6.4 0.6.4")
+    const grades = gradePitch(alignTake([0], onsets), [heardNote(0, 40)])
+    expect(grades).toHaveLength(2)
+    expect(grades[0]).not.toBeNull()
+    expect(grades[1]).toBeNull()
+  })
+})
+
+describe("pitch evidence in alignTake", () => {
+  test("a heard pitch settles which of two equally timed onsets was missed", () => {
+    const onsets = onsetsOf("0.6.2 3.6.2") // E2 at 0 ms, G2 at 1000 ms
+    const withG = alignTake(attachPitches([500], [heardNote(500, 43)]), onsets)
+    expect(withG.onsets.map((onset) => onset.status)).toEqual(["missed", "played"])
+    expect(withG.onsets[1]!.playedMs).toBe(500)
+
+    const withE = alignTake(attachPitches([500], [heardNote(500, 40)]), onsets)
+    expect(withE.onsets.map((onset) => onset.status)).toEqual(["played", "missed"])
+  })
+
+  test("attachPitches ties a chord and its overtones to the played note they start at", () => {
+    const played = attachPitches(
+      [0, 500],
+      [
+        heardNote(12, 40),
+        heardNote(12, 47),
+        heardNote(12, 52),
+        heardNote(512, 43),
+        heardNote(300, 66), // too far from either played note
+      ],
+    )
+    expect(played).toEqual([
+      { atMs: 0, pitches: [40, 47, 52] },
+      { atMs: 500, pitches: [43] },
+    ])
+  })
+})

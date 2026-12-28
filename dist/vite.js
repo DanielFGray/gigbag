@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { build } from "vite";
+import { PITCH_WASM_PATH, PITCH_WORKER_PATH } from "./charts/take-pitch.js";
 import { CAPTURE_WORKLET_PATH, captureWorkletSource } from "./click/capture-worklet.js";
 import { ALPHATAB_BASE, ALPHATAB_PACKAGE } from "./index.js";
 /**
@@ -25,6 +29,10 @@ import { ALPHATAB_BASE, ALPHATAB_PACKAGE } from "./index.js";
  * `CAPTURE_WORKLET_PATH`. A worklet falls under `script-src`, and a file on the
  * app's own origin is covered by `'self'`, so the app's
  * Content-Security-Policy needs no change.
+ *
+ * The pitch worker is bundled once and its model and wasm files are served
+ * beside it under `/gigbag/pitch/`, at the paths `transcribeTake` asks the
+ * worker for.
  *
  * `/alphatab/alphaTab.js` is the UMD build: alphaTab falls back to it through
  * `core.scriptFile` when it cannot start a module worker, and loads it with
@@ -61,6 +69,17 @@ export function alphaTabAssets() {
                         res.setHeader("Content-Type", CONTENT_TYPES[".js"]);
                         return void res.end(captureWorkletSource());
                     }
+                    if (url === PITCH_WORKER_PATH) {
+                        res.setHeader("Content-Type", CONTENT_TYPES[".js"]);
+                        return void res.end(await pitchWorkerCode());
+                    }
+                    if (url.startsWith(PITCH_BASE)) {
+                        const source = (await pitchFiles()).get(url.slice(PITCH_BASE.length));
+                        if (!source)
+                            return next();
+                        res.setHeader("Content-Type", CONTENT_TYPES[path.extname(source)] ?? "application/octet-stream");
+                        return void res.end(await readFile(source));
+                    }
                     if (!url.startsWith(ALPHATAB_BASE))
                         return next();
                     const source = (await list()).get(decodeURIComponent(url.slice(ALPHATAB_BASE.length)));
@@ -85,6 +104,10 @@ export function alphaTabAssets() {
             if (this.environment?.config.consumer === "server")
                 return;
             this.emitFile({ type: "asset", fileName: CAPTURE_WORKLET_PATH.slice(1), source: captureWorkletSource() });
+            this.emitFile({ type: "asset", fileName: PITCH_WORKER_PATH.slice(1), source: await pitchWorkerCode() });
+            for (const [name, source] of await pitchFiles()) {
+                this.emitFile({ type: "asset", fileName: `${PITCH_BASE.slice(1)}${name}`, source: await readFile(source) });
+            }
             for (const [name, source] of await list()) {
                 this.emitFile({ type: "asset", fileName: `alphatab/${name}`, source: await readFile(source) });
             }
@@ -154,9 +177,68 @@ const ENTRY_MODULE = "alphaTab.mjs";
 const WORKER_FILES = ["alphaTab.worker.mjs", "alphaTab.worklet.mjs", "alphaTab.core.mjs"];
 const SCRIPTS = ["alphaTab.js"];
 const DIRECTORIES = ["font", "soundfont"];
+/** Where the plugin serves the pitch worker's model and wasm files. */
+const PITCH_BASE = PITCH_WASM_PATH.slice(0, -"wasm/".length);
+let pitchFilesPromise;
+let pitchWorkerPromise;
+const pitchFiles = () => (pitchFilesPromise ??= collectPitchAssets());
+const pitchWorkerCode = () => (pitchWorkerPromise ??= bundlePitchWorker());
+/** The model files and wasm binaries the pitch worker loads at run time, by path under `PITCH_BASE`. */
+async function collectPitchAssets() {
+    const assets = new Map();
+    const modelDir = path.join(packageDir("@spotify/basic-pitch"), "model");
+    for (const entry of await readdir(modelDir, { withFileTypes: true })) {
+        if (entry.isFile())
+            assets.set(path.join("model", entry.name), path.join(modelDir, entry.name));
+    }
+    const wasmDir = path.join(packageDir("@tensorflow/tfjs-backend-wasm"), "dist");
+    for (const entry of await readdir(wasmDir, { withFileTypes: true })) {
+        if (entry.isFile() && entry.name.endsWith(".wasm"))
+            assets.set(path.join("wasm", entry.name), path.join(wasmDir, entry.name));
+    }
+    return assets;
+}
+/** The folder of an installed dependency, resolved from the kit rather than the app. */
+function packageDir(name) {
+    return path.dirname(createRequire(import.meta.url).resolve(`${name}/package.json`));
+}
+/** The pitch worker's entry file: TypeScript in the kit's source, JavaScript in its built package. */
+function pitchWorkerEntry() {
+    for (const name of ["./charts/pitch-worker.ts", "./charts/pitch-worker.js"]) {
+        const file = fileURLToPath(new URL(name, import.meta.url));
+        if (existsSync(file))
+            return file;
+    }
+    throw new Error("gigbag: the pitch worker entry is missing");
+}
+/** Bundles the pitch worker (basic-pitch, TensorFlow wasm backend) into one self-contained module. */
+async function bundlePitchWorker() {
+    const result = await build({
+        configFile: false,
+        logLevel: "silent",
+        // basic-pitch declares TensorFlow 3 and the kit uses 4; one copy keeps the wasm backend it registered.
+        resolve: { dedupe: ["@tensorflow/tfjs"] },
+        build: {
+            write: false,
+            minify: true,
+            lib: { entry: pitchWorkerEntry(), formats: ["es"], fileName: "pitch-worker" },
+        },
+    });
+    const outputs = Array.isArray(result) ? result : [result];
+    for (const output of outputs) {
+        if ("output" in output) {
+            for (const file of output.output)
+                if (file.type === "chunk")
+                    return file.code;
+        }
+    }
+    throw new Error("gigbag: the pitch worker bundle had no output");
+}
 const CONTENT_TYPES = {
     ".js": "text/javascript; charset=utf-8",
     ".mjs": "text/javascript; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".wasm": "application/wasm",
     ".woff2": "font/woff2",
     ".woff": "font/woff",
     ".otf": "font/otf",

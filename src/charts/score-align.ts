@@ -15,6 +15,7 @@ import { MERGE_SECONDS } from "../click/listener.ts"
 import { fitDrift } from "./score-drift.ts"
 import type { ScoreOnset } from "./score-onsets.ts"
 import { rhythmLabels } from "./score-rhythm.ts"
+import { pitchMatchCost } from "./score-pitch.ts"
 
 export type AlignedOnset = {
   readonly written: ScoreOnset
@@ -39,6 +40,19 @@ export type Alignment = {
   readonly extra: ReadonlyArray<number>
 }
 
+/**
+ * A played note on the click's clock. `pitches` are the MIDI pitches
+ * basic-pitch heard at this note, when pitch was tracked; a pair whose heard
+ * pitch disagrees with its written pitch costs extra.
+ */
+export type PlayedNote = {
+  readonly atMs: number
+  readonly pitches?: ReadonlyArray<number>
+}
+
+/** A played note as a time alone, or with the pitches heard at it. */
+export type TakeNote = number | PlayedNote
+
 /** What an onset left unplayed, or a note left over, costs, in ms of offset change. */
 const MISSED_COST_MS = 350
 const EXTRA_COST_MS = 350
@@ -60,16 +74,18 @@ const MAX_CHANGE_COST_MS = MISSED_COST_MS + EXTRA_COST_MS
 const MAX_SLIP_MS = 15_000
 
 /**
- * `playedMs` are the take's notes in time order, on the click's clock after
+ * `played` are the take's notes in time order, on the click's clock after
  * latency, counted like `ScoreOnset.atMs`. `written` is in play order.
  */
-export function alignTake(playedMs: ReadonlyArray<number>, written: ReadonlyArray<ScoreOnset>): Alignment {
+export function alignTake(played: ReadonlyArray<TakeNote>, written: ReadonlyArray<ScoreOnset>): Alignment {
+  const playedNotes = played.map((note): PlayedNote => (typeof note === "number" ? { atMs: note } : note))
+  const playedMs = playedNotes.map((note) => note.atMs)
   const groups = groupsOf(written)
   const onBeat = new Set(
     rhythmLabels(written).flatMap((label, i) => (label.place === "on the beat" ? [written[i]!] : [])),
   )
-  const matches = matchGroups(playedMs, groups)
-  const played = matches.flatMap((match) =>
+  const matches = matchGroups(playedNotes, groups)
+  const matched = matches.flatMap((match) =>
     match === undefined
       ? []
       : [
@@ -80,9 +96,9 @@ export function alignTake(playedMs: ReadonlyArray<number>, written: ReadonlyArra
           },
         ],
   )
-  const slips = played.filter((note, i) => Math.abs(note.offsetMs - (played[i - 1]?.offsetMs ?? 0)) > STEADY_MS)
+  const slips = matched.filter((note, i) => Math.abs(note.offsetMs - (matched[i - 1]?.offsetMs ?? 0)) > STEADY_MS)
   const drift = fitDrift(
-    played.filter((note) => note.onBeat),
+    matched.filter((note) => note.onBeat),
     slips.map((note) => note.atMs),
   )
   const aligned = new Map(
@@ -137,7 +153,8 @@ type Pair = Match & { readonly group: number; readonly value: number; readonly b
  * costs every group and every note; a pair saves what its group and its note
  * would have cost, and pays the change in offset from the pair before it.
  */
-function matchGroups(playedMs: ReadonlyArray<number>, groups: ReadonlyArray<Group>): ReadonlyArray<Match | undefined> {
+function matchGroups(notes: ReadonlyArray<PlayedNote>, groups: ReadonlyArray<Group>): ReadonlyArray<Match | undefined> {
+  const playedMs = notes.map((note) => note.atMs)
   const notesNear = groups.map((group) =>
     group.map((anchor) => {
       const from = firstAtLeast(playedMs, anchor.atMs - MAX_SLIP_MS)
@@ -162,7 +179,8 @@ function matchGroups(playedMs: ReadonlyArray<number>, groups: ReadonlyArray<Grou
     for (const { anchor, from, to } of near)
       for (let note = from; note < to; note++) {
         const { cost, before } = chains.cheapest(note + 1, playedMs[note]! - anchor.atMs)
-        pairs.push({ group, note, anchor, value: cost - saved, before })
+        const pitchCost = pitchMatchCost(notes[note]!.pitches, groups[group]!)
+        pairs.push({ group, note, anchor, value: cost - saved + pitchCost, before })
       }
     for (const pair of pairs) {
       chains.add(pair.note + 1, playedMs[pair.note]! - pair.anchor.atMs, pair.value, pair)

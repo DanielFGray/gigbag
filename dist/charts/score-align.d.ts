@@ -21,7 +21,18 @@ export type Alignment = {
     readonly extra: ReadonlyArray<number>;
 };
 /**
- * `playedMs` are the take's notes in time order, on the click's clock after
+ * A played note on the click's clock. `pitches` are the MIDI pitches
+ * basic-pitch heard at this note, when pitch was tracked; a pair whose heard
+ * pitch disagrees with its written pitch costs extra.
+ */
+export type PlayedNote = {
+    readonly atMs: number;
+    readonly pitches?: ReadonlyArray<number>;
+};
+/** A played note as a time alone, or with the pitches heard at it. */
+export type TakeNote = number | PlayedNote;
+/**
+ * `played` are the take's notes in time order, on the click's clock after
  * latency, counted like `ScoreOnset.atMs`. `written` is in play order.
  */
-export declare function alignTake(playedMs: ReadonlyArray<number>, written: ReadonlyArray<ScoreOnset>): Alignment;
+export declare function alignTake(played: ReadonlyArray<TakeNote>, written: ReadonlyArray<ScoreOnset>): Alignment;

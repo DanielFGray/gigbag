@@ -14,6 +14,7 @@
 import { MERGE_SECONDS } from "../click/listener.js";
 import { fitDrift } from "./score-drift.js";
 import { rhythmLabels } from "./score-rhythm.js";
+import { pitchMatchCost } from "./score-pitch.js";
 /** What an onset left unplayed, or a note left over, costs, in ms of offset change. */
 const MISSED_COST_MS = 350;
 const EXTRA_COST_MS = 350;
@@ -34,14 +35,16 @@ const MAX_CHANGE_COST_MS = MISSED_COST_MS + EXTRA_COST_MS;
 /** The furthest a note is looked for from its written time. It bounds the work on a long take. */
 const MAX_SLIP_MS = 15_000;
 /**
- * `playedMs` are the take's notes in time order, on the click's clock after
+ * `played` are the take's notes in time order, on the click's clock after
  * latency, counted like `ScoreOnset.atMs`. `written` is in play order.
  */
-export function alignTake(playedMs, written) {
+export function alignTake(played, written) {
+    const playedNotes = played.map((note) => (typeof note === "number" ? { atMs: note } : note));
+    const playedMs = playedNotes.map((note) => note.atMs);
     const groups = groupsOf(written);
     const onBeat = new Set(rhythmLabels(written).flatMap((label, i) => (label.place === "on the beat" ? [written[i]] : [])));
-    const matches = matchGroups(playedMs, groups);
-    const played = matches.flatMap((match) => match === undefined
+    const matches = matchGroups(playedNotes, groups);
+    const matched = matches.flatMap((match) => match === undefined
         ? []
         : [
             {
@@ -50,8 +53,8 @@ export function alignTake(playedMs, written) {
                 onBeat: onBeat.has(match.anchor),
             },
         ]);
-    const slips = played.filter((note, i) => Math.abs(note.offsetMs - (played[i - 1]?.offsetMs ?? 0)) > STEADY_MS);
-    const drift = fitDrift(played.filter((note) => note.onBeat), slips.map((note) => note.atMs));
+    const slips = matched.filter((note, i) => Math.abs(note.offsetMs - (matched[i - 1]?.offsetMs ?? 0)) > STEADY_MS);
+    const drift = fitDrift(matched.filter((note) => note.onBeat), slips.map((note) => note.atMs));
     const aligned = new Map(groups.flatMap((group, g) => {
         const match = matches[g];
         const note = match === undefined ? null : playedMs[match.note];
@@ -94,7 +97,8 @@ function groupsOf(written) {
  * costs every group and every note; a pair saves what its group and its note
  * would have cost, and pays the change in offset from the pair before it.
  */
-function matchGroups(playedMs, groups) {
+function matchGroups(notes, groups) {
+    const playedMs = notes.map((note) => note.atMs);
     const notesNear = groups.map((group) => group.map((anchor) => {
         const from = firstAtLeast(playedMs, anchor.atMs - MAX_SLIP_MS);
         const to = firstAtLeast(playedMs, anchor.atMs + MAX_SLIP_MS);
@@ -117,7 +121,8 @@ function matchGroups(playedMs, groups) {
         for (const { anchor, from, to } of near)
             for (let note = from; note < to; note++) {
                 const { cost, before } = chains.cheapest(note + 1, playedMs[note] - anchor.atMs);
-                pairs.push({ group, note, anchor, value: cost - saved, before });
+                const pitchCost = pitchMatchCost(notes[note].pitches, groups[group]);
+                pairs.push({ group, note, anchor, value: cost - saved + pitchCost, before });
             }
         for (const pair of pairs) {
             chains.add(pair.note + 1, playedMs[pair.note] - pair.anchor.atMs, pair.value, pair);
