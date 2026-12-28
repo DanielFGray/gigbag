@@ -41,15 +41,32 @@ export function fitDrift(points, slipsMs) {
         best[to] = Infinity;
         // The offsets of the points from `from` up to `to`, in order of size.
         const sorted = [];
+        // Their summed distance from their median. An offset that joins adds its distance from the
+        // two middle values there were, and nothing when it lies between them.
+        let flatCost = 0;
         for (let from = to - 1; from >= 0; from--) {
             const offsetMs = points[from].offsetMs;
-            const above = sorted.findIndex((other) => other > offsetMs);
-            sorted.splice(above < 0 ? sorted.length : above, 0, offsetMs);
+            if (sorted.length > 0) {
+                const below = sorted[(sorted.length - 1) >> 1];
+                const above = sorted[sorted.length >> 1];
+                flatCost += Math.max(below - offsetMs, offsetMs - above, 0);
+            }
+            let place = 0;
+            for (let end = sorted.length; place < end;) {
+                const mid = (place + end) >> 1;
+                if (sorted[mid] > offsetMs)
+                    end = mid;
+                else
+                    place = mid + 1;
+            }
+            sorted.splice(place, 0, offsetMs);
             // Undefined where the points before `from` are too few for a segment of their own.
             const before = best[from];
             if (to - from < shortest || before === undefined)
                 continue;
-            const line = closer(flatLine(sorted), to - from > MAX_SLOPED ? undefined : slopedLine(points.slice(from, to)));
+            const level = middle(sorted);
+            const flat = { cost: flatCost, at: () => level };
+            const line = closer(flat, to - from > MAX_SLOPED ? undefined : slopedLine(points.slice(from, to)));
             const cost = before + SEGMENT_COST_MS + line.cost;
             if (cost >= best[to])
                 continue;
@@ -68,11 +85,6 @@ export function fitDrift(points, slipsMs) {
         const ms = Math.min(points[n - 1].atMs, Math.max(points[0].atMs, atMs));
         return segments.findLast((segment) => segment.startMs <= ms).line.at(ms);
     };
-}
-/** The flat line at the median of `sorted`, a segment's offsets in order of size. */
-function flatLine(sorted) {
-    const level = middle(sorted);
-    return { cost: sorted.reduce((sum, offsetMs) => sum + Math.abs(offsetMs - level), 0), at: () => level };
 }
 /**
  * The sloped line through the points, if they are enough for one. Its slope is
