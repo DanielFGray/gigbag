@@ -27,6 +27,12 @@ export interface Hit {
     readonly beat: number;
     /** Which note within the beat the hit aimed at, from 0. */
     readonly step: number;
+    /**
+     * Milliseconds from this grid point to the next written note: the
+     * subdivision step, for the last note too, since the grid continues past
+     * the take's end.
+     */
+    readonly gapMs: number;
 }
 /**
  * Places a note on the nearest grid point. `atMs` is the note's time after
@@ -41,8 +47,25 @@ export interface Summary {
     readonly meanMs: number;
     /** Standard deviation of the error: how consistent the player is. */
     readonly spreadMs: number;
-    /** Share of hits within ±10 ms, from 0 to 1. */
+    /** Share of hits within their tight window, from 0 to 1. */
     readonly tight: number;
 }
-export declare const TIGHT_MS = 10;
-export declare const summarize: (hits: ReadonlyArray<Pick<Hit, "offsetMs">>) => Summary;
+/** The windows, in ms, that grade one note: tight, and ok (a slip still counted). */
+export interface Tolerance {
+    readonly tightMs: number;
+    readonly okMs: number;
+}
+/** The band a take is graded with: the windows as a function of the gap to the next written note. */
+export type Band = (gapMs: number) => Tolerance;
+/**
+ * The kit's tolerance curve, scaled by `strictness`: how far early or late a
+ * note may land and still be tight, and how far to still be ok, against the
+ * gap to the next written note. It is stricter when there is time to be
+ * precise: ±8/±20 ms at gaps of 500 ms and over, widening to ±15/±38 ms at
+ * 75 ms; a gap under 75 ms keeps that widest window. A strictness of 1 is the
+ * curve itself, 2 halves both windows, 0.5 doubles them; it must be positive.
+ * The anchors are provisional until the real-take set tunes them
+ * (docs/design/score-practice.md).
+ */
+export declare const tolerance: (gapMs: number, strictness?: number) => Tolerance;
+export declare const summarize: (hits: ReadonlyArray<Pick<Hit, "offsetMs" | "gapMs">>, band?: Band) => Summary;

@@ -1,5 +1,5 @@
 import { countInBeats } from "./click.js";
-import { summarize, TIGHT_MS } from "./timing.js";
+import { summarize, tolerance } from "./timing.js";
 /**
  * The words and numbers a take shows the player, shared by the click parts and
  * any app that lays out its own. Nothing is saved: a take lives while it is shown.
@@ -26,14 +26,19 @@ export const takeStatus = (take, running, beatsPerBar) => {
         : `${play} The audio dropped out ${take.dropouts === 1 ? "once" : `${take.dropouts} times`}; notes right after a dropout may be missing.`;
 };
 /** The summary of a take's notes: a label and a value each. */
-export const hitTiles = (hits) => {
-    const summary = summarize(hits);
+export const hitTiles = (hits, band = tolerance) => {
+    const summary = summarize(hits, band);
     const none = summary.count === 0;
+    const windows = hits.map((hit) => band(hit.gapMs).tightMs);
+    const uniform = windows.length > 0 && new Set(windows).size === 1;
+    // A grid take's gaps are all the step, so the window is one number; notes of
+    // different gaps each have their own, and the label says so.
+    const label = uniform ? `Within ±${Math.round(windows[0])} ms` : "In the tight window";
     return [
         ["Notes", String(summary.count)],
         ["Average", none ? "—" : `${signedMs(summary.meanMs)} ${tendency(summary.meanMs)}`],
         ["Spread", summary.count < 2 ? "—" : `±${summary.spreadMs.toFixed(1)} ms`],
-        [`Within ±${TIGHT_MS} ms`, none ? "—" : `${Math.round(summary.tight * 100)}%`],
+        [label, none ? "—" : `${Math.round(summary.tight * 100)}%`],
     ];
 };
 /**
@@ -52,10 +57,16 @@ export const judgement = (ms) => (Math.abs(ms) < 1 ? "on the beat" : ms < 0 ? "e
 /** A mic meter's fill, 0 to 1, for a peak sample from 0 to 1: empty at -60 dBFS, full at 0 dBFS. */
 export const meterFill = (peak) => peak <= 0 ? 0 : Math.min(1, Math.max(0, 1 + (20 * Math.log10(peak)) / -METER_FLOOR_DB));
 /**
+ * The tightest tight window among the notes, in ms: the band the offset chart
+ * draws, where every note is tight. With no notes, the band's own at an
+ * unlimited gap.
+ */
+export const tightBandMs = (hits, band = tolerance) => hits.length === 0 ? band(Number.POSITIVE_INFINITY).tightMs : Math.min(...hits.map((hit) => band(hit.gapMs).tightMs));
+/**
  * How far either side of 0 the offset chart reaches, in ms: twice the tight
  * band at least, and otherwise the widest offset rounded up to 10 ms.
  */
-export const chartRangeMs = (hits) => Math.max(2 * TIGHT_MS, Math.ceil(Math.max(0, ...hits.map((hit) => Math.abs(hit.offsetMs))) / 10) * 10);
+export const chartRangeMs = (hits, band = tolerance) => Math.max(2 * tightBandMs(hits, band), Math.ceil(Math.max(0, ...hits.map((hit) => Math.abs(hit.offsetMs))) / 10) * 10);
 const tendency = (meanMs) => (Math.abs(meanMs) < 2 ? "centred" : meanMs < 0 ? "rushing" : "dragging");
 const METER_FLOOR_DB = -60;
 const MISSED_CLICK = "The mic did not hear the click, so it cannot time your notes. Play the click through speakers, not headphones, and turn it up.";

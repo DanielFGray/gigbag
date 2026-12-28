@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { clickOptionsOfTimeSignature } from "./timing.ts"
+import { clickOptionsOfTimeSignature, summarize, tolerance } from "./timing.ts"
 
 const clickOf = (numerator: number, denominator: number) => clickOptionsOfTimeSignature({ numerator, denominator })
 
@@ -27,4 +27,38 @@ test("3/8 and 3/4 are simple: three is too few dotted beats to click", () => {
     { beatsPerBar: 3, subdivision: 1 },
     { beatsPerBar: 6, subdivision: 1 },
   ])
+})
+
+test("the tolerance curve passes through its anchors, clamped outside them", () => {
+  expect(tolerance(75)).toEqual({ tightMs: 15, okMs: 38 })
+  expect(tolerance(125)).toEqual({ tightMs: 13, okMs: 33 })
+  expect(tolerance(250)).toEqual({ tightMs: 11, okMs: 27 })
+  expect(tolerance(500)).toEqual({ tightMs: 8, okMs: 20 })
+  expect(tolerance(1000)).toEqual({ tightMs: 8, okMs: 20 })
+  expect(tolerance(40)).toEqual({ tightMs: 15, okMs: 38 })
+})
+
+test("the tolerance curve widens as the gap shrinks and is smooth between the anchors", () => {
+  const tight = (gapMs: number) => tolerance(gapMs).tightMs
+  expect(tight(100)).toBeGreaterThan(13)
+  expect(tight(100)).toBeLessThan(15)
+  expect(tight(200)).toBeGreaterThan(11)
+  expect(tight(200)).toBeLessThan(13)
+  expect(tight(300)).toBeGreaterThan(8)
+  expect(tight(300)).toBeLessThan(11)
+})
+
+test("a higher strictness narrows both windows, a lower one widens them", () => {
+  expect(tolerance(500, 2)).toEqual({ tightMs: 4, okMs: 10 })
+  expect(tolerance(75, 2)).toEqual({ tightMs: 7.5, okMs: 19 })
+  expect(tolerance(500, 0.5)).toEqual({ tightMs: 16, okMs: 40 })
+})
+
+test("summarize grades each note by the band at its own gap", () => {
+  // 12 ms is outside the 500 ms gap's tight window and inside the 75 ms one's.
+  const summary = summarize([
+    { offsetMs: 12, gapMs: 500 },
+    { offsetMs: 12, gapMs: 75 },
+  ])
+  expect(summary.tight).toBe(0.5)
 })

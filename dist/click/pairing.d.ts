@@ -29,6 +29,12 @@ export type PlayedNote = {
     readonly atMs: number;
     /** How far the note lands from the nearest written onset of its group: negative is early. */
     readonly offsetMs: number;
+    /**
+     * Milliseconds from the written onset the note is timed against to the next
+     * written onset: what the tolerance curve takes. The last onset has none, so
+     * its gap is unlimited, the strictest end of the curve.
+     */
+    readonly gapMs: number;
 };
 export type Pairing<Written> = {
     /** Every written onset in order, each with its played note or null. */
