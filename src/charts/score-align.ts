@@ -44,6 +44,8 @@ const MISSED_COST_MS = 350
 const EXTRA_COST_MS = 350
 /** A change of offset up to this keeps pace; the listener cannot tell notes this close apart. */
 const STEADY_MS = MERGE_SECONDS * 1000
+/** Takes in the offset exactly STEADY_MS above, where a range would otherwise leave its end out. */
+const ROUNDING_MS = 1e-6
 /**
  * A bigger change is a slip, and costs this on top. Without it one jump costs
  * the same as the same distance in steps, and nothing says where the student
@@ -199,14 +201,14 @@ const plus = (link: Link, cost: number): Link => ({ cost: link.cost + cost, befo
  * The chains so far, asked for the cheapest one to continue: of those ending
  * before `position`, the least value plus the cost of changing to `offsetMs`:
  * the change itself up to STEADY_MS, past that the change and SLIP_COST_MS, and
- * never more than MAX_CHANGE_COST_MS. `extraSlipCost` is added to every
- * change past STEADY_MS.
+ * never more than MAX_CHANGE_COST_MS. `extraSlipCost` is added to every change
+ * past STEADY_MS.
+ *
  * Trying every earlier pair would take the square of the pairs, so this is a
  * Fenwick tree over positions. Every node holds its least value, for a change
  * at the highest cost, and two min segment trees over offsets: one read for
  * the chains below the asked offset, and one for those above. Every offset
- * that will be added must be named to `expect`
- * before `ready`.
+ * that will be added must be named to `expect` before `ready`.
  */
 class Chains {
   private readonly offsets: Array<Array<number>>
@@ -246,7 +248,7 @@ class Chains {
       const above = this.above[node]!
       const rank = firstAtLeast(offsets, offsetMs)
       const steadyFrom = firstAtLeast(offsets, offsetMs - STEADY_MS)
-      const steadyTo = firstAtLeast(offsets, offsetMs + STEADY_MS)
+      const steadyTo = firstAtLeast(offsets, offsetMs + STEADY_MS + ROUNDING_MS)
       // Any chain at the highest cost, any at the price of a slip, then the chains that keep pace.
       const slipCost = SLIP_COST_MS + extraSlipCost
       best = cheaper(best, plus(this.anywhere[node]!, MAX_CHANGE_COST_MS + extraSlipCost))
