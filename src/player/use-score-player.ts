@@ -127,6 +127,9 @@ export function useScorePlayer(options: UseScorePlayerOptions): UseScorePlayer {
       get onSelectionChange() {
         return latest.current.onSelectionChange
       },
+      get selectByTap() {
+        return latest.current.selectByTap
+      },
     }
     const created = createScorePlayer(api, live)
     setPlayer(created)
@@ -143,7 +146,9 @@ export function useScorePlayer(options: UseScorePlayerOptions): UseScorePlayer {
     const stopKeys = listenForKeys(keyRoot.current ?? element.parentElement ?? element, (event) =>
       created.handleKey(event),
     )
+    element.addEventListener("click", created.tap)
     return () => {
+      element.removeEventListener("click", created.tap)
       stopKeys()
       stopTheme()
       created.dispose()
@@ -257,5 +262,6 @@ const INERT_ACTIONS: ScorePlayerActions = {
   setNotation: noop,
   clearSelection: noop,
   selectBars: noop,
+  tap: noop,
   handleKey: () => false,
 }

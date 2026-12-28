@@ -25,7 +25,7 @@ export const mix = (signal, sound, at, gain = 1) => {
             signal[at + i] += sound[i] * gain;
 };
 /** Adds the room click into `signal` so that it sounds at frame `at`, times `gain`. */
-export const mixClick = (signal, at, gain) => mix(signal, roomClick(SAMPLE_RATE), Math.round(at - CLICK_ONSET_SECONDS * SAMPLE_RATE), gain);
+export const mixClick = (signal, at, gain, sampleRate = SAMPLE_RATE) => mix(signal, roomClick(sampleRate), Math.round(at - CLICK_ONSET_SECONDS * sampleRate), gain);
 /** The click as the mic hears it from a speaker: some distortion, then three room reflections. */
 export const roomClick = (sampleRate) => {
     const dry = clickWaveform(sampleRate).map((x) => 0.8 * x + 0.15 * x * x + 0.1 * x * x * x);

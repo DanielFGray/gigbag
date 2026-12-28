@@ -1,23 +1,27 @@
 import { partProps, type Parts } from "../player/parts.ts"
-import { chartRangeMs, hitTiles, meterFill, signedMs } from "./report.ts"
-import { type Hit, TIGHT_MS } from "./timing.ts"
+import { chartRangeMs, hitTiles, meterFill, signedMs, tightBandMs } from "./report.ts"
+import { type Band, type Hit, tolerance } from "./timing.ts"
 
 export type OffsetChartProps = {
   /** The notes in the order played: `UseClickTrack.hits`, or the paired notes of a score take. */
-  hits: ReadonlyArray<Pick<Hit, "offsetMs">>
+  hits: ReadonlyArray<Pick<Hit, "offsetMs" | "gapMs">>
   /** The drawing's height in CSS pixels; it fills its container's width. */
   height?: number
+  /** The band the take is graded with; the default curve when omitted. */
+  band?: Band
   parts?: Parts<"root" | "band" | "zero" | "mark" | "label">
 }
 
 /**
  * Every note of the take in order, left to right, placed up when late and
- * down when early, over a band of ±TIGHT_MS. Each mark carries its offset in
- * `data-offset-ms` and a tooltip; the last also has `data-last`. The marks
- * and band draw in the text color, so the app's CSS restyles any of them.
+ * down when early, over the tight band: the tightest window the notes are
+ * graded by. Each mark carries its offset in `data-offset-ms` and a tooltip;
+ * the last also has `data-last`. The marks and band draw in the text color,
+ * so the app's CSS restyles any of them.
  */
-export function OffsetChart({ hits, height = 120, parts }: OffsetChartProps) {
-  const range = chartRangeMs(hits)
+export function OffsetChart({ hits, height = 120, band = tolerance, parts }: OffsetChartProps) {
+  const range = chartRangeMs(hits, band)
+  const tightMs = tightBandMs(hits, band)
   const y = (ms: number) => PAD + ((range - ms) / (2 * range)) * (height - 2 * PAD)
   const x = (i: number) => `${(((i + 0.5) / hits.length) * 100).toFixed(3)}%`
   return (
@@ -31,9 +35,9 @@ export function OffsetChart({ hits, height = 120, parts }: OffsetChartProps) {
       <rect
         {...partProps(parts, "band")}
         x="0"
-        y={y(TIGHT_MS)}
+        y={y(tightMs)}
         width="100%"
-        height={y(-TIGHT_MS) - y(TIGHT_MS)}
+        height={y(-tightMs) - y(tightMs)}
         fill="currentColor"
         fillOpacity={0.1}
       />
@@ -74,15 +78,17 @@ export function OffsetChart({ hits, height = 120, parts }: OffsetChartProps) {
 const PAD = 10
 
 export type TakeSummaryProps = {
-  hits: ReadonlyArray<Pick<Hit, "offsetMs">>
+  hits: ReadonlyArray<Pick<Hit, "offsetMs" | "gapMs">>
+  /** The band the take is graded with; the default curve when omitted. */
+  band?: Band
   parts?: Parts<"root" | "item" | "label" | "value">
 }
 
-/** The take's notes in four numbers: how many, their average offset, their spread and the share within ±TIGHT_MS. */
-export function TakeSummary({ hits, parts }: TakeSummaryProps) {
+/** The take's notes in four numbers: how many, their average offset, their spread and the share in the tight band. */
+export function TakeSummary({ hits, band = tolerance, parts }: TakeSummaryProps) {
   return (
     <dl {...partProps(parts, "root")}>
-      {hitTiles(hits).map(([label, value]) => (
+      {hitTiles(hits, band).map(([label, value]) => (
         <div {...partProps(parts, "item")} key={label}>
           <dt {...partProps(parts, "label")}>{label}</dt>
           <dd {...partProps(parts, "value")}>{value}</dd>
