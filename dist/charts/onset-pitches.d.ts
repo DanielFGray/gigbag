@@ -22,3 +22,5 @@ export interface OnsetPitchesOptions {
  * the measured latency from its notes, so remove it from the onsets too.
  */
 export declare function onsetPitches(onsetsMs: ReadonlyArray<number>, notes: ReadonlyArray<PitchNote>, { singleLine }: OnsetPitchesOptions): ReadonlyArray<OnsetPitches | null>;
+/** Filter the pitches of notes that already belong to one attack. */
+export declare function filteredPitches(notes: ReadonlyArray<PitchNote>, singleLine: boolean): ReadonlyArray<number>;

@@ -17,12 +17,9 @@ export function onsetPitches(onsetsMs, notes, { singleLine }) {
     const attached = notesByPlayed(onsetsMs, notes);
     return onsetsMs.map((atMs, i) => {
         const own = attached[i].length > 0 ? attached[i] : soundingAt(atMs, onsetsMs[i + 1] ?? Infinity, notes);
-        const loudness = new Map();
-        for (const { pitch, amplitude } of own)
-            loudness.set(pitch, Math.max(amplitude, loudness.get(pitch) ?? 0));
-        if (loudness.size === 0)
+        const pitches = filteredPitches(own, singleLine);
+        if (pitches.length === 0)
             return null;
-        const pitches = singleLine ? [loudest(loudness)] : played(loudness);
         const ends = own.filter((note) => pitches.includes(note.pitch)).map((note) => note.atMs + note.durationMs);
         return {
             pitches,
@@ -30,6 +27,15 @@ export function onsetPitches(onsetsMs, notes, { singleLine }) {
             soundsMs: Math.max(...ends) - atMs,
         };
     });
+}
+/** Filter the pitches of notes that already belong to one attack. */
+export function filteredPitches(notes, singleLine) {
+    const loudness = new Map();
+    for (const { pitch, amplitude } of notes)
+        loudness.set(pitch, Math.max(amplitude, loudness.get(pitch) ?? 0));
+    if (loudness.size === 0)
+        return [];
+    return singleLine ? [loudest(loudness)] : played(loudness);
 }
 /**
  * The notes held over an onset that no note starts at, each at the pitch its

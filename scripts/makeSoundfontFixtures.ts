@@ -9,7 +9,8 @@
  * tail, and written beside the source as `<name>.wav`.
  *
  * Usage: bun scripts/makeSoundfontFixtures.ts <soundfont.sf2> [soundfont|pitch]
- * (GeneralUser GS was used for the committed clips; see ATTRIBUTIONS.md.)
+ * (GeneralUser GS was used for the committed clips except pitch/chords,
+ * which always uses alphaTab’s bundled Sonivox; see ATTRIBUTIONS.md.)
  */
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -38,7 +39,11 @@ try {
     const midiPath = join(scratch, `${name}.mid`)
     writeFileSync(midiPath, midiOf(tex))
     const wavPath = join(scratch, `${name}.wav`)
-    await renderMidi(midiPath, soundfont, wavPath, { dry: true, gain: 1, sampleRate: SAMPLE_RATE })
+    const instrument =
+      set === "pitch" && name === "chords"
+        ? join(import.meta.dir, "../node_modules/@coderline/alphatab/dist/soundfont/sonivox.sf2")
+        : soundfont
+    await renderMidi(midiPath, instrument, wavPath, { dry: true, gain: 1, sampleRate: SAMPLE_RATE })
     const audio = trim(readWav(readFileSync(wavPath)))
     const bytes = monoWav(audio, SAMPLE_RATE)
     writeFileSync(join(FIXTURES, `${name}.wav`), bytes)
