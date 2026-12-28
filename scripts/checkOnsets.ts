@@ -35,6 +35,7 @@ import { join } from "node:path"
 import { parseArgs } from "node:util"
 import type { Placement } from "../src/click/placement.ts"
 import { LEAD_SECONDS, listen, matchOnsets, median } from "./onsets.ts"
+import { readWav, renderMidi, SAMPLE_RATE } from "./soundfont.ts"
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
@@ -56,7 +57,6 @@ const only = values.clips?.split(",")
 const [traceClip, traceAt] = values.trace?.split("@") ?? []
 
 const CLIPS = join(import.meta.dir, "../test/fixtures/onsets")
-const SAMPLE_RATE = 44100
 const CHORD_SECONDS = 0.07
 const MATCH_SECONDS = 0.05
 /** A note starts at its first sample within this many dB of its peak. */
@@ -153,13 +153,7 @@ async function startAlone(file: string, bytes: Uint8Array, groups: ReadonlyArray
 /** Renders a MIDI file to mono samples at SAMPLE_RATE. */
 async function render(midi: string, room: "wet" | "dry", name: string): Promise<Float32Array> {
   const out = join(scratch, `${name}.wav`)
-  const effects = room === "dry" ? ["-R", "0", "-C", "0"] : []
-  const run = Bun.spawn(
-    ["fluidsynth", "-ni", "-F", out, "-T", "wav", "-O", "s16", "-r", String(SAMPLE_RATE), ...effects, soundfont!, midi],
-    { stdout: "ignore", stderr: "pipe" },
-  )
-  if ((await run.exited) !== 0)
-    throw new Error(`fluidsynth failed on ${midi}: ${await new Response(run.stderr).text()}`)
+  await renderMidi(midi, soundfont!, out, { dry: room === "dry", sampleRate: SAMPLE_RATE })
   return readWav(readFileSync(out))
 }
 
@@ -296,26 +290,6 @@ async function pool<A>(tasks: ReadonlyArray<() => Promise<A>>, limit: number): P
   }
   await Promise.all(Array.from({ length: limit }, worker))
   return results
-}
-
-/** The samples of a 16-bit PCM WAV file, with its channels averaged. */
-function readWav(bytes: Uint8Array): Float32Array {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  let channels = 1
-  for (let pos = 12; pos < bytes.length;) {
-    const id = String.fromCharCode(...bytes.subarray(pos, pos + 4))
-    const size = view.getUint32(pos + 4, true)
-    if (id === "fmt ") channels = view.getUint16(pos + 10, true)
-    if (id === "data") {
-      return Float32Array.from({ length: size / 2 / channels }, (_, i) => {
-        let sum = 0
-        for (let c = 0; c < channels; c++) sum += view.getInt16(pos + 8 + (i * channels + c) * 2, true)
-        return sum / channels / 32768
-      })
-    }
-    pos += 8 + size + (size % 2)
-  }
-  throw new Error("no data chunk in WAV")
 }
 
 function ms(seconds: number): string {
