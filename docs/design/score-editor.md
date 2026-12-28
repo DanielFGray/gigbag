@@ -33,6 +33,7 @@ Limits of the record:
 `score.finish` is written for a score fresh from an importer. On an edited score it leaves old links in place. `settle` clears the derived state first, and sets each object's index and parent from the list it is in, so a command only changes lists and values.
 
 - One table in `settle.ts` names the derived fields. `settle` resets them and the history skips them. Check it when alphaTab's version changes. A field missing from it is recorded, which costs memory and not exactness.
+- alphaTab counts the ids of bars, voices, beats and notes from 0 again for each score it loads, and the Guitar Pro exporter finds notes by id. So `settle` numbers them itself, and no two objects of one score share an id.
 - A tie or slide along one string is found again after each edit, so a note put between its ends becomes the new end. This is what alphaTex means by the same text. Links that only a file can make (MusicXML ties, slides and slurs between other notes) stay until one of their ends goes.
 - alphaTab keeps a fermata on its beat and on the bar, by tick, and `finish` gives the bar's fermata to every later beat on that tick, in other voices and tracks. Those beats show the fermata and do not own it. `liftFermatas` leaves it on the first beat that holds it, in the order `finish` goes, and takes it off the bar and the other beats around an edit. So the fermata moves with that one beat, and the other tracks show it only where a beat of theirs is on its tick, as the same alphaTex would read.
 

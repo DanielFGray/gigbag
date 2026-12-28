@@ -76,12 +76,12 @@ function fieldsOf<T extends object>(reset: (target: T) => void): ReadonlyArray<s
  * as if it were authored: the history then holds more than it needs, and is still exact.
  */
 export const DERIVED_FIELDS: ReadonlyMap<object, ReadonlySet<string>> = new Map<object, ReadonlySet<string>>([
-  [model.Note.prototype, new Set(["index", ...fieldsOf(resetNote)])],
-  [model.Beat.prototype, new Set(["index", "noteStringLookup", "noteValueLookup", ...fieldsOf(resetBeat)])],
-  [model.Voice.prototype, new Set(["index", "shortestDuration", "_beatLookup", "_isEmpty", "_isRestOnly"])],
+  [model.Note.prototype, new Set(["id", "index", ...fieldsOf(resetNote)])],
+  [model.Beat.prototype, new Set(["id", "index", "noteStringLookup", "noteValueLookup", ...fieldsOf(resetBeat)])],
+  [model.Voice.prototype, new Set(["id", "index", "shortestDuration", "_beatLookup", "_isEmpty", "_isRestOnly"])],
   [
     model.Bar.prototype,
-    new Set(["index", "previousBar", "nextBar", "shortestDuration", "_filledVoices", "_isEmpty", "_isRestOnly"]),
+    new Set(["id", "index", "previousBar", "nextBar", "shortestDuration", "_filledVoices", "_isEmpty", "_isRestOnly"]),
   ],
   [model.SustainPedalMarker.prototype, new Set(fieldsOf(resetPedal))],
   [model.Staff.prototype, new Set(["_filledVoices"])],
@@ -134,6 +134,32 @@ export function settle(score: model.Score, settings: Settings): void {
   }
   for (const beat of beatsOf(score)) for (const note of beat.notes) releaseLinks(score, note)
   score.finish(settings)
+  numberObjects(score)
+}
+
+/**
+ * Gives each bar, voice, beat and note an id of its own within the score. alphaTab
+ * counts ids from 0 again for each score it loads, so an object made after another
+ * load can have the id of one already here, and the Guitar Pro exporter, which
+ * finds notes by id, then writes one in the other's place.
+ */
+function numberObjects(score: model.Score): void {
+  let bars = 0
+  let voices = 0
+  let beats = 0
+  let notes = 0
+  for (const staff of stavesOf(score)) {
+    for (const bar of staff.bars) {
+      bar.id = bars++
+      for (const voice of bar.voices) {
+        voice.id = voices++
+        for (const beat of voice.beats) {
+          beat.id = beats++
+          for (const note of beat.notes) note.id = notes++
+        }
+      }
+    }
+  }
 }
 
 /**
