@@ -73,7 +73,7 @@ The rest is the app's. These are dfg.rocks' rules.
 
 ## Report
 
-The kit returns plain, JSON-serializable data with a version number, and stores nothing; the app saves it, with the audio beside it (see Saved audio). It covers the whole piece, each bar (with drift) and each rhythm figure (ranked worst first). It includes every played note's time and the envelope, so a saved take can be drawn again. A report from before pitch existed reads "timing only".
+The kit returns plain, JSON-serializable data with a version number, and stores nothing; the app saves it, with the audio beside it (see Saved audio). It covers the whole piece, each bar (with drift) and each rhythm figure (ranked worst first). It includes every played note's time and the take's loudness envelope (about 100 values a second), so a saved take can be drawn again. A report from before pitch existed reads "timing only".
 
 ## Display
 
