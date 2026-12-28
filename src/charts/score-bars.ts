@@ -1,5 +1,19 @@
+import type { model } from "@coderline/alphatab"
+import { clickOptionsOfTimeSignature, type TimeSignature } from "../click/timing.ts"
+
 /** MIDI ticks in a quarter note, as alphaTab counts them (its MidiUtils.QuarterTime, which it does not export). */
 export const TICKS_PER_QUARTER = 960
+
+/**
+ * The ticks one beat of the practice grid spans in a bar of this time signature:
+ * the written beat in a simple meter, the dotted beat in a compound one, as
+ * `clickOptionsOfTimeSignature` maps the meter. The click's `ticksPerClick` and
+ * the rhythm labels' beat unit are both this.
+ */
+export function ticksPerBeatOf({ numerator, denominator }: TimeSignature): number {
+  const { subdivision } = clickOptionsOfTimeSignature({ numerator, denominator })
+  return ((TICKS_PER_QUARTER * 4) / denominator) * subdivision
+}
 
 /** A bar's span in MIDI ticks: `start` is inclusive, `end` is where the next bar starts. */
 export type BarTicks = { readonly start: number; readonly end: number }
@@ -101,4 +115,22 @@ export function sameBeats(a: BeatSpan | null, b: BeatSpan | null): boolean {
 
 function samePlace(a: BeatPlace, b: BeatPlace): boolean {
   return a.bar === b.bar && a.beat === b.beat && a.beatCount === b.beatCount
+}
+
+/**
+ * The meter of a master bar of a finished score, with the beat groups the
+ * score writes for it: its beaming rule, or the nearest earlier bar's, as
+ * alphaTab carries it on, when the rule's groups fill this bar.
+ */
+export function barTimeSignature(bar: model.MasterBar): TimeSignature {
+  const meter = { numerator: bar.timeSignatureNumerator, denominator: bar.timeSignatureDenominator }
+  let ruled: model.MasterBar | null = bar
+  while (ruled !== null && !ruled.beamingRules) ruled = ruled.previousMasterBar
+  const sixteenths = (meter.numerator * 16) / meter.denominator
+  // A rule gives group sizes in notes of its duration (4, 8, 16 or 32); take the coarsest that fills the bar.
+  const grouping = [...(ruled?.beamingRules?.groups ?? [])]
+    .sort(([a], [b]) => a - b)
+    .map(([duration, sizes]) => sizes.map((size) => (size * 16) / duration))
+    .find((groups) => groups.every(Number.isInteger) && groups.reduce((sum, g) => sum + g, 0) === sixteenths)
+  return grouping === undefined ? meter : { ...meter, grouping }
 }
