@@ -4,10 +4,11 @@
  * its clicks are.
  */
 import { Effect, Stream } from "effect"
+import { pcmWav } from "../../src/charts/take-pitch.ts"
 import { steadyClicks } from "../../src/click/clicks.ts"
 import { clickTrack } from "../../src/click/engine.ts"
 import { encodeOpus } from "../../src/click/opus.ts"
-import { pcmOf, type RecordedTake, TakeRecorder } from "../../src/click/recording.ts"
+import { type RecordedTake, TakeRecorder } from "../../src/click/recording.ts"
 import { mixClick, noise } from "../../src/click/synth.ts"
 
 export interface Decoded {
@@ -30,7 +31,7 @@ const decode = async (take: RecordedTake, around: ReadonlyArray<number>): Promis
   const audio = await new OfflineAudioContext(1, 1, 48_000).decodeAudioData(bytes.slice().buffer)
   const samples = audio.getChannelData(0)
   const latencyMs = take.latency.measuredMs!
-  const frames = (await pcmOf(take.audio)).length
+  const frames = pcmWav(await take.audio.arrayBuffer()).samples.length
   const timeZero = take.click.startFrame + Math.round((latencyMs / 1000) * take.sampleRate)
   return {
     type: opus.type,

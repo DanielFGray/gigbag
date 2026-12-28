@@ -6,13 +6,12 @@
  * Opus runs at 48 kHz, so a browser resamples a take captured at another rate. Chromium's resampler makes a
  * 44.1 kHz take's audio about 0.7 ms late, well inside what the onset detector can tell apart.
  */
-import { Effect, Schema } from "effect"
-import { oggOpus, type OpusPacket } from "./ogg.ts"
-import { pcmOf, type RecordedTake } from "./recording.ts"
+import { Effect } from "effect"
+import { pcmWav } from "../charts/take-pitch.ts"
+import { oggOpus, OpusError, type OpusPacket } from "./ogg.ts"
+import type { RecordedTake } from "./recording.ts"
 
-export class OpusError extends Schema.TaggedError<OpusError, { readonly brand: unique symbol }>()("OpusError", {
-  message: Schema.String,
-}) {}
+export { OpusError }
 
 /**
  * The take's audio from the run's first beat as the player heard it: `latency.measuredMs` after
@@ -27,12 +26,12 @@ export const encodeOpus = Effect.fn("encodeOpus")(function* (take: RecordedTake)
     })
   const { sampleRate } = take
   const timeZero = take.click.startFrame + Math.round((measuredMs / 1000) * sampleRate)
-  const recorded = yield* Effect.promise(() => pcmOf(take.audio))
+  const recorded = pcmWav(yield* Effect.promise(() => take.audio.arrayBuffer())).samples
   const skip = timeZero - take.audioStartFrame
   const length = recorded.length - skip
   if (length <= 0) return yield* new OpusError({ message: "This take stopped before its first beat." })
   // Silence after the take, so the encoder's lead-in does not push the last samples out of its last packet.
-  const input = new Int16Array(length + Math.ceil(PADDING_SECONDS * sampleRate))
+  const input = new Float32Array(length + Math.ceil(PADDING_SECONDS * sampleRate))
   input.set(recorded.subarray(Math.max(0, skip)), Math.max(0, -skip))
 
   const config: AudioEncoderConfig = {
@@ -43,8 +42,7 @@ export const encodeOpus = Effect.fn("encodeOpus")(function* (take: RecordedTake)
     opus: { frameDuration: PACKET_MICROSECONDS },
   }
   const unsupported = new OpusError({ message: "This browser cannot encode Opus audio." })
-  // Older browsers have no WebCodecs.
-  if (typeof AudioEncoder === "undefined") return yield* unsupported
+  // Older browsers have no WebCodecs: naming `AudioEncoder` throws there, which fails the same way.
   const { supported } = yield* Effect.tryPromise({
     try: () => AudioEncoder.isConfigSupported(config),
     catch: () => unsupported,
@@ -79,7 +77,7 @@ export const encodeOpus = Effect.fn("encodeOpus")(function* (take: RecordedTake)
     try: async () => {
       encoder.configure(config)
       const audio = new AudioData({
-        format: "s16",
+        format: "f32",
         sampleRate,
         numberOfChannels: 1,
         numberOfFrames: input.length,
@@ -94,7 +92,7 @@ export const encodeOpus = Effect.fn("encodeOpus")(function* (take: RecordedTake)
   })
   if (head === undefined)
     return yield* new OpusError({ message: "This browser's Opus encoder does not say where its audio starts." })
-  return oggOpus(head, packets, Math.round((length * OPUS_RATE) / sampleRate))
+  return yield* oggOpus(head, packets, Math.round((length * OPUS_RATE) / sampleRate))
 }, Effect.scoped)
 
 const BITRATE = 32_000

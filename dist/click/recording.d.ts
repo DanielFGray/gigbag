@@ -38,5 +38,3 @@ export declare class TakeRecorder {
     /** The take as recorded so far, `clicks` being what the run played; null when the mic gave no audio. */
     finish(clicks: Clicks): RecordedTake | null;
 }
-/** The samples of a `RecordedTake`'s audio, which this module writes: 16-bit, in the machine's byte order. */
-export declare const pcmOf: (audio: Blob) => Promise<Int16Array<ArrayBuffer>>;

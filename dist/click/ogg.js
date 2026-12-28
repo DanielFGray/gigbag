@@ -3,12 +3,18 @@
  * in. It states where the sound starts and ends to the sample, so a decoder gives back exactly the samples that
  * went in, without the encoder's lead-in or the padding of its last frame.
  */
+import { Effect, Schema } from "effect";
+/** Why a take has no Opus file, in words for the player. */
+export class OpusError extends Schema.TaggedError()("OpusError", {
+    message: Schema.String,
+}) {
+}
 /**
  * `head` is the encoder's OpusHead, which says how many samples of lead-in (its pre-skip) a decoder drops.
  * `length` is how many samples at 48 kHz play after them; the packets must hold at least the two together, and
- * those after that point are left out.
+ * those after that point are left out. Fails when they hold less.
  */
-export const oggOpus = (head, packets, length) => {
+export const oggOpus = Effect.fn("oggOpus")(function* (head, packets, length) {
     const preSkip = new DataView(head.buffer, head.byteOffset, head.byteLength).getUint16(10, true);
     // The two headers sit on pages of their own, at position 0.
     const pages = [page([head], 0, 0, FIRST_PAGE), page([tags()], 0, 1, 0)];
@@ -18,8 +24,11 @@ export const oggOpus = (head, packets, length) => {
     // Only the last page may be cut short, so it must hold the packet the sound ends in: no packet follows that one.
     const needed = [];
     for (let samples = 0, i = 0; samples < preSkip + length; i++) {
-        needed.push(packets[i]);
-        samples += packets[i].samples;
+        const packet = packets[i];
+        if (packet === undefined)
+            return yield* new OpusError({ message: "This browser's Opus encoder left off the end of the take." });
+        needed.push(packet);
+        samples += packet.samples;
     }
     needed.forEach((packet, i) => {
         held.push(packet.data);
@@ -36,7 +45,7 @@ export const oggOpus = (head, packets, length) => {
         segments = 0;
     });
     return new Blob(pages, { type: "audio/ogg;codecs=opus" });
-};
+});
 const FIRST_PAGE = 2;
 const LAST_PAGE = 4;
 /** A page lists at most this many lengths of up to 255 bytes. */
