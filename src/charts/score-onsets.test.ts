@@ -97,6 +97,7 @@ describe("scoreOnsets", () => {
       ["left-hand and beat taps", "3.3{lht}.4 5.3{tt}.4 3.3.2", "LL."],
       ["a legato beat", "3.3{legatoorigin}.4 5.3.4 3.3.2", ".L."],
       ["every note a slur passes over", "0.6{slur a}.4 2.6.4 | 3.6.4 5.6{slur a}.4 7.6.2", ".LLL."],
+      ["the whole chord a slur ends on", "0.6{slur a}.4 2.6.4 (3.6{slur a} 5.5).2", ".LL"],
       ["a hammered grace note's beat", "0.6.1 | 3.3{gr h}.16 5.3.1", "..L"],
       ["an on-beat grace note's beat", "3.3{gr ob h}.16 5.3.1", ".L"],
     ])("%s", (_, tex, expected) => {

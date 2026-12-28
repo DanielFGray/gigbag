@@ -207,11 +207,10 @@ const isLegato = (note: model.Note, slurred: ReadonlySet<model.Beat>): boolean =
   note.slideOrigin !== null ||
   note.isLeftHandTapped ||
   note.beat.tap ||
-  note.isSlurDestination ||
   note.beat.isLegatoDestination ||
   slurred.has(note.beat)
 
-/** The beats inside a slur. alphaTab marks only the note a slur ends on. */
+/** The beats a slur passes over or ends on. alphaTab marks only the one note it ends on. */
 function beatsUnderSlurs(track: model.Track | undefined): ReadonlySet<model.Beat> {
   const under = new Set<model.Beat>()
   const notes = (track?.staves ?? [])
@@ -219,11 +218,14 @@ function beatsUnderSlurs(track: model.Track | undefined): ReadonlySet<model.Beat
     .flatMap((bar) => bar.voices)
     .flatMap((voice) => voice.beats)
     .flatMap((beat) => beat.notes)
-  for (const { beat, slurDestination } of notes) {
-    if (slurDestination === null) continue
-    const end = slurDestination.beat.absolutePlaybackStart
-    for (let next = beat.nextBeat; next !== null && next.absolutePlaybackStart < end; next = next.nextBeat) {
+  // From each end: it keeps its own origin, while an origin keeps only one of its ends.
+  for (const { beat: end, slurOrigin } of notes) {
+    if (slurOrigin === null) continue
+    under.add(end)
+    let next = slurOrigin.beat.nextBeat
+    while (next !== null && next.absolutePlaybackStart < end.absolutePlaybackStart) {
       under.add(next)
+      next = next.nextBeat
     }
   }
   return under
