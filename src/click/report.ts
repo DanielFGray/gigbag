@@ -84,5 +84,5 @@ const tendency = (meanMs: number): string => (Math.abs(meanMs) < 2 ? "centred" :
 
 const METER_FLOOR_DB = -60
 
-const MISSED_CLICK =
+export const MISSED_CLICK =
   "The mic did not hear the click, so it cannot time your notes. Play the click through speakers, not headphones, and turn it up."

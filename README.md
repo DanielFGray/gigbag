@@ -34,6 +34,22 @@ Without a score to grade against, `readTake` (`gigbag.js/charts/take`) reads the
 
 A mouse selects by dragging. On a touch screen a drag scrolls the page, so pass `selectByTap: true`: tapping a bar selects it, and tapping another extends the selection to it.
 
+## Score practice
+
+`ScorePractice` (`gigbag.js/player/score-practice`) goes under a score player. Listen counts in and clicks the selected bars (else the drawn `bars`, else the whole score) at the score's meter and tempo, hears the player, and shows the graded take; its design is [docs/design/score-practice.md](docs/design/score-practice.md). The app parses the score itself and hands the same object to both:
+
+```tsx
+const player = useScorePlayer({ source: { score }, bars })
+return (
+  <>
+    <div ref={player.host} />
+    <ScorePractice score={score} player={player} bars={bars} onTake={save} />
+  </>
+)
+```
+
+The app needs the `alphaTabAssets()` Vite plugin, which serves the capture worklet and the pitch worker. `TakeResult` (`gigbag.js/player/take-result`) draws a saved report. Both are unstyled: `parts` puts the app's classes on their elements. `bun run e2e:practice` checks a take in Chromium through a fake mic.
+
 ## Recording takes
 
 `bun run record` serves a page for recording the real-take test set ([score practice](docs/design/score-practice.md)): load a score file, select bars, record, and the audio (WAV), its details (JSON) and a copy of the score are written to `~/music/gigbag-takes` (or `GIGBAG_TAKES`). Open it at http://localhost:4391.
