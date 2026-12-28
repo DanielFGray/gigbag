@@ -102,6 +102,36 @@ const EDITS: ReadonlyArray<Edit> = [
     edited: "\\voice 3.3.1 | 5.3.1 \\voice 1.6.1 | 3.6.4",
   },
   {
+    name: "writeFret in a voice with nothing in it is drawn",
+    song: "\\voice 3.3.1 | 5.3.1 \\voice 1.6.1 |",
+    command: (score) => writeFret(beatOf(score, 1, 0, 1), 1, 3),
+    edited: "\\voice 3.3.1 | 5.3.1 \\voice 1.6.1 | 3.6.4",
+  },
+  {
+    name: "clearNotes in a voice with nothing in it is drawn",
+    song: "\\voice 3.3.1 | 5.3.1 \\voice 1.6.1 |",
+    command: (score) => clearNotes(beatOf(score, 1, 0, 1)),
+    edited: "\\voice 3.3.1 | 5.3.1 \\voice 1.6.1 | r.4",
+  },
+  {
+    name: "setDuration in a voice with nothing in it is drawn",
+    song: "\\voice 3.3.1 | 5.3.1 \\voice 1.6.1 |",
+    command: (score) => setDuration(beatOf(score, 1, 0, 1), Half),
+    edited: "\\voice 3.3.1 | 5.3.1 \\voice 1.6.1 | r.2",
+  },
+  {
+    name: "setDots in a voice with nothing in it is drawn",
+    song: "\\voice 3.3.1 | 5.3.1 \\voice 1.6.1 |",
+    command: (score) => setDots(beatOf(score, 1, 0, 1), 1),
+    edited: "\\voice 3.3.1 | 5.3.1 \\voice 1.6.1 | r.4{d}",
+  },
+  {
+    name: "setTuplet in a voice with nothing in it is drawn",
+    song: "\\voice 3.3.1 | 5.3.1 \\voice 1.6.1 |",
+    command: (score) => setTuplet(beatOf(score, 1, 0, 1), { numerator: 3, denominator: 2 }),
+    edited: "\\voice 3.3.1 | 5.3.1 \\voice 1.6.1 | r.4{tu 3}",
+  },
+  {
     name: "addNote puts a drum hit on a beat",
     song: "\\articulation K 36 \\articulation S 38 \\instrument percussion K.4 S.4",
     command: (score) => addNote(beatOf(score, 0, 0), hit(noteOf(score, 0, 1).percussionArticulation)),

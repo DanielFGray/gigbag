@@ -30,7 +30,8 @@ const CSS = `
 `
 
 function Page() {
-  const [tex] = useState(EMPTY_TAB)
+  // The app's text is what the editor last sent, as in a real app.
+  const [tex, setTex] = useState(EMPTY_TAB)
   return (
     <>
       <style>{CSS}</style>
@@ -38,6 +39,7 @@ function Page() {
       <TabEditor
         tex={tex}
         onChange={(next) => {
+          setTex(next)
           probe.tex = next
           probe.changes++
         }}
