@@ -75,10 +75,10 @@ describe("scoreTakeReport", () => {
     expect(report.notes).toEqual([0, 502, 1000, 1500])
   })
 
-  test("summarises each bar with its drift, counting an extra note in its nearest bar", () => {
+  test("summarises each bar with its drift, counting each extra note in its nearest bar", () => {
     const score = scoreOf("0.6.4 0.6.4 0.6.4 0.6.4 | 0.6.4 0.6.4 0.6.4 0.6.4")
-    // Bar 2 drags 38 ms; 3800 ms is extra, after the last note of bar 2.
-    const played = [0, 500, 1000, 1500, 2038, 2538, 3038, 3538, 3800]
+    // Bar 2 drags 38 ms; 1250 ms is extra inside bar 1, and 3750 and 3900 ms are extra after the last note of bar 2.
+    const played = [0, 500, 1000, 1250, 1500, 2038, 2538, 3038, 3538, 3750, 3900]
     const report = reportOf(score, played, band(10, 25))
 
     const summary = (extra: number) => ({
@@ -91,10 +91,10 @@ describe("scoreTakeReport", () => {
       notHeard: 0,
     })
     expect(report.bars).toEqual([
-      { bar: 0, ...summary(0), driftMs: 0 },
-      { bar: 1, ...summary(1), driftMs: 38 },
+      { bar: 0, ...summary(1), driftMs: 0 },
+      { bar: 1, ...summary(2), driftMs: 38 },
     ])
-    expect(report.whole.extra).toBe(1)
+    expect(report.whole.extra).toBe(3)
     expect(report.notes).toEqual(played)
   })
 
