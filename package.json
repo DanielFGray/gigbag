@@ -57,6 +57,7 @@
     "e2e:player": "bun scripts/player-e2e/run.ts",
     "e2e:practice": "bun scripts/practice-e2e/run.ts",
     "e2e:record": "bun scripts/record-e2e/run.ts",
+    "e2e:editor": "bun scripts/editor-e2e/run.ts",
     "record": "bun scripts/record-takes/run.ts"
   },
   "peerDependencies": {
