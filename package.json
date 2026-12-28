@@ -37,6 +37,10 @@
     "./click/*": {
       "types": "./dist/click/*.d.ts",
       "default": "./dist/click/*.js"
+    },
+    "./editor/*": {
+      "types": "./dist/editor/*.d.ts",
+      "default": "./dist/editor/*.js"
     }
   },
   "scripts": {
