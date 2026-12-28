@@ -165,7 +165,8 @@ describe("scoreClicks", () => {
   test("a grouping written in the score wins, and carries on to later bars it fits", () => {
     const tex =
       "\\ts 7 8 \\beaming (16 2 2 2 2 2 2 2) \\beaming (8 2 3 2) r.16 | r.16 | \\ts 4 4 r.16 | \\ts 4 4 \\beaming (8 3 3 2) r.16"
-    // The coarser rule groups the 7/8 bar, though the finer one is written first. Carried into 4/4, which it does not fill, 2+3+2 would accent beat 2. 3+3+2 eighths puts a group start between quarter clicks.
+    // The coarser rule groups the 7/8 bar, though the finer one is written first. Carried into 4/4, which it
+    // does not fill, 2+3+2 would accent beat 2. 3+3+2 eighths puts a group start between quarter clicks.
     expect(accentsOf(tex, [7, 7, 4, 4]).bars).toEqual(["x.x..x.", "x.x..x.", "x...", "x..x"])
   })
 
