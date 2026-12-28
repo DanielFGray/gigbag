@@ -9,6 +9,7 @@
  */
 import { midi } from "@coderline/alphatab";
 import { countInBeats } from "../click/click.js";
+import { MERGE_SECONDS } from "../click/listener.js";
 import { beatGroups, clickOptionsOfTimeSignature } from "../click/timing.js";
 import { barTimeSignature, TICKS_PER_QUARTER, ticksPerBeatOf } from "./score-bars.js";
 /** The onsets of `track` over `bars`, in play order. Empty when the run never plays. */
@@ -51,6 +52,18 @@ export function scoreOnsets(score, options) {
     }
     return onsets;
 }
+/** Onsets that the listener hears as one note, in time order: each within MERGE_SECONDS of the group's first. */
+export function attackGroups(written) {
+    const groups = [];
+    for (const onset of [...written].sort((a, b) => a.atMs - b.atMs)) {
+        const last = groups.at(-1);
+        if (last === undefined || onset.atMs - last[0].atMs >= MERGE_SECONDS * 1000)
+            groups.push([onset]);
+        else
+            last.push(onset);
+    }
+    return groups;
+}
 /**
  * The click for a run of `bars` at `speed`, as the score counts it: each bar's
  * meter gives its clicks (`clickOptionsOfTimeSignature`: a compound meter
@@ -83,14 +96,10 @@ export function scoreClicks(score, options) {
     const beats = fullCountIn - pickUpBeats;
     const startSeconds = fullCountIn * secondsPerBeat - time(first.start + pickUpTicks) / 1000;
     const clicks = slices.slice(from, to + 1).flatMap((slice) => {
-        const { beatsPerBar, ticksPerClick, accents } = clickOfBar(slice);
-        const pickUp = slice.masterBar.isAnacrusis;
-        const length = slice.end - slice.start;
-        const first = pickUp ? length % ticksPerClick : 0;
-        const count = Math.min(beatsPerBar, Math.ceil((length - first) / ticksPerClick));
-        return Array.from({ length: count }, (_, n) => ({
-            seconds: startSeconds + time(slice.start + first + n * ticksPerClick) / 1000,
-            accent: !pickUp && accents.includes(n),
+        const { accents } = clickOfBar(slice);
+        return clickTicksOf(slice).map((tick, n) => ({
+            seconds: startSeconds + time(tick) / 1000,
+            accent: !slice.masterBar.isAnacrusis && accents.includes(n),
         }));
     });
     return {
@@ -98,6 +107,27 @@ export function scoreClicks(score, options) {
         startSeconds,
         clicks,
     };
+}
+/** The bars of a run in play order, counted like `scoreOnsets`; the last one's `endMs` is where the run ends. */
+export function scoreRunBars(score, options) {
+    const run = playRun(score, options);
+    if (run === undefined)
+        return [];
+    const { slices, from, to, time } = run;
+    return slices.slice(from, to + 1).map((slice) => ({
+        bar: slice.masterBar.index,
+        startMs: time(slice.start),
+        endMs: time(slice.end),
+        beatsMs: clickTicksOf(slice).map(time),
+    }));
+}
+/** The ticks a bar's clicks fall on. A pick-up bar's are counted back from its end. */
+function clickTicksOf(slice) {
+    const { beatsPerBar, ticksPerClick } = clickOfBar(slice);
+    const length = slice.end - slice.start;
+    const first = slice.masterBar.isAnacrusis ? length % ticksPerClick : 0;
+    const count = Math.min(beatsPerBar, Math.ceil((length - first) / ticksPerClick));
+    return Array.from({ length: count }, (_, n) => slice.start + first + n * ticksPerClick);
 }
 /** A bar's clicks: how many, how far apart in ticks, and which are accented. */
 function clickOfBar({ masterBar: bar }) {
@@ -118,10 +148,12 @@ const startsOf = (lengths) => lengths.map((_, i) => lengths.slice(0, i).reduce((
 function playRun(score, { track, bars, speed }) {
     const played = playScore(score, track);
     const slices = played.masterBars;
-    const from = slices.findIndex((slice) => slice.masterBar.index === bars.first);
+    const from = bars === undefined ? 0 : slices.findIndex((slice) => slice.masterBar.index === bars.first);
     if (from === -1)
         return undefined;
-    const to = slices.findIndex((slice, i) => i >= from && slice.masterBar.index === bars.last);
+    const to = bars === undefined
+        ? slices.length - 1
+        : slices.findIndex((slice, i) => i >= from && slice.masterBar.index === bars.last);
     if (to === -1)
         return undefined;
     const first = slices[from];

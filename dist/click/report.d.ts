@@ -29,3 +29,4 @@ export declare const tightBandMs: (hits: ReadonlyArray<Pick<Hit, "gapMs">>, band
  * band at least, and otherwise the widest offset rounded up to 10 ms.
  */
 export declare const chartRangeMs: (hits: ReadonlyArray<Pick<Hit, "offsetMs" | "gapMs">>, band?: Band) => number;
+export declare const MISSED_CLICK = "The mic did not hear the click, so it cannot time your notes. Play the click through speakers, not headphones, and turn it up.";

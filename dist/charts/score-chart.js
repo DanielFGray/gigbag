@@ -2,7 +2,7 @@ import { keyOfChords } from "./lyrics.js";
 import { noteInKey } from "./numeral.js";
 import { TICKS_PER_QUARTER } from "./score-bars.js";
 import { beatTicks, inferChords } from "./score-chords.js";
-import { spell } from "./spelling.js";
+import { spell, unchanged } from "./spelling.js";
 /**
  * The score as chords over lyrics, or null when it has neither. The chords are
  * the ones the author named when they cover at least half the bars played;
@@ -150,16 +150,6 @@ function layout(played, chords, lines) {
     sectionsBefore(Infinity);
     chordLinesBefore(Infinity);
     return out.join("\n");
-}
-/**
- * True when `name` sounds no different from the chord before it: the same name,
- * or a power chord on its root, which only leaves out the third.
- */
-export function unchanged(sounding, name) {
-    if (name === sounding)
-        return true;
-    const next = spell(name);
-    return /^[A-G][#b]?5$/.test(name) && spell(sounding)?.root === next?.root;
 }
 /** The master bars in playing order: one level of repeats, with alternate endings. */
 export function playedBars(score) {

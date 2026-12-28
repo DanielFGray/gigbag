@@ -1,6 +1,6 @@
 # Take rhythm
 
-`readTake` (charts/take) turns the note times of a recording played to the click into a rhythm: a slash staff in alphaTex, in the meters of the bars played. The notes say when; the reading decides which grid each beat was played on.
+`readTake` (charts/take) turns the note times of a recording played to the click into a rhythm: a slash staff in alphaTex, in the meters of the bars played. The notes say when; the reading decides which grid each beat was played on. Each written note then gets its pitches (see Pitches), and the whole is written as tab (see Tab).
 
 ## Beats and grids
 
@@ -26,6 +26,52 @@ The delay is found with the same costs: of the delays within half a 16th of the 
 ## Unsure beats
 
 A beat is unsure when a reading that puts its notes elsewhere costs little more than the chosen one. `readTake` reports these beats in `unsureBeats`, for an app to show. Nothing in the kit shows them yet.
+
+## Pitches
+
+`onsetPitches` (charts/onset-pitches) gives each written note its pitches: a single note, a two-note shape or a chord of three or more. It takes the note times `readTake` reports (`onsetsMs`) and the notes basic-pitch transcribed from the take's audio (`transcribeTake`, the worker score practice uses), both on the same clock: `transcribeTake` removes the measured latency, so the caller removes it from `onsetsMs`.
+
+basic-pitch also reports overtones of the notes played, as notes of their own:
+
+- On a single-line instrument (bass, voice) each onset keeps its loudest note.
+- Otherwise a note an overtone above a kept one is dropped when it is quiet enough. An octave is dropped only when well under the lower note's loudness, because played octaves are common and mostly louder than their overtones. The other overtones are dropped whenever they are quieter than the lower note: they reach nearly its loudness, and each would change the chord's name.
+- A note far quieter than the onset's loudest is dropped, whatever its interval: the model also reports stray notes that are no overtone.
+
+The model writes a semitone step, a slur or a repeated note as one note going on. An onset with no note starting at it takes the notes sounding through it, at the pitch their contour has there.
+
+Limits, measured on SoundFont renders (the thresholds await the real-take set):
+
+- A quiet played octave reads as an overtone, and a loud octave overtone as a played note: the two overlap, and neither loudness nor length tells them apart.
+- In a chord of five or six notes the model often reports nothing for the upper strings.
+- The release of the note before can be heard as a new note.
+
+Drum takes need a model that tells the drums apart; there is none here.
+
+## Tab
+
+`takeTab` (charts/take-tab) writes a reading as a tab staff: the rhythm of the slash staff, the pitches of each note, a string and fret for each, and the [name of each chord](#chord-names) above it. The slash staff says when a note was attacked. The tab also says when it stopped.
+
+### Note ends and rests
+
+A note's end is where basic-pitch stops hearing the last of its pitches (`soundsMs`). Where that is a 16th or more before the next note (or the end of the bar), the note is written to the grid point nearest its end, on the grid of its beat, and a rest follows. A shorter gap is how a player lets a note go, so the note holds. A note longer than one value continues as tied notes.
+
+The model hears a note as long as it sounds, release included. On the SoundFont renders a note's end is at most about 40 ms early and up to 250 ms late. So a rest is written where there is one to hear, often shorter than the score had it, and a short rest after a ringing note reads as held.
+
+An onset with no heard pitch is a dead note, held to the next note.
+
+### Strings and frets
+
+`fingering` (charts/fingering) chooses them for the whole take together, as the least-cost path through the hand positions that can play each note or chord. It costs moving the hand, moving across strings, stretching past a power chord's two frets, skipping a string, and playing high on the neck. A shape past four frets or four fingers is used only when nothing else holds the notes. Several paths often sound the same pitches: where a fretted note and an open string tie, the tab may not be the one the player used.
+
+A note with no pitch to play does not move the hand. The tuning is the track's. Pitches it cannot hold together are left out and reported in `leftOut`, lower pitches kept.
+
+## Chord names
+
+`nameChord` (charts/chord-name) names a set of three or more notes. `takeTab` writes the names above the tab's chords, and `takeTex` (charts/take) above a slash staff's notes, both in alphaTex's `ch` beat property. A name is written where it changes the chord sounding, as in worked-out chords: a note with no name does not end a chord, and a power chord on its root is no change.
+
+The namer is the reverse of `spell`: it spells every root with every quality it knows and takes the simplest spelling that holds exactly the notes heard. Simplest means, in cost: a plainer suffix, fewer tones the name has and the notes lack (a missing 5th costs most), and the root in the bass. So C E G A is C6 over a C and Am7 over an A. On a tie the root nearest above the bass wins. A lowest note outside the chord above it is a slash bass (C/D), when every tone of that chord sounds, in three notes or more.
+
+Altered chords (7b9, 7#5) are not in the list: their notes get no name, or the name of a chord over a bass outside it. A 7th chord played without its 3rd, a common guitar shape, gets no name either (E B D, C G Bb). The song's key is not used, so roots and sharps or flats are spelled as charts usually write them.
 
 ## Limits
 

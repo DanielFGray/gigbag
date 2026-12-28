@@ -10,6 +10,7 @@ A student plays a passage of an alphaTab score to the click. The kit grades each
 - `readTake` (charts/take, designed in [take-rhythm.md](take-rhythm.md)) writes a take in the same bars and groups: it takes each bar's meter (`barTimeSignature` reads one from a score), writes `\ts`, and ties a note rather than hide a group's start.
 - The click engine's AudioContext is the one clock. The engine measures latency on it. alphaTab stays silent during a take.
 - A take's audio stays in the browser until the player saves the take. A saved take keeps its audio (see Saved audio).
+- The engine keeps the take's loudness envelope at 100 values a second on the click's clock from the first beat after the count-in, with the speaker-to-mic latency removed: one 6-bit dBFS level each 10 ms in a base64url string (6 KB a minute), which cannot be played back as audio. `Take.envelope` carries it; with a missed click, the browser's latency estimate is removed instead.
 - The engine's `Captured` events carry the raw mic blocks, for the grader in the browser. The developer take recorder (`bun run record`) writes them out as WAV, lossless, to the developer's own computer, to build the real-take test set.
 
 ## Saved audio
@@ -17,6 +18,14 @@ A student plays a passage of an alphaTab score to the click. The kit grades each
 A saved take keeps what the player sounded like: a teacher listens back, and a later grader can grade it again.
 
 **The kit** encodes the captured blocks to mono Opus at about 32 kbit/s (about 0.25 MB a minute). The audio starts at the report's time zero, with the measured latency already taken out, so a note time in the report is a position in the audio. The mic hears the click, so the recording holds it too. The kit stores and uploads nothing.
+
+`encodeOpus` (click/opus) takes a `RecordedTake` and gives one Ogg Opus file:
+
+- Ogg, because it states the encoder's lead-in and the true length, so a decoder gives the take back to the sample. WebKit plays it from iOS 18.4.
+- The browser encodes (WebCodecs `AudioEncoder`; the kit writes the Ogg pages itself). Safari has it from 26. A browser without it fails the call, and the app saves the report without audio.
+- A take with no measured latency fails too: it has no report to line up with.
+- Everything before time zero is cut: the count-in, and the start of a first note played early.
+- A browser resamples a 44.1 kHz take to Opus's 48 kHz; Chromium's audio is then about 0.7 ms late.
 
 The rest is the app's. These are dfg.rocks' rules.
 
@@ -71,14 +80,21 @@ The rest is the app's. These are dfg.rocks' rules.
 
 ## Pitch
 
-- A pitch is **tracked**, not checked. basic-pitch runs in a worker on the finished take, and gives notes, chords and pitch contours. Each written onset gets: right or wrong pitch (for a chord, which of its notes sounded), whether a bend or slide reached its target, vibrato width, and cents sharp or flat. The expected pitches filter out basic-pitch's overtone false notes (+12, +19, +24, +28 semitones).
+- A pitch is **tracked**, not checked. basic-pitch runs in a browser module worker (`charts/pitch-worker`, started by `transcribeTake` in `charts/take-pitch`) on the finished take, on TensorFlow's wasm backend only; the Vite plugin serves the worker and its model and wasm files under `/gigbag/pitch/`. It gives notes, chords and pitch contours, with the contour read in cents from basic-pitch's one-third-semitone grid (its constant one-bin offset removed against equal temperament).
+- `gradePitch` (`charts/score-pitch`) gives each written onset: right or wrong pitch (for a chord, which of its notes sounded, which are missing and which were extra), whether a bend or slide reached its target (within 50 cents), vibrato width (peak-to-peak cents after a straight-line trend and attack/release frames are removed), and cents sharp or flat from the written or bend/slide target. The expected pitches filter out the false notes basic-pitch reports at overtones of a written pitch. Onsets that share a played note (a grace note and its beat) are heard together.
+  - **Glides** are the written movements of a sounding note: bends, slides and slides in. The pitches between a glide's start and target are not wrong notes; a slide in from nowhere may start up to 5 semitones away, on its approach side only. The onset a sound starts from carries all of its glides, because a legato slide's destination and a tied note start no onset. A chain of slides must reach each target in order. Tuning uses the contour from the last landing, so a slide back cannot reuse its starting note.
+  - Each heard pitch belongs to one written pitch in the attack. A bend heard only at its target can stand in for the starting note unless another chord tone owns that pitch. In that case the bending string must reach the target on its own contour.
+  - basic-pitch often reports a glide's arrival as a second note. It counts for the glide when it starts within the onset's written duration, even if the listener took it for an extra attack. A note at a later written attack goes to the glide only when that attack does not write its pitch, and either the note starts clearly before the attack or the glide is written to sound on past it.
+  - A legato onset that was "not heard" is graded from the notes around where it was due on the student's own pulse. Its timing stays "not heard". With no note there it has no pitch grade, because silence does not show a wrong pitch. A missed onset has none either.
 - The release covers guitar (single notes, chords, bends, slides, vibrato), piano and voice. Bass is a best effort. Drum tracks are graded for timing only.
-- Pitch evidence is an extra match cost in the alignment, which helps in repetitive passages.
+- Pitch evidence is an extra match cost in the alignment (`charts/score-align`, `pitchMatcher`): `attachPitches` ties transcribed notes to played note times, `alignTake` takes them as `PlayedNote`, and a pair whose heard pitch disagrees with its written pitch costs extra. If only possible overtones remain, the written notes count as missing. An attack without any transcription adds no pitch cost.
 - **Live:** a small instant tracker (YIN-style, single notes) draws a pitch trace while the student plays, and powers the tuner. It is feedback only: the grade always comes from basic-pitch. It answers at most 65 ms after a string starts. It runs only while a part shows its readings (up to 100 a second); they stay out of the take, and only the newest 30 seconds are kept, so a long session costs no more than a short one.
 
 ## Report
 
-The kit returns plain, JSON-serializable data with a version number, and stores nothing; the app saves it, with the audio beside it (see Saved audio). It covers the whole piece, each bar (with drift) and each rhythm figure (ranked worst first). It includes every played note's time and the take's loudness envelope (about 100 values a second), so a saved take can be drawn again. A report from before pitch existed reads "timing only".
+The kit returns plain, JSON-serializable data with a version number, and stores nothing; the app saves it, with the audio beside it (see Saved audio). It covers the whole piece, each bar (with drift) and each rhythm figure (ranked worst first). It names the run it was played over (track, bars, speed) and lists, for each written onset of that run, the note played for it, its drift, placement and grade. It includes every played note's time and the take's loudness envelope (about 100 values a second), so a saved take can be drawn again. It carries each onset's pitch grade when the app passes in `gradePitch`'s results. A report from before pitch existed reads "timing only".
+
+Figures rank worst first by the fraction of their played and missed onsets that fall in the ok band, then the fraction that fall in the tight band. A missed onset counts as in neither band, since skipping a written note is worse than playing it late; a legato onset that was not heard is not evidence either way, since it may have sounded without an attack, so a figure with no played and no missed onset ranks after every figure with timing evidence. A figure must occur at least twice to be listed: one chance occurrence is not a figure to work on. An extra note counts in the bar of the nearest written onset, since it has no written bar of its own. The bar counts of the result views go by the same rule (in a repeat, that onset's pass), and the lane draws an extra played outside its bar at the bar's edge.
 
 ## Display
 
@@ -89,6 +105,12 @@ The kit returns plain, JSON-serializable data with a version number, and stores 
   - **Zoomed bar**: one bar large, in both views.
 - No result relies on colour alone. On the score, colour is a secondary cue, and a missed note gets an X head.
 - Open: how a wrong pitch shows. It will be decided by prototyping with real recordings.
+
+The kit draws this in two parts. `ScorePractice` runs the take and grades it; `TakeResult` draws any report, a saved one included, and reads nothing but the report and the score. No view aligns a take again.
+
+On the score, each played note takes the colour of its grade and a missed note gets an X head. A tab staff has no note heads, so a missed note also gets a ✕ above its beat. A legato note that was not heard gets no mark. The marks stay until the next take starts. A key under the view switch names the shapes.
+
+A take ends by itself once the mic has passed the run's last bar. Stop before that grades nothing. A take whose count-in latency could not be measured (headphones) is not graded, and says to use speakers. A take whose pitch cannot be read is graded on timing alone, and says so.
 
 ## Sources
 

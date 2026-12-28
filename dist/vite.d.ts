@@ -1,4 +1,4 @@
-import type { Plugin } from "vite";
+import { type Plugin } from "vite";
 /**
  * Serves the files alphaTab fetches by URL at run time under `/alphatab/`, and
  * keeps Vite from pre-bundling alphaTab.
@@ -20,6 +20,10 @@ import type { Plugin } from "vite";
  * `CAPTURE_WORKLET_PATH`. A worklet falls under `script-src`, and a file on the
  * app's own origin is covered by `'self'`, so the app's
  * Content-Security-Policy needs no change.
+ *
+ * The pitch worker is bundled once and its model and wasm files are served
+ * beside it under `/gigbag/pitch/`, at the paths `transcribeTake` asks the
+ * worker for.
  *
  * `/alphatab/alphaTab.js` is the UMD build: alphaTab falls back to it through
  * `core.scriptFile` when it cannot start a module worker, and loads it with

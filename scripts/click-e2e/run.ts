@@ -18,7 +18,9 @@ import { join } from "node:path"
 import { chromium, type Page } from "playwright-core"
 import { CAPTURE_WORKLET_PATH, captureWorkletSource } from "../../src/click/capture-worklet.ts"
 import { ACCENT_GAIN, BEAT_GAIN } from "../../src/click/click.ts"
+import { ENVELOPE_FLOOR_DB, type Envelope, envelopeDb } from "../../src/click/envelope.ts"
 import { drum, mix, mixClick, noise, SAMPLE_RATE } from "../../src/click/synth.ts"
+import { toWav } from "./wav.ts"
 
 const BPM = 100
 const PATTERN_MS = [-20, -10, 0, 10, 20, 5, -5, 0]
@@ -105,6 +107,17 @@ try {
     console.log(`listening on: ${device}; status: ${await text(page, "status")}`)
     if (chosen !== undefined && device !== chosen.label) failures.push(`listened on ${device}, not ${chosen.label}`)
 
+    const envelope = JSON.parse(await text(page, "envelope")) as Envelope
+    const envelopeLevels = envelopeDb(envelope)
+    const loudest = Math.max(...envelopeLevels)
+    console.log(
+      `envelope: ${envelope.levels.length} levels at ${envelope.rateHz}/s, loudest ${loudest.toFixed(1)} dBFS`,
+    )
+    if (envelope.rateHz !== 100) failures.push(`envelope runs at ${envelope.rateHz} values/s, not 100`)
+    if (envelope.levels.length < 800) failures.push(`envelope has only ${envelope.levels.length} levels`)
+    if (loudest < -20) failures.push(`envelope never heard the fake mic (loudest ${loudest.toFixed(1)} dBFS)`)
+    if (!envelopeLevels.some((value) => value === ENVELOPE_FLOOR_DB)) failures.push("envelope never reached silence")
+
     const offsets = await page.$$eval("circle[data-offset-ms]", (marks) =>
       marks.map((mark) => Number((mark as SVGElement).dataset.offsetMs)),
     )
@@ -174,23 +187,4 @@ function syntheticTake(): Float32Array {
     signal[i]! += 0.25 * fade * Math.sin(2 * Math.PI * 110 * seconds)
   }
   return signal
-}
-
-/** 16-bit mono PCM. */
-function toWav(samples: Float32Array, sampleRate: number): Buffer {
-  const out = Buffer.alloc(44 + samples.length * 2)
-  out.write("RIFF", 0)
-  out.writeUInt32LE(36 + samples.length * 2, 4)
-  out.write("WAVEfmt ", 8)
-  out.writeUInt32LE(16, 16)
-  out.writeUInt16LE(1, 20)
-  out.writeUInt16LE(1, 22)
-  out.writeUInt32LE(sampleRate, 24)
-  out.writeUInt32LE(sampleRate * 2, 28)
-  out.writeUInt16LE(2, 32)
-  out.writeUInt16LE(16, 34)
-  out.write("data", 36)
-  out.writeUInt32LE(samples.length * 2, 40)
-  samples.forEach((s, i) => out.writeInt16LE(Math.round(Math.max(-1, Math.min(1, s)) * 32767), 44 + i * 2))
-  return out
 }

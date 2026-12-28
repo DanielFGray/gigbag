@@ -41,13 +41,16 @@ export type ScoreOnsetOptions = {
      * Master bars, counted from 0. The run starts the first time playback
      * enters `first` and ends the first time it leaves `last`, so a repeat
      * inside the run plays as written, and a run inside a repeat plays once.
+     * Left out, the run is the whole score as it plays, a repeat at its end included.
      */
-    readonly bars: BarSpan;
+    readonly bars?: BarSpan;
     /** The practice speed: 1 is the score's tempo, 0.5 half of it. */
     readonly speed: number;
 };
 /** The onsets of `track` over `bars`, in play order. Empty when the run never plays. */
 export declare function scoreOnsets(score: model.Score, options: ScoreOnsetOptions): ReadonlyArray<ScoreOnset>;
+/** Onsets that the listener hears as one note, in time order: each within MERGE_SECONDS of the group's first. */
+export declare function attackGroups(written: ReadonlyArray<ScoreOnset>): ReadonlyArray<ReadonlyArray<ScoreOnset>>;
 /**
  * The click for a run of `bars` at `speed`, as the score counts it: each bar's
  * meter gives its clicks (`clickOptionsOfTimeSignature`: a compound meter
@@ -66,3 +69,14 @@ export declare function scoreOnsets(score: model.Score, options: ScoreOnsetOptio
  * a whole number of count-in bars. An off-beat pick-up starts between clicks.
  */
 export declare function scoreClicks(score: model.Score, options: ScoreOnsetOptions): Clicks | undefined;
+/** One bar as the run plays it; a repeat lists its bar once for each pass. Times are ms after the run's first beat. */
+export type RunBar = {
+    /** The master bar, counted from 0. */
+    readonly bar: number;
+    readonly startMs: number;
+    readonly endMs: number;
+    /** Where the click falls in this bar. */
+    readonly beatsMs: ReadonlyArray<number>;
+};
+/** The bars of a run in play order, counted like `scoreOnsets`; the last one's `endMs` is where the run ends. */
+export declare function scoreRunBars(score: model.Score, options: ScoreOnsetOptions): ReadonlyArray<RunBar>;

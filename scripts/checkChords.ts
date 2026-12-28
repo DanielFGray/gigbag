@@ -23,9 +23,9 @@ import { readFileSync, statSync } from "node:fs"
 import { basename, join, resolve } from "node:path"
 import { parseArgs } from "node:util"
 import { noteInKey } from "../src/charts/numeral.ts"
-import { namedChords, playedBars, unchanged } from "../src/charts/score-chart.ts"
+import { namedChords, playedBars } from "../src/charts/score-chart.ts"
 import { beatTicks, inferChords } from "../src/charts/score-chords.ts"
-import { spell, type PitchClass } from "../src/charts/spelling.ts"
+import { unchanged, spell, type PitchClass } from "../src/charts/spelling.ts"
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,

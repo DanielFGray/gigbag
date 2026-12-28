@@ -604,6 +604,11 @@ export function createScorePlayer(api, options = {}, now = () => performance.now
             options.onNotationChange?.(next);
         },
         clearSelection: dropSelection,
+        redraw: () => {
+            if (state.status !== "ready" || api.score === null)
+                return;
+            api.renderer.renderScore(api.score, api.tracks.map((track) => track.index));
+        },
         selectBars: (span) => {
             tappedBar = null;
             select(span);

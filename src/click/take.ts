@@ -1,4 +1,5 @@
 import type { ClickEvent } from "./engine.ts"
+import { EMPTY_ENVELOPE, type Envelope } from "./envelope.ts"
 import { type Hit, placeHit, type Subdivision } from "./timing.ts"
 
 /**
@@ -20,6 +21,12 @@ export interface Take {
   readonly missedClick: boolean
   /** Each note's `atMs` (the Note event). */
   readonly notesMs: ReadonlyArray<number>
+  /**
+   * The mic's loudness on the click's clock, 100 values a second from the
+   * first beat after the count-in, with the latency removed (Envelope in
+   * envelope.ts). A partial 100 ms chunk at the end is not delivered.
+   */
+  readonly envelope: Envelope
   readonly dropouts: number
   /** Why the engine stopped, in words for the player. */
   readonly failure: string | null
@@ -33,6 +40,7 @@ export const NEW_TAKE: Take = {
   reportedLatencyMs: null,
   missedClick: false,
   notesMs: [],
+  envelope: EMPTY_ENVELOPE,
   dropouts: 0,
   failure: null,
 }
@@ -45,6 +53,8 @@ export const takeStep = (take: Take, event: ClickEvent): Take => {
       return { ...take, device: event.device, reportedLatencyMs: event.reportedLatencyMs }
     case "Level":
       return { ...take, level: event.peak }
+    case "Envelope":
+      return { ...take, envelope: { ...take.envelope, levels: take.envelope.levels + event.levels } }
     case "MeasuredLatency":
       return { ...take, latencyMs: event.latencyMs }
     case "MissedClick":

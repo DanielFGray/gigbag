@@ -1,13 +1,16 @@
 /**
- * Renders the soundfont fixture set from its alphaTex sources.
+ * Renders a fixture set from its alphaTex sources: `soundfont` (guitar clips
+ * for the SoundFont tests, the default) or `pitch` (guitar and piano takes for
+ * pitch tracking).
  *
- * Each `<name>.atex` in test/fixtures/soundfont is read by alphaTab, generated
- * into a MIDI file, and rendered dry by fluidsynth with a guitar SoundFont at
- * 44.1 kHz. The render is mixed to mono, trimmed after its last audible sample
- * plus a short tail, and written beside the source as `<name>.wav`.
+ * Each `<name>.atex` in test/fixtures/<set> is read by alphaTab, generated into
+ * a MIDI file, and rendered dry by fluidsynth with a SoundFont at 44.1 kHz. The
+ * render is mixed to mono, trimmed after its last audible sample plus a short
+ * tail, and written beside the source as `<name>.wav`.
  *
- * Usage: bun scripts/makeSoundfontFixtures.ts <soundfont.sf2>
- * (GeneralUser GS was used for the committed clips; see ATTRIBUTIONS.md.)
+ * Usage: bun scripts/makeSoundfontFixtures.ts <soundfont.sf2> [soundfont|pitch]
+ * (GeneralUser GS was used for the committed clips except pitch/chords,
+ * which always uses alphaTab’s bundled Sonivox; see ATTRIBUTIONS.md.)
  */
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -16,16 +19,16 @@ import { midi } from "@coderline/alphatab"
 import { readPhrase } from "../src/charts/phrase.ts"
 import { readWav, renderMidi, SAMPLE_RATE } from "./soundfont.ts"
 
-const FIXTURES = join(import.meta.dir, "../test/fixtures/soundfont")
 /** Sound quieter than this is trailing silence, not the clip. */
 const SILENCE = 1e-4
 /** Silence kept after the last audible sample so a release is not clipped abruptly. */
 const TAIL_SECONDS = 0.05
 
-const soundfont = process.argv[2]
-if (!soundfont) throw new Error("usage: bun scripts/makeSoundfontFixtures.ts <soundfont.sf2>")
+const [soundfont, set = "soundfont"] = process.argv.slice(2)
+if (!soundfont) throw new Error("usage: bun scripts/makeSoundfontFixtures.ts <soundfont.sf2> [soundfont|pitch]")
+const FIXTURES = join(import.meta.dir, "../test/fixtures", set)
 
-const scratch = mkdtempSync(join(tmpdir(), "soundfont-fixtures-"))
+const scratch = mkdtempSync(join(tmpdir(), `${set}-fixtures-`))
 try {
   const names = readdirSync(FIXTURES)
     .filter((file) => file.endsWith(".atex"))
@@ -36,7 +39,11 @@ try {
     const midiPath = join(scratch, `${name}.mid`)
     writeFileSync(midiPath, midiOf(tex))
     const wavPath = join(scratch, `${name}.wav`)
-    await renderMidi(midiPath, soundfont, wavPath, { dry: true, gain: 1, sampleRate: SAMPLE_RATE })
+    const instrument =
+      set === "pitch" && name === "chords"
+        ? join(import.meta.dir, "../node_modules/@coderline/alphatab/dist/soundfont/sonivox.sf2")
+        : soundfont
+    await renderMidi(midiPath, instrument, wavPath, { dry: true, gain: 1, sampleRate: SAMPLE_RATE })
     const audio = trim(readWav(readFileSync(wavPath)))
     const bytes = monoWav(audio, SAMPLE_RATE)
     writeFileSync(join(FIXTURES, `${name}.wav`), bytes)

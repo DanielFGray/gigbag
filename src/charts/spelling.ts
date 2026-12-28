@@ -325,6 +325,16 @@ function readSuffix(suffix: string): Suffix | null {
   }
 }
 
+/**
+ * True when `name` sounds no different from the chord before it: the same name,
+ * or a power chord on its root, which only leaves out the third.
+ */
+export function unchanged(sounding: string, name: string): boolean {
+  if (name === sounding) return true
+  const next = spell(name)
+  return /^[A-G][#b]?5$/.test(name) && spell(sounding)?.root === next?.root
+}
+
 /** Reads a letter A-G with an optional accidental, as a root or a slash bass. */
 function readNote(text: string, at: number): { pitchClass: PitchClass; end: number; letter: string } | null {
   const natural = NATURALS[text[at]!]
