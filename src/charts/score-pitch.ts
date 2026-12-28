@@ -1,7 +1,8 @@
 import { model } from "@coderline/alphatab"
+import { MERGE_SECONDS } from "../click/listener.ts"
 import type { PitchNote } from "./pitch-notes.ts"
 import type { Alignment, PlayedNote } from "./score-align.ts"
-import type { ScoreOnset } from "./score-onsets.ts"
+import { attackGroups, type ScoreOnset } from "./score-onsets.ts"
 
 /**
  * Pitch grading for a take (docs/design/score-practice.md, "Pitch"): basic-pitch
@@ -22,12 +23,16 @@ export interface OnsetPitch {
   readonly cents: number | null
   /** Peak-to-peak width of the detrended pitch contour, in cents; null for a note with no contour. */
   readonly vibratoCents: number | null
-  /** For a written bend or slide, whether its target pitch was reached; null for other notes. */
+  /**
+   * For a written bend or slide, whether its target pitch was reached; null for
+   * other notes. A legato slide is reported by the onset it starts from, and a
+   * chain of them only when every note of it was reached.
+   */
   readonly targetReached: boolean | null
 }
 
-/** Overtone false notes basic-pitch reports above a low note, in semitones. */
-const OVERTONE_SEMITONES: ReadonlyArray<number> = [12, 19, 24, 28]
+/** Overtone false notes basic-pitch reports above a low note, in semitones: the 2nd to the 8th harmonic. */
+const OVERTONE_SEMITONES: ReadonlyArray<number> = [12, 19, 24, 28, 31, 34, 36]
 
 /** How far a transcribed note may start from the played note it belongs to. */
 const NOTE_WINDOW_MS = 120
@@ -38,76 +43,102 @@ const TARGET_TOLERANCE_CENTS = 50
 /** A contour needs this many frames before its vibrato width means anything. */
 const MIN_VIBRATO_FRAMES = 5
 
+/**
+ * How far below or above its written pitch a slide in from nowhere may start,
+ * in semitones: about one hand position. A pitch in that range is the slide
+ * moving, not a wrong note.
+ */
+const SLIDE_IN_SEMITONES = 5
+
+/** A note that still sounds this long after an onset sounds through it, rather than ends at it. */
+const SOUNDS_THROUGH_MS = 40
+
+/** Attacks closer together than this are one played note, so a note this far before an attack is not that attack. */
+const SAME_ATTACK_MS = MERGE_SECONDS * 1000
+
 /** What a pair whose heard pitch disagrees with its written pitch costs in the alignment, in ms of offset change. */
 export const PITCH_MISMATCH_COST_MS = 120
 
-/**
- * The written pitch effects of an onset: a bend from the written pitch to a
- * higher target, or a slide into the written pitch. `from` is where the sound
- * starts, so pitches from it to the target are part of the effect.
- */
-type WrittenTarget = {
+/** A written movement of pitch inside one sounding note: a bend, a slide, or a slide in. */
+type Glide = {
+  /** The pitch of the onset that moves. */
   readonly pitch: number
-  readonly kind: "bend" | "slide"
-  readonly target: number
   readonly from: number
+  readonly target: number
+  /**
+   * Whether the target heard alone also shows that `pitch` was played: a bend
+   * may be transcribed at its target only, and a grace note is too short to be
+   * transcribed before the note it slides to.
+   */
+  readonly standsIn: boolean
 }
 
-const writtenTargets = (onset: ScoreOnset): ReadonlyArray<WrittenTarget> => {
-  const targets: Array<WrittenTarget> = []
-  const add = (target: WrittenTarget) => {
-    if (
-      !targets.some(
-        (t) =>
-          t.pitch === target.pitch && t.kind === target.kind && t.target === target.target && t.from === target.from,
-      )
-    ) {
-      targets.push(target)
+/**
+ * The glides of an onset, in the order they are played. A legato slide's
+ * destination and a tied note start no onset of their own, so the glides that
+ * lead to them or are written on them belong to the onset they sound from.
+ */
+function glidesOf(onset: ScoreOnset): ReadonlyArray<Glide> {
+  const glides: Array<Glide> = []
+  for (const note of onset.beats.flatMap((beat) => beat.notes)) {
+    const pitch = note.realValueWithoutHarmonic
+    if (note.isTieDestination || note.isDead || !onset.pitches.includes(pitch)) continue
+    if (note.slideOrigin !== null) {
+      glides.push({ pitch, from: note.slideOrigin.realValueWithoutHarmonic, target: pitch, standsIn: true })
+    }
+    if (note.slideInType !== model.SlideInType.None) {
+      const side = note.slideInType === model.SlideInType.IntoFromBelow ? -1 : 1
+      glides.push({ pitch, from: pitch + side * SLIDE_IN_SEMITONES, target: pitch, standsIn: true })
+    }
+    const isGrace = note.beat.graceType !== model.GraceType.None
+    let from = pitch
+    for (let part: model.Note | null = note; part !== null; part = nextPart(part)) {
+      const at = part.realValueWithoutHarmonic
+      if (continuesSlide(part) && !part.isTieDestination) glides.push({ pitch, from, target: at, standsIn: isGrace })
+      const maxBend = part.bendPoints?.reduce((max, point) => Math.max(max, point.value), 0) ?? 0
+      if (part.bendType !== model.BendType.None && maxBend > 0) {
+        glides.push({ pitch, from: at, target: at + maxBend / 2, standsIn: isGrace || at === pitch })
+      }
+      from = at
     }
   }
-  for (const beat of onset.beats) {
-    for (const note of beat.notes) {
-      if (note.isTieDestination || note.isDead) continue
-      const pitch = note.realValueWithoutHarmonic
-      if (!onset.pitches.includes(pitch)) continue
-      const maxBend = note.bendPoints?.reduce((max, point) => Math.max(max, point.value), 0) ?? 0
-      if (note.bendType !== model.BendType.None && maxBend > 0) {
-        add({ pitch, kind: "bend", target: pitch + maxBend / 2, from: pitch })
-      }
-      if (note.slideOrigin !== null || note.slideInType !== model.SlideInType.None) {
-        add({
-          pitch,
-          kind: "slide",
-          target: pitch,
-          from: note.slideOrigin?.realValueWithoutHarmonic ?? pitch,
-        })
-      }
-    }
-  }
-  return targets
+  return glides
 }
 
-/** The pitches a heard note starting at this onset may have: the written pitch, or a bend/slide target. */
-function acceptedByPitch(onset: ScoreOnset): Map<number, Set<number>> {
-  const targets = writtenTargets(onset)
+/** Whether a note is the destination of a legato slide, which sounds on from the slide's first note. */
+const continuesSlide = (note: model.Note) => note.slideOrigin?.slideOutType === model.SlideOutType.Legato
+
+/** The written note that a sounding note goes on as, by a legato slide or a tie. */
+const nextPart = (note: model.Note) =>
+  note.slideOutType === model.SlideOutType.Legato ? note.slideTarget : note.tieDestination
+
+/** Every pitch a glide starts at, passes or reaches, as the nearest notes a transcription may name. */
+function pitchesOf({ from, target }: Glide): ReadonlyArray<number> {
+  const low = Math.floor(Math.min(from, target))
+  const high = Math.ceil(Math.max(from, target))
+  return Array.from({ length: high - low + 1 }, (_, i) => low + i)
+}
+
+/** What onsets heard as one attack may sound like. */
+type Expected = {
+  /** For each written pitch, the pitches that show it was played. */
+  readonly accepted: ReadonlyMap<number, ReadonlySet<number>>
+  readonly allAccepted: ReadonlySet<number>
+  /** The pitches of the glides: heard as the note moves, not wrong notes. */
+  readonly moving: ReadonlySet<number>
+}
+
+function expectedOf(onsets: ReadonlyArray<ScoreOnset>): Expected {
   const accepted = new Map<number, Set<number>>()
-  for (const pitch of onset.pitches) {
-    const set = new Set<number>([pitch])
-    for (const target of targets) if (target.pitch === pitch) set.add(Math.round(target.target))
-    accepted.set(pitch, set)
+  const moving = new Set<number>()
+  for (const onset of onsets) {
+    for (const pitch of onset.pitches) if (!accepted.has(pitch)) accepted.set(pitch, new Set([pitch]))
+    for (const glide of glidesOf(onset)) {
+      if (glide.standsIn) accepted.get(glide.pitch)!.add(Math.round(glide.target))
+      for (const pitch of pitchesOf(glide)) moving.add(pitch)
+    }
   }
-  return accepted
-}
-
-/** Semitones from a bend's or slide's starting pitch to its target, inclusive: heard as it moves, not a wrong note. */
-function transitionalPitches(onset: ScoreOnset): ReadonlySet<number> {
-  const pitches = new Set<number>()
-  for (const target of writtenTargets(onset)) {
-    const lo = Math.min(target.from, target.target)
-    const hi = Math.max(target.from, target.target)
-    for (let pitch = Math.ceil(lo); pitch <= Math.floor(hi); pitch++) pitches.add(pitch)
-  }
-  return pitches
+  return { accepted, allAccepted: new Set([...accepted.values()].flatMap((set) => [...set])), moving }
 }
 
 /** Drops basic-pitch's overtone false notes: heard pitches an overtone above a written pitch and not written themselves. */
@@ -122,28 +153,18 @@ export const dropOvertones = (heard: ReadonlyArray<number>, expected: ReadonlyAr
 /**
  * The extra cost, in ms, of pairing heard pitches with a group of written
  * onsets: 0 when no pitch was heard or they agree, and `PITCH_MISMATCH_COST_MS`
- * times the disagreeing share of the pitches when they do not. The group's
- * accepted pitches, fundamentals and targets are prepared once here by the
- * returned matcher.
+ * times the disagreeing share of the pitches when they do not. What the group
+ * may sound like is prepared once here for the returned matcher.
  */
 export function pitchMatcher(onsets: ReadonlyArray<ScoreOnset>): (heard: ReadonlyArray<number> | undefined) => number {
-  const accepted = new Map<number, Set<number>>()
-  const fundamentals = new Set<number>()
-  for (const onset of onsets) {
-    for (const [pitch, set] of acceptedByPitch(onset)) {
-      accepted.set(pitch, new Set([...(accepted.get(pitch) ?? []), ...set]))
-      fundamentals.add(pitch)
-      for (const p of set) fundamentals.add(p)
-    }
-  }
-  const fundamentalList = [...fundamentals]
-  const allAccepted = new Set([...accepted.values()].flatMap((set) => [...set]))
+  const { accepted, allAccepted, moving } = expectedOf(onsets)
+  const fundamentals = [...allAccepted]
   return (heard) => {
     if (heard === undefined || heard.length === 0) return 0
-    const filtered = dropOvertones(heard, fundamentalList)
+    const filtered = dropOvertones(heard, fundamentals)
     if (filtered.length === 0) return 0
-    const missing = [...accepted].filter(([, set]) => !filtered.some((pitch) => set.has(pitch))).length
-    const extra = filtered.filter((pitch) => !allAccepted.has(pitch)).length
+    const missing = [...accepted.values()].filter((set) => !filtered.some((pitch) => set.has(pitch))).length
+    const extra = filtered.filter((pitch) => !allAccepted.has(pitch) && !moving.has(pitch)).length
     if (missing === 0 && extra === 0) return 0
     return PITCH_MISMATCH_COST_MS * Math.min(1, (missing + extra) / Math.max(accepted.size + extra, 1))
   }
@@ -184,108 +205,159 @@ export function attachPitches(
   })
 }
 
+/** A moment notes are heard at: a group of onsets, played or due as a legato group no attack was heard for, or an extra attack. */
+type Attack = {
+  readonly atMs: number
+  /** Empty for an extra attack. */
+  readonly onsets: ReadonlyArray<ScoreOnset>
+  readonly expected: Expected
+}
+
 /**
  * Grades each aligned onset of a take from its transcribed notes. `notes` are
  * on the same clock as the alignment's `playedMs` (after latency). Onsets that
  * share a played note (a grace note and its beat) are heard together, so a
- * pitch written in one is not an extra note for another. Unplayed onsets grade
+ * pitch written in one is not an extra note for another.
+ *
+ * A legato onset that was "not heard" made no attack for the listener, but
+ * basic-pitch may still hear its pitch: it is graded from the notes around
+ * where it was due on the student's own pulse. When none is found there it
+ * grades null, as silence does not show a wrong pitch. A missed onset grades
  * null.
  */
 export function gradePitch(
   alignment: Pick<Alignment, "onsets" | "extra">,
   notes: ReadonlyArray<PitchNote>,
 ): ReadonlyArray<OnsetPitch | null> {
-  const onsets = alignment.onsets
-  const groups = Map.groupBy(
-    onsets.filter((onset) => onset.playedMs !== null),
-    (onset) => onset.playedMs!,
-  )
+  const aligned = new Map(alignment.onsets.map((onset) => [onset.written, onset]))
+  const due: Array<Attack> = []
+  const played: Array<Attack> = []
+  const attackOf = new Map<ScoreOnset, Attack>()
+  for (const onsets of attackGroups(alignment.onsets.map((onset) => onset.written))) {
+    const first = onsets.map((written) => aligned.get(written)!).find((onset) => onset.status !== "missed")
+    if (first === undefined) continue
+    const atMs = first.playedMs ?? first.written.atMs + first.driftMs
+    const attack = { atMs, onsets, expected: expectedOf(onsets) }
+    ;(first.playedMs === null ? due : played).push(attack)
+    for (const written of onsets) attackOf.set(written, attack)
+  }
   // The extra attacks take their own notes, so none counts against the onset beside it.
-  const playedMs = [...new Set([...groups.keys(), ...alignment.extra])]
-  const byPlayed = notesByPlayed(playedMs, notes)
-  const attached = new Map(playedMs.map((atMs, i) => [atMs, byPlayed[i]!]))
-  const taken = new Set(byPlayed.flat())
+  const extras = alignment.extra.map((atMs): Attack => ({ atMs, onsets: [], expected: expectedOf([]) }))
+  const attacks = [...due, ...played, ...extras]
+  const attached = new Map(
+    notesByPlayed(
+      attacks.map((attack) => attack.atMs),
+      notes,
+    ).map((own, i) => [attacks[i]!, own]),
+  )
+  const glided = notesOfGlides(attached, notes)
+  const inGlide = new Set([...glided.values()].flat())
 
-  return onsets.map((onset) => {
-    if (onset.playedMs === null) return null
-    const group = groups.get(onset.playedMs)!.map((member) => member.written)
-    const targets = writtenTargets(onset.written)
-    const accepted = acceptedByPitch(onset.written)
-    let heard = attached.get(onset.playedMs)!
-    if (heard.length === 0) {
-      // A legato destination or a long slide may have no note starting at the onset: use a note still sounding through it.
-      const endMs = onset.playedMs + Math.max(60, onset.written.durationMs)
-      heard = notes.filter(
+  return alignment.onsets.map(({ written, status }) => {
+    if (status === "missed") return null
+    const attack = attackOf.get(written)!
+    const { allAccepted, moving } = attack.expected
+    const own = attached.get(attack)!
+    const ofGlide = glided.get(attack) ?? []
+    // The overtones of a glide's note are heard at the attack beside it too.
+    const fundamentals = [...allAccepted, ...own.filter((note) => inGlide.has(note)).map((note) => note.pitch)]
+    let atAttack = own.filter((note) => !inGlide.has(note))
+    if (atAttack.length === 0) {
+      // A legato destination may have no note starting at the onset: use a note still sounding through it.
+      atAttack = notes.filter(
         (note) =>
-          note.atMs <= onset.playedMs! + NOTE_WINDOW_MS &&
-          note.atMs + note.durationMs >= onset.playedMs! - 20 &&
-          note.atMs + note.durationMs >= onset.playedMs! + Math.min(40, endMs - onset.playedMs!) &&
-          matchesAny(note, accepted),
+          note.atMs <= attack.atMs + NOTE_WINDOW_MS &&
+          note.atMs + note.durationMs >= attack.atMs + SOUNDS_THROUGH_MS &&
+          allAccepted.has(note.pitch),
       )
     }
-    // A slide or bend may be transcribed as a second note at its target, well after the onset.
-    if (targets.length > 0) {
-      const reachable = new Set(targets.map((t) => Math.round(t.target)))
-      const settled = notes.filter(
-        (note) =>
-          reachable.has(note.pitch) &&
-          !taken.has(note) &&
-          note.atMs > onset.playedMs! + NOTE_WINDOW_MS &&
-          note.atMs <= onset.playedMs! + onset.written.durationMs,
-      )
-      heard = [...heard, ...settled]
-    }
-    const groupAccepted = new Set(
-      group.flatMap((written) => [...acceptedByPitch(written).values()].flatMap((set) => [...set])),
+    const kept = new Set(
+      dropOvertones(
+        atAttack.map((note) => note.pitch),
+        fundamentals,
+      ),
     )
-    const heardPitches = dropOvertones(
-      heard.map((note) => note.pitch),
-      [...groupAccepted],
-    )
-    const filteredHeard = heard.filter((note) => heardPitches.includes(note.pitch))
-    const transitional = new Set(group.flatMap((written) => [...transitionalPitches(written)]))
+    const heard = [...new Set([...atAttack.filter((note) => kept.has(note.pitch)), ...ofGlide])]
+    if (heard.length === 0 && status === "not heard") return null
+
+    const glides = glidesOf(written)
     const sounded: Array<number> = []
     const missing: Array<number> = []
     const cents: Array<number> = []
     const widths: Array<number> = []
-    for (const [pitch, set] of accepted) {
-      const matched = filteredHeard.filter((note) => set.has(note.pitch))
-      if (matched.length > 0) {
-        sounded.push(pitch)
-        const target = targets.find((t) => t.pitch === pitch)?.target ?? pitch
-        const best = matched.reduce((a, b) =>
-          Math.abs(b.pitch * 100 + median(b.contourCents) - target * 100) <
-          Math.abs(a.pitch * 100 + median(a.contourCents) - target * 100)
-            ? b
-            : a,
-        )
-        cents.push(best.pitch * 100 + median(best.contourCents) - target * 100)
-        const width = vibratoWidth(best.contourCents)
-        if (width !== null) widths.push(width)
-      } else missing.push(pitch)
+    for (const [pitch, accepted] of expectedOf([written]).accepted) {
+      if (!heard.some((note) => accepted.has(note.pitch))) {
+        missing.push(pitch)
+        continue
+      }
+      sounded.push(pitch)
+      const ownGlides = glides.filter((glide) => glide.pitch === pitch)
+      const target = ownGlides.at(-1)?.target ?? pitch
+      const pitches = new Set([...accepted, ...ownGlides.flatMap(pitchesOf)])
+      const centsOff = (note: PitchNote) => note.pitch * 100 + median(note.contourCents) - target * 100
+      const best = heard
+        .filter((note) => pitches.has(note.pitch))
+        .reduce((a, b) => (Math.abs(centsOff(b)) < Math.abs(centsOff(a)) ? b : a))
+      cents.push(centsOff(best))
+      const width = vibratoWidth(best.contourCents)
+      if (width !== null) widths.push(width)
     }
-    const extra = [...new Set(filteredHeard.map((note) => note.pitch))].filter(
-      (pitch) => !groupAccepted.has(pitch) && !transitional.has(pitch),
+    const extra = [...new Set(heard.map((note) => note.pitch))].filter(
+      (pitch) => !allAccepted.has(pitch) && !moving.has(pitch),
     )
-    const verdict = missing.length === 0 && extra.length === 0 ? "right" : "wrong"
-    let targetReached: boolean | null = null
-    if (targets.length > 0) {
-      targetReached = targets.every((target) => heardAnyPitchNear(filteredHeard, target.target, TARGET_TOLERANCE_CENTS))
-    }
     return {
-      verdict,
+      verdict: missing.length === 0 && extra.length === 0 ? "right" : "wrong",
       sounded: sounded.sort((a, b) => a - b),
       missing: missing.sort((a, b) => a - b),
       extra: extra.sort((a, b) => a - b),
       cents: cents.length === 0 ? null : median(cents),
       vibratoCents: widths.length === 0 ? null : median(widths),
-      targetReached,
+      targetReached:
+        glides.length === 0
+          ? null
+          : glides.every((glide) => heardAnyPitchNear(heard, glide.target, TARGET_TOLERANCE_CENTS)),
     }
   })
 }
 
-const matchesAny = (note: PitchNote, accepted: Map<number, Set<number>>): boolean =>
-  [...accepted.values()].some((set) => set.has(note.pitch))
+/**
+ * The notes that belong to each attack's glides though they start after it: a
+ * slide or bend may be transcribed as a second note once it settles. Such a
+ * note starts while the glide's onset is written to sound, at a pitch the
+ * glide passes. One tied to a later written attack goes to the glide only when
+ * that attack does not write its pitch, and either the note starts clearly
+ * before the attack or the glide is written to sound on past it.
+ */
+function notesOfGlides(
+  attached: ReadonlyMap<Attack, ReadonlyArray<PitchNote>>,
+  notes: ReadonlyArray<PitchNote>,
+): ReadonlyMap<Attack, ReadonlyArray<PitchNote>> {
+  const ownerOf = new Map([...attached].flatMap(([attack, own]) => own.map((note) => [note, attack] as const)))
+  const glided = new Map<Attack, ReadonlyArray<PitchNote>>()
+  for (const attack of attached.keys()) {
+    const { onsets, expected } = attack
+    if (expected.moving.size === 0) continue
+    const soundsMs = Math.max(...onsets.map((onset) => onset.durationMs))
+    const writtenEndMs = onsets[0]!.atMs + soundsMs
+    const belongs = (note: PitchNote) => {
+      const owner = ownerOf.get(note)
+      if (owner === undefined || owner.onsets.length === 0) return true
+      if (owner === attack || owner.expected.allAccepted.has(note.pitch)) return false
+      return note.atMs < owner.atMs - SAME_ATTACK_MS || owner.onsets[0]!.atMs < writtenEndMs - SAME_ATTACK_MS
+    }
+    glided.set(
+      attack,
+      notes.filter(
+        (note) =>
+          expected.moving.has(note.pitch) &&
+          note.atMs > attack.atMs &&
+          note.atMs <= attack.atMs + soundsMs &&
+          belongs(note),
+      ),
+    )
+  }
+  return glided
+}
 
 /** Whether any contour frame of the heard notes reaches within `toleranceCents` of `target` (a MIDI number). */
 function heardAnyPitchNear(notes: ReadonlyArray<PitchNote>, target: number, toleranceCents: number): boolean {

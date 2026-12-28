@@ -13,7 +13,7 @@
  */
 import { MERGE_SECONDS } from "../click/listener.ts"
 import { fitDrift } from "./score-drift.ts"
-import type { ScoreOnset } from "./score-onsets.ts"
+import { attackGroups, type ScoreOnset } from "./score-onsets.ts"
 import { rhythmLabels } from "./score-rhythm.ts"
 import { pitchMatcher } from "./score-pitch.ts"
 
@@ -80,7 +80,7 @@ const MAX_SLIP_MS = 15_000
 export function alignTake(played: ReadonlyArray<TakeNote>, written: ReadonlyArray<ScoreOnset>): Alignment {
   const playedNotes = played.map((note): PlayedNote => (typeof note === "number" ? { atMs: note } : note))
   const playedMs = playedNotes.map((note) => note.atMs)
-  const groups = groupsOf(written)
+  const groups = attackGroups(written)
   const onBeat = new Set(
     rhythmLabels(written).flatMap((label, i) => (label.place === "on the beat" ? [written[i]!] : [])),
   )
@@ -130,17 +130,6 @@ export function alignTake(played: ReadonlyArray<TakeNote>, written: ReadonlyArra
 }
 
 type Group = ReadonlyArray<ScoreOnset>
-
-/** Onsets that the listener hears as one note: each within MERGE_SECONDS of the group's first. */
-function groupsOf(written: ReadonlyArray<ScoreOnset>): ReadonlyArray<Group> {
-  const groups: Array<Array<ScoreOnset>> = []
-  for (const onset of [...written].sort((a, b) => a.atMs - b.atMs)) {
-    const last = groups.at(-1)
-    if (last === undefined || onset.atMs - last[0]!.atMs >= MERGE_SECONDS * 1000) groups.push([onset])
-    else last.push(onset)
-  }
-  return groups
-}
 
 /** The note a group got, and the onset of the group it is timed from. */
 type Match = { readonly note: number; readonly anchor: ScoreOnset }

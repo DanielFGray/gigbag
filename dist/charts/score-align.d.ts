@@ -1,4 +1,4 @@
-import type { ScoreOnset } from "./score-onsets.ts";
+import { type ScoreOnset } from "./score-onsets.ts";
 export type AlignedOnset = {
     readonly written: ScoreOnset;
     /** "not heard" is a legato onset with no note: it may have been played without an attack. */

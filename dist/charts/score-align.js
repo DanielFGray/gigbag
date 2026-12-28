@@ -13,6 +13,7 @@
  */
 import { MERGE_SECONDS } from "../click/listener.js";
 import { fitDrift } from "./score-drift.js";
+import { attackGroups } from "./score-onsets.js";
 import { rhythmLabels } from "./score-rhythm.js";
 import { pitchMatcher } from "./score-pitch.js";
 /** What an onset left unplayed, or a note left over, costs, in ms of offset change. */
@@ -41,7 +42,7 @@ const MAX_SLIP_MS = 15_000;
 export function alignTake(played, written) {
     const playedNotes = played.map((note) => (typeof note === "number" ? { atMs: note } : note));
     const playedMs = playedNotes.map((note) => note.atMs);
-    const groups = groupsOf(written);
+    const groups = attackGroups(written);
     const onBeat = new Set(rhythmLabels(written).flatMap((label, i) => (label.place === "on the beat" ? [written[i]] : [])));
     const matches = matchGroups(playedNotes, groups);
     const matched = matches.flatMap((match) => match === undefined
@@ -79,18 +80,6 @@ export function alignTake(played, written) {
     }));
     const used = new Set(matches.map((match) => match?.note));
     return { onsets: written.map((onset) => aligned.get(onset)), extra: playedMs.filter((_, j) => !used.has(j)) };
-}
-/** Onsets that the listener hears as one note: each within MERGE_SECONDS of the group's first. */
-function groupsOf(written) {
-    const groups = [];
-    for (const onset of [...written].sort((a, b) => a.atMs - b.atMs)) {
-        const last = groups.at(-1);
-        if (last === undefined || onset.atMs - last[0].atMs >= MERGE_SECONDS * 1000)
-            groups.push([onset]);
-        else
-            last.push(onset);
-    }
-    return groups;
 }
 /**
  * The cheapest chain of pairs, as each group's match. A take with no pairs

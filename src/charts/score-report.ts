@@ -16,7 +16,7 @@ export const SCORE_TAKE_REPORT_VERSION = 1
 /** A rhythm figure must occur at least this many times to be listed: one chance occurrence is not a figure to work on. */
 export const MIN_FIGURE_COUNT = 2
 
-/** `gradePitch`'s results, one per aligned onset (null where unplayed); absent, the report reads "timing only". */
+/** `gradePitch`'s results, one per aligned onset (null where there is no grade); absent, the report reads "timing only". */
 export type PitchResults = ReadonlyArray<OnsetPitch | null>
 
 /** What the report records for a whole piece, one bar or one rhythm figure. */

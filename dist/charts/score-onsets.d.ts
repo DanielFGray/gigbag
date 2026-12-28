@@ -48,6 +48,8 @@ export type ScoreOnsetOptions = {
 };
 /** The onsets of `track` over `bars`, in play order. Empty when the run never plays. */
 export declare function scoreOnsets(score: model.Score, options: ScoreOnsetOptions): ReadonlyArray<ScoreOnset>;
+/** Onsets that the listener hears as one note, in time order: each within MERGE_SECONDS of the group's first. */
+export declare function attackGroups(written: ReadonlyArray<ScoreOnset>): ReadonlyArray<ReadonlyArray<ScoreOnset>>;
 /**
  * The click for a run of `bars` at `speed`, as the score counts it: each bar's
  * meter gives its clicks (`clickOptionsOfTimeSignature`: a compound meter

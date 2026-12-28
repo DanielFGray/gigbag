@@ -9,6 +9,7 @@
  */
 import { midi } from "@coderline/alphatab";
 import { countInBeats } from "../click/click.js";
+import { MERGE_SECONDS } from "../click/listener.js";
 import { beatGroups, clickOptionsOfTimeSignature } from "../click/timing.js";
 import { barTimeSignature, TICKS_PER_QUARTER, ticksPerBeatOf } from "./score-bars.js";
 /** The onsets of `track` over `bars`, in play order. Empty when the run never plays. */
@@ -50,6 +51,18 @@ export function scoreOnsets(score, options) {
         }
     }
     return onsets;
+}
+/** Onsets that the listener hears as one note, in time order: each within MERGE_SECONDS of the group's first. */
+export function attackGroups(written) {
+    const groups = [];
+    for (const onset of [...written].sort((a, b) => a.atMs - b.atMs)) {
+        const last = groups.at(-1);
+        if (last === undefined || onset.atMs - last[0].atMs >= MERGE_SECONDS * 1000)
+            groups.push([onset]);
+        else
+            last.push(onset);
+    }
+    return groups;
 }
 /**
  * The click for a run of `bars` at `speed`, as the score counts it: each bar's
