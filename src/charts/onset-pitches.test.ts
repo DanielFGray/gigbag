@@ -31,6 +31,12 @@ describe("onsetPitches", () => {
     ])
   })
 
+  test("drops a stray quiet note that is no overtone of the one played", () => {
+    // From the five-over-four SoundFont render: a short D4 at half the loudness of the A3 played there.
+    const notes = [note(1080, 62, 0.36), note(1173, 57, 0.72)]
+    expect(onsetPitches([1200], notes, { singleLine: false })).toEqual([{ pitches: [57], shape: "single" }])
+  })
+
   test("a single-line instrument keeps the loudest note, which need not be the lowest", () => {
     const notes = [note(0, 28, 0.35), note(0, 40, 0.7), note(0, 47, 0.6)]
     expect(onsetPitches([0], notes, { singleLine: true })).toEqual([{ pitches: [40], shape: "single" }])

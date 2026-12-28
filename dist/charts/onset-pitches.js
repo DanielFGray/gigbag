@@ -6,7 +6,7 @@ const OCTAVE_OVERTONE_SHARE = 0.72;
  * reads it nearly as loud as its root, and it would rename the chord.
  */
 const OVERTONE_SHARE = 1;
-/** A note quieter than this share of the onset's loudest is noise or a ring from before. */
+/** A note quieter than this share of the onset's loudest is a stray one, at an overtone interval or not. */
 const QUIETEST_SHARE = 0.55;
 /**
  * The pitches of each onset, or null where no note was heard. `onsetsMs` (in

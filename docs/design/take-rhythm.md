@@ -34,8 +34,8 @@ A beat is unsure when a reading that puts its notes elsewhere costs little more 
 basic-pitch also reports overtones of the notes played, as notes of their own:
 
 - On a single-line instrument (bass, voice) each onset keeps its loudest note.
-- Otherwise a note an overtone above a kept one is dropped when it is quiet enough. An octave is dropped under 0.72 of the lower note's loudness, because played octaves are common and mostly louder than that. The other overtones are dropped whenever they are quieter than the lower note: they reach nearly its loudness, and each would change the chord's name.
-- A note under 0.55 of the onset's loudest is dropped.
+- Otherwise a note an overtone above a kept one is dropped when it is quiet enough. An octave is dropped only when well under the lower note's loudness, because played octaves are common and mostly louder than their overtones. The other overtones are dropped whenever they are quieter than the lower note: they reach nearly its loudness, and each would change the chord's name.
+- A note far quieter than the onset's loudest is dropped, whatever its interval: the model also reports stray notes that are no overtone.
 
 The model writes a semitone step, a slur or a repeated note as one note going on. An onset with no note starting at it takes the notes sounding through it, at the pitch their contour has there.
 
