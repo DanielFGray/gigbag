@@ -5,30 +5,11 @@
  * Browser only.
  */
 import { Effect, Option, Schema } from "effect"
-
-const Recorded = Schema.Struct({
-  audio: Schema.instanceOf(Blob),
-  sampleRate: Schema.Finite,
-  audioStartFrame: Schema.Finite,
-  click: Schema.Struct({
-    countIn: Schema.Struct({
-      beats: Schema.Finite,
-      beatsPerBar: Schema.Finite,
-      accents: Schema.Array(Schema.Finite),
-      secondsPerBeat: Schema.Finite,
-    }),
-    startFrame: Schema.Finite,
-    clickFrames: Schema.Array(Schema.Finite),
-  }),
-  latency: Schema.Struct({ measuredMs: Schema.NullOr(Schema.Finite), reportedMs: Schema.NullOr(Schema.Finite) }),
-  device: Schema.NullOr(Schema.String),
-  dropouts: Schema.Finite,
-  notesMs: Schema.Array(Schema.Finite),
-})
+import { RecordedTake } from "../click/recording.ts"
 
 const EditorTake = Schema.Struct({
   /** What `TakeRecorder.finish` gave. */
-  recorded: Recorded,
+  recorded: RecordedTake,
   /** The track it was played for, as an index into the score's tracks. */
   track: Schema.Finite,
   /** The bars it was played over, from 0, both ends included. */

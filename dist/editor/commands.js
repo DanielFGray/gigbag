@@ -304,10 +304,11 @@ export function pasteBar(staff, index, copy) {
 /**
  * The command that replaces the first voice of the bar at `index` of `staff`
  * with a copied bar's, as accepting a bar of a take's draft does. The bar keeps
- * its time signature, which must be the copy's, and its other voices. Chord
- * names come with it. A note tied from the bar before is struck where that bar
- * no longer ends on it, and a tie the copied score carries into its next bar is
- * made again where the score's next bar begins with that note.
+ * its time signature, which must be the copy's, its other voices, and its
+ * automations (the track's instrument and mix changes): none of the copy's come
+ * with it. Chord names do. A note tied from the bar before is struck where that
+ * bar no longer ends on it. The score's next bar begins on a tie only where the
+ * copied score ties into its own next bar and the written bar ends on the note.
  */
 export function writeBar(staff, index, copy) {
     return {
@@ -329,6 +330,13 @@ export function writeBar(staff, index, copy) {
                 const chord = beat.chordId === null ? undefined : from.chords?.get(beat.chordId);
                 if (chord)
                     beat.chordId = adoptChord(staff, chord);
+                beat.automations = [];
+            }
+            for (const { automations, playbackStart } of voice.beats) {
+                if (automations.length === 0)
+                    continue;
+                const at = source.beats.findLast((beat) => beat.playbackStart <= playbackStart) ?? source.beats[0];
+                at.automations = [...at.automations, ...automations];
             }
             voice.beats = source.beats;
             const before = staff.bars[index - 1]?.voices[0].beats.at(-1)?.notes ?? [];
@@ -338,11 +346,10 @@ export function writeBar(staff, index, copy) {
             }
             const tied = from.bars[copy.bar + 1]?.voices[0].beats[0].notes.filter((n) => n.isTieDestination) ?? [];
             const next = staff.bars[index + 1]?.voices[0].beats[0].notes ?? [];
-            for (const { string, fret } of tied) {
-                const note = next.find((n) => n.string === string && n.fret === fret);
-                if (note)
-                    note.isTieDestination = true;
-            }
+            const last = voice.beats.at(-1).notes;
+            const holds = (notes, { string, fret }) => notes.some((n) => n.string === string && n.fret === fret);
+            for (const note of next)
+                note.isTieDestination = holds(tied, note) && holds(last, note);
         },
     };
 }
