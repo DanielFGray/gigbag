@@ -11,7 +11,7 @@
  * after the checks in checks.ts pass; a take that fails them is retried once.
  *
  * Usage: bun scripts/take-fixtures/run.ts <soundfont.sf2> [take ...]
- * (GeneralUser GS for the line takes; bundled Sonivox for the chord take.
+ * (Pass GeneralUser GS for the line takes; the chord take always uses bundled Sonivox.
  * See ATTRIBUTIONS.md.) It needs /usr/bin/chromium, or
  * CHROMIUM=<path>.
  */
@@ -25,7 +25,7 @@ import type { ScoreTakeReport } from "../../src/charts/score-report.ts"
 import type { Envelope } from "../../src/click/envelope.ts"
 import { mix, mixClick, noise, SAMPLE_RATE } from "../../src/click/synth.ts"
 import { toWav } from "../click-e2e/wav.ts"
-import { readWav, renderMidi } from "../soundfont.ts"
+import { readWav, renderMidi, SONIVOX } from "../soundfont.ts"
 import { servePage } from "../serve-page.ts"
 import { midiOf, PAD_SECONDS } from "./midi.ts"
 import { FIXTURES, saveTake, scoreNote } from "./save.ts"
@@ -176,7 +176,8 @@ async function renderNotes(onsets: ReadonlyArray<ScoreOnset>, take: TakeModel, b
     const midiPath = join(scratch, "take.mid")
     writeFileSync(midiPath, file.toBinary())
     const wavPath = join(scratch, "take.wav")
-    await renderMidi(midiPath, soundfont, wavPath, { dry: true, gain: 1, sampleRate: SAMPLE_RATE })
+    const instrument = take.score === "chords" ? SONIVOX : soundfont
+    await renderMidi(midiPath, instrument, wavPath, { dry: true, gain: 1, sampleRate: SAMPLE_RATE })
     return readWav(readFileSync(wavPath))
   } finally {
     rmSync(scratch, { recursive: true, force: true })

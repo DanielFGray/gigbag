@@ -1,5 +1,10 @@
 /** Renders MIDI through fluidsynth with a SoundFont, and reads the WAV renders. */
 
+import { join } from "node:path"
+
+/** The bundled SoundFont used for strummed chord fixtures. */
+export const SONIVOX = join(import.meta.dir, "../node_modules/@coderline/alphatab/dist/soundfont/sonivox.sf2")
+
 /** Sample rate of the renders the onset check and fixture set use. */
 export const SAMPLE_RATE = 44100
 
