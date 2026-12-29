@@ -507,4 +507,9 @@ describe("guessKey", () => {
     // The brackets may hold a group: without F and its C the key would read as Bb.
     expect(guessKey("(F Bb C F)")).toBe("F")
   })
+
+  test("counts a chord whose numbers name no tone the kit knows", () => {
+    // Without the two C chords, F and G alone read as F.
+    expect(guessKey("Cadd6 F G Cadd6")).toBe("C")
+  })
 })
