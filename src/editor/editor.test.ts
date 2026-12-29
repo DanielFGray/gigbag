@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { model } from "@coderline/alphatab"
+import { exporter, importer, model } from "@coderline/alphatab"
 import { scoreOf, SONG, stateOf } from "../../test/score.ts"
 import type { ScoreCommand } from "./change.ts"
 import { addNote, insertBar, removeBeat, removeNote, setFret } from "./commands.ts"
@@ -22,6 +22,16 @@ function fretted(string: number, fret: number): model.Note {
 }
 
 describe("ScoreEditor", () => {
+  test("a note added after another score was loaded is saved to Guitar Pro beside the notes already there", () => {
+    const editor = new ScoreEditor(scoreOf(String.raw`3.3.4 5.3.4 r.2`))
+    // alphaTab counts its ids from 0 again for each score it loads.
+    scoreOf(String.raw`1.1.4`)
+    editor.do(addNote(editor.score.tracks[0]!.staves[0]!.bars[0]!.voices[0]!.beats[2]!, fretted(4, 7)))
+    const saved = importer.ScoreLoader.loadScoreFromBytes(new exporter.Gp7Exporter().export(editor.score))
+    const beats = saved.tracks[0]!.staves[0]!.bars[0]!.voices[0]!.beats
+    expect(beats.map((beat) => beat.notes.map((note) => note.fret))).toEqual([[3], [5], [7]])
+  })
+
   test("applies a command and records it as the newest edit", () => {
     const editor = new ScoreEditor(scoreOf(SONG))
     expect(editor.canUndo).toBe(false)

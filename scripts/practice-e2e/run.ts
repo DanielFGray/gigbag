@@ -13,8 +13,6 @@
  * CHROMIUM=<path>. SHOTS=<folder> saves screenshots at two widths.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
-import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { chromium } from "playwright-core"
@@ -22,8 +20,8 @@ import type { Envelope } from "../../src/click/envelope.ts"
 import type { ScoreTakeReport } from "../../src/charts/score-report.ts"
 import { MARK_COLOURS, MISSED_TEXT } from "../../src/charts/take-marks.ts"
 import { mix, mixClick, noise, pluck, SAMPLE_RATE } from "../../src/click/synth.ts"
-import { alphaTabAssets } from "../../src/vite.ts"
 import { toWav } from "../click-e2e/wav.ts"
+import { servePage } from "../serve-page.ts"
 
 const BEAT_SECONDS = 0.5
 const SECONDS = 40
@@ -32,42 +30,11 @@ const LAST_NOTE_SECONDS = 8
 /** Count-in, four bars, and pitch transcription on a slow machine. */
 const TAKE_TIMEOUT_MS = 90_000
 
-type Middleware = (req: IncomingMessage, res: ServerResponse, next: (error?: unknown) => void) => void
-
-const root = join(import.meta.dir, "../..")
-const dist = join(root, "node_modules/@coderline/alphatab/dist")
 const failures: Array<string> = []
 const check = (ok: boolean, failure: string) => void (ok || failures.push(failure))
 
-const built = await Bun.build({ entrypoints: [join(import.meta.dir, "page.tsx")], target: "browser" })
-if (!built.success) throw new AggregateError(built.logs, "the test page did not build")
-const script = await built.outputs[0]!.text()
-
-// The kit's Vite plugin serves the worklet, the pitch worker and alphaTab's files as it would in an app.
-let middleware: Middleware | undefined
-const plugin = alphaTabAssets()
-;(plugin.configResolved as (config: object) => void)({ root, command: "serve", base: "/" })
-await (plugin.configureServer as (server: object) => unknown)({
-  middlewares: { use: (fn: Middleware) => (middleware = fn) },
-})
-const server = createServer((request, response) =>
-  middleware!(request, response, () => {
-    const pathname = new URL(request.url ?? "/", "http://localhost").pathname
-    const send = (type: string, body: string | Uint8Array) => {
-      response.setHeader("content-type", type)
-      response.end(body)
-    }
-    // The ESM build starts its worker and worklet from next to the page's script.
-    if (/^\/alphaTab\.[a-z.]+\.mjs$/.test(pathname))
-      return void Bun.file(join(dist, pathname.slice(1)))
-        .bytes()
-        .then((bytes) => send("text/javascript", bytes))
-    if (pathname === "/page.js") return send("text/javascript", script)
-    send("text/html", `<!doctype html><div id="root"></div><script type="module" src="/page.js"></script>`)
-  }),
-)
-await new Promise<void>((resolve) => server.listen(0, "localhost", resolve))
-const origin = `http://localhost:${(server.address() as AddressInfo).port}`
+const server = await servePage(join(import.meta.dir, "page.tsx"), "Practice", 0)
+const origin = `http://localhost:${server.port}`
 
 const dir = mkdtempSync(join(tmpdir(), "gigbag-practice-"))
 try {
@@ -156,8 +123,7 @@ try {
     await browser.close()
   }
 } finally {
-  server.closeAllConnections()
-  server.close()
+  server.stop()
   rmSync(dir, { recursive: true, force: true })
 }
 for (const failure of failures) console.error(`FAIL ${failure}`)

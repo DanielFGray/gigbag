@@ -5,11 +5,13 @@
  * paradigm; see ATTRIBUTIONS.md). Moving the hand, stretching it and playing
  * high on the neck cost; an open string needs no hand.
  */
+import { Schema } from "effect"
 import { fingersNeeded } from "./fretting.ts"
 import { STANDARD_TUNING } from "./voicing.ts"
 
 /** A place to play a pitch: `string` is an index into the tuning, lowest string 0. */
-export type Position = { readonly string: number; readonly fret: number }
+export const Position = Schema.Struct({ string: Schema.Finite, fret: Schema.Finite })
+export type Position = typeof Position.Type
 
 const HIGHEST_FRET = 22
 /** The frets a hand covers without moving: its position and the three above. */

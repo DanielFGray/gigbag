@@ -1,3 +1,4 @@
+import { Schema } from "effect"
 import { noteFramesToTime, outputToNotesPoly } from "@spotify/basic-pitch"
 
 /**
@@ -8,13 +9,14 @@ import { noteFramesToTime, outputToNotesPoly } from "@spotify/basic-pitch"
  * deviation from `pitch` in cents, one value per analysis frame, or empty when
  * the model gave no contour there.
  */
-export interface PitchNote {
-  readonly atMs: number
-  readonly durationMs: number
-  readonly pitch: number
-  readonly amplitude: number
-  readonly contourCents: ReadonlyArray<number>
-}
+export const PitchNote = Schema.Struct({
+  atMs: Schema.Finite,
+  durationMs: Schema.Finite,
+  pitch: Schema.Finite,
+  amplitude: Schema.Finite,
+  contourCents: Schema.Array(Schema.Finite),
+})
+export type PitchNote = typeof PitchNote.Type
 
 /** The defaults of basic-pitch's Python release: how sure the model must be of a note, and the shortest note it keeps. */
 const ONSET_THRESHOLD = 0.5

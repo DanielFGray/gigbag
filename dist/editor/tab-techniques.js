@@ -4,7 +4,7 @@
  * map, the toolbar and the editor all read this table.
  */
 import { model } from "@coderline/alphatab";
-import { setBend, setDead, setHammerPull, setHarmonic, setPalmMute, setSlide, setTie, setVibrato } from "./commands.js";
+import { setAccent, setBend, setDead, setGhost, setHammerPull, setHarmonic, setPalmMute, setSlide, setTie, setVibrato, } from "./commands.js";
 const ROWS = {
     hammer: {
         key: "h",
@@ -46,6 +46,15 @@ const ROWS = {
         label: "Harm",
         isOn: (note) => note.harmonicType !== model.HarmonicType.None,
         set: setHarmonic,
+    },
+    ghost: { key: "g", name: "Ghost note", label: "Ghost", drums: true, isOn: (note) => note.isGhost, set: setGhost },
+    accent: {
+        key: "a",
+        name: "Accent",
+        label: "Accent",
+        drums: true,
+        isOn: (note) => note.accentuated !== model.AccentuationType.None,
+        set: (note, on) => setAccent(note, on ? model.AccentuationType.Normal : model.AccentuationType.None),
     },
 };
 export const TECHNIQUES = ROWS;

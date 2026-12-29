@@ -8,11 +8,31 @@
  */
 import { Effect } from "effect";
 import { OpusError } from "./ogg.ts";
-import type { RecordedTake } from "./recording.ts";
 export { OpusError };
 /**
  * The take's audio from the run's first beat as the player heard it: `latency.measuredMs` after
  * `click.startFrame`. So a note at `ms` in the report is at `ms` in this audio. The count-in, and anything a
  * player did before the beat, is cut. Fails on a take with no measured latency, which has no report either.
  */
-export declare const encodeOpus: (take: RecordedTake) => Effect.Effect<Blob, OpusError, never>;
+export declare const encodeOpus: (take: {
+    readonly audio: Blob;
+    readonly sampleRate: number;
+    readonly audioStartFrame: number;
+    readonly click: {
+        readonly countIn: {
+            readonly beats: number;
+            readonly beatsPerBar: number;
+            readonly accents: readonly number[];
+            readonly secondsPerBeat: number;
+        };
+        readonly startFrame: number;
+        readonly clickFrames: readonly number[];
+    };
+    readonly latency: {
+        readonly measuredMs: number | null;
+        readonly reportedMs: number | null;
+    };
+    readonly device: string | null;
+    readonly dropouts: number;
+    readonly notesMs: readonly number[];
+}) => Effect.Effect<Blob, OpusError, never>;

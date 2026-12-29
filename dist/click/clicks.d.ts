@@ -1,3 +1,4 @@
+import { Schema } from "effect";
 /** One click: when it sounds, in seconds after the count-in's first click, and whether it starts a bar or a beat group. */
 export interface Click {
     readonly seconds: number;
@@ -20,13 +21,14 @@ export interface Clicks {
      */
     readonly clicks: Iterable<Click>;
 }
-export interface CountIn {
-    readonly beats: number;
-    readonly beatsPerBar: number;
+export declare const CountIn: Schema.Struct<{
+    readonly beats: Schema.Finite;
+    readonly beatsPerBar: Schema.Finite;
     /** The accented clicks of a bar, counted from 0. */
-    readonly accents: ReadonlyArray<number>;
-    readonly secondsPerBeat: number;
-}
+    readonly accents: Schema.$Array<Schema.Finite>;
+    readonly secondsPerBeat: Schema.Finite;
+}>;
+export type CountIn = typeof CountIn.Type;
 /**
  * A click at one tempo until stopped: `bpm` clicks a minute, `beatsPerBar` to
  * a bar, the first of each accented, after a count-in of

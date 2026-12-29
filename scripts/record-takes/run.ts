@@ -6,6 +6,7 @@
  */
 import { homedir } from "node:os"
 import { join } from "node:path"
+import { serveOnTailnet } from "../tailnet-serve.ts"
 import { serveRecorder } from "./server.ts"
 
 const PORT = Number(process.env.PORT ?? 4391)
@@ -14,14 +15,4 @@ const takesDir = process.env.GIGBAG_TAKES ?? join(homedir(), "music", "gigbag-ta
 const server = await serveRecorder({ port: PORT, takesDir })
 console.log(`Recorder at http://localhost:${server.port}; takes are written to ${takesDir}`)
 
-if (process.argv.includes("--tailnet")) {
-  const proxy = Bun.spawn(["tailscale", "serve", `--https=${server.port}`, `http://127.0.0.1:${server.port}`], {
-    stdout: "inherit",
-    stderr: "inherit",
-  })
-  for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => proxy.kill())
-  const code = await proxy.exited
-  void server.stop(true)
-  // Stopping is how a session ends; only a proxy that gave up by itself is a failure.
-  process.exitCode = proxy.killed ? 0 : code
-}
+if (process.argv.includes("--tailnet")) await serveOnTailnet(server)

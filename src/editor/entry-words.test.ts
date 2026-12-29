@@ -1,7 +1,5 @@
 import { describe as group, expect, test } from "bun:test"
-import { describe, lengthWords } from "./tab-editor.tsx"
-
-// alphaTab builds no API outside a browser, so the component itself is tested in Chromium (bun run e2e:editor).
+import { describe, lengthWords } from "./entry-words.ts"
 
 group("the words the editor shows", () => {
   test("a bar's missing or extra length is named as a note value", () => {
@@ -20,9 +18,11 @@ group("the words the editor shows", () => {
         bar: 1,
         beat: 2,
         beats: 4,
-        string: 5,
-        stringName: "A2",
-        strings: 6,
+        row: 5,
+        rowName: "A2",
+        filled: new Set([5]),
+        dynamics: 4,
+        canPaste: false,
         duration: 8,
         dotted: true,
         triplet: false,

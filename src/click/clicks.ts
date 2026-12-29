@@ -1,4 +1,4 @@
-import { Iterable } from "effect"
+import { Iterable, Schema } from "effect"
 import { countInBeats } from "./click.ts"
 
 /** One click: when it sounds, in seconds after the count-in's first click, and whether it starts a bar or a beat group. */
@@ -25,13 +25,14 @@ export interface Clicks {
   readonly clicks: Iterable<Click>
 }
 
-export interface CountIn {
-  readonly beats: number
-  readonly beatsPerBar: number
+export const CountIn = Schema.Struct({
+  beats: Schema.Finite,
+  beatsPerBar: Schema.Finite,
   /** The accented clicks of a bar, counted from 0. */
-  readonly accents: ReadonlyArray<number>
-  readonly secondsPerBeat: number
-}
+  accents: Schema.Array(Schema.Finite),
+  secondsPerBeat: Schema.Finite,
+})
+export type CountIn = typeof CountIn.Type
 
 /**
  * A click at one tempo until stopped: `bpm` clicks a minute, `beatsPerBar` to

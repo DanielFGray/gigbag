@@ -35,9 +35,9 @@ export function actionForKey(press, atMs) {
         case "ArrowRight":
             return { type: "move", by: 1 };
         case "ArrowUp":
-            return { type: "string", by: -1 };
+            return { type: "row", by: -1 };
         case "ArrowDown":
-            return { type: "string", by: 1 };
+            return { type: "row", by: 1 };
         case "Backspace":
         case "Delete":
             return { type: "delete" };

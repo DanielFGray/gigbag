@@ -1,8 +1,17 @@
+/**
+ * Where on the neck to play a run of notes and chords: the string and fret of
+ * each pitch, chosen for the whole run together as the lowest-cost path through
+ * the hand positions that can play each one (Sayegh 1989, the optimum path
+ * paradigm; see ATTRIBUTIONS.md). Moving the hand, stretching it and playing
+ * high on the neck cost; an open string needs no hand.
+ */
+import { Schema } from "effect";
 /** A place to play a pitch: `string` is an index into the tuning, lowest string 0. */
-export type Position = {
-    readonly string: number;
-    readonly fret: number;
-};
+export declare const Position: Schema.Struct<{
+    readonly string: Schema.Finite;
+    readonly fret: Schema.Finite;
+}>;
+export type Position = typeof Position.Type;
 /**
  * The positions of each entry of `run` (MIDI pitches, in playing order), one
  * per pitch that fits, lowest string first. A string plays one note at a time,
