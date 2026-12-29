@@ -83,8 +83,16 @@ try {
   await statusIs("Bar 1, beat 1 of 7 · string 4 (D3) · eighth · fret 7")
   check("scroll after a drag", await scrolled(), 0)
 
-  // A tap opens the pad again, and its dock button puts it under the score.
-  await page.locator("[data-part=cursor]").waitFor()
+  // A tap opens the pad again, and its dock button puts it under the score. The cursor moves only once alphaTab has
+  // drawn the dragged note, and a tap before that would land on the string the note left.
+  await page.waitForFunction(
+    (before) => {
+      const box = document.querySelector("[data-part=cursor]")?.getBoundingClientRect()
+      return box !== undefined && box.y + box.height / 2 < before
+    },
+    from.y - spacing,
+    { timeout: 5000 },
+  )
   const at = await centre(page.locator("[data-part=cursor]"))
   await page.touchscreen.tap(at.x, at.y)
   await press("Dock the pad")
