@@ -33,6 +33,8 @@ export function useScorePlayer(options) {
         const element = host.current;
         if (!element)
             return;
+        // alphaTab draws its cursors and selection at z-index 1000: keep that inside the host.
+        element.style.isolation = "isolate";
         const { configure, source: current, ...initial } = latest.current;
         const settings = new Settings();
         const urls = alphaTabAssetUrls();
