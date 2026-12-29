@@ -3,9 +3,10 @@
  * `readTake` read, the pitches `onsetPitches` heard, a string and fret for each
  * (`fingering`), and the name of each chord (`nameChord`).
  */
+import { Schema } from "effect"
 import { model } from "@coderline/alphatab"
 import { nameChord } from "./chord-name.ts"
-import { fingering, type Position } from "./fingering.ts"
+import { fingering, Position } from "./fingering.ts"
 import type { OnsetPitches } from "./onset-pitches.ts"
 import { type TakeReading, writeStaff } from "./take.ts"
 import { STANDARD_TUNING } from "./voicing.ts"
@@ -22,12 +23,13 @@ export type TakeTab = {
 }
 
 /** What a person corrected on one note of a take. */
-export type TakeFix = {
+export const TakeFix = Schema.Struct({
   /** Its strings and frets, in place of what was heard; empty for a dead note. */
-  readonly shape?: ReadonlyArray<Position>
+  shape: Schema.optionalKey(Schema.Array(Position)),
   /** Its chord name, or null for none. */
-  readonly chord?: string | null
-}
+  chord: Schema.optionalKey(Schema.NullOr(Schema.String)),
+})
+export type TakeFix = typeof TakeFix.Type
 
 /**
  * Writes a reading as tab. `heard` is `onsetPitches` of the reading's

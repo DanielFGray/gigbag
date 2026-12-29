@@ -87,4 +87,4 @@ A correction is a value the draft is read from again, not an edit of the draft: 
 
 Accepting a bar is one editor command (`writeBar`), so the score's own history undoes it. It replaces the bar's first voice, brings chord names with it, and remakes ties across the bar lines where both sides hold the note.
 
-The take under review is kept in IndexedDB (editor/take-store), one per key the app gives, and nothing sends it anywhere.
+The take under review is kept in IndexedDB (editor/take-store), one per key the app gives, and nothing sends it anywhere. The stored take includes the heard pitches, selected note and corrections so closing the review, changing tracks or reloading keeps the work. Deleting or replacing the take removes these values with the audio. The rhythm reader supports a single tempo per take; the review alerts the player when the selected bars change tempo.

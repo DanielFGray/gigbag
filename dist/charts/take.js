@@ -1,3 +1,4 @@
+import { Schema } from "effect";
 import { beatGroups } from "../click/timing.js";
 import { TICKS_PER_QUARTER } from "./score-bars.js";
 import { unchanged } from "./spelling.js";
@@ -37,6 +38,9 @@ const SILENT_POINT_COST = 1;
 const UNSURE_MARGIN = 2;
 /** The offsets from the expected delay to try, in slots, nearest first. */
 const DELAY_OFFSETS = Array.from({ length: 21 }, (_, i) => ((i % 2 === 0 ? 1 : -1) * Math.ceil(i / 2)) / 20);
+/** A grid one beat can be read on: 16ths, or a tuplet of 3, 5 or 6 over the beat. */
+export const BeatGrid = Schema.Literals(["16ths", "beat-3", "beat-5", "beat-6"]);
+export const BeatGridChoice = Schema.Struct({ bar: Schema.Finite, beat: Schema.Finite, grid: BeatGrid });
 /**
  * The staff of a reading with a chord name above each note that has one:
  * `chords` holds a name, or null, for each of `onsetsMs` (`nameChord` in

@@ -1,3 +1,4 @@
+import { Schema } from "effect";
 /**
  * One note basic-pitch heard, with the part of the take it sounds in and its
  * pitch contour (docs/design/score-practice.md, "Pitch"). Times count from
@@ -6,13 +7,14 @@
  * deviation from `pitch` in cents, one value per analysis frame, or empty when
  * the model gave no contour there.
  */
-export interface PitchNote {
-    readonly atMs: number;
-    readonly durationMs: number;
-    readonly pitch: number;
-    readonly amplitude: number;
-    readonly contourCents: ReadonlyArray<number>;
-}
+export declare const PitchNote: Schema.Struct<{
+    readonly atMs: Schema.Finite;
+    readonly durationMs: Schema.Finite;
+    readonly pitch: Schema.Finite;
+    readonly amplitude: Schema.Finite;
+    readonly contourCents: Schema.$Array<Schema.Finite>;
+}>;
+export type PitchNote = typeof PitchNote.Type;
 /** The sample rate basic-pitch's model takes. */
 export declare const PITCH_SAMPLE_RATE = 22050;
 /**

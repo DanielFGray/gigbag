@@ -8,22 +8,15 @@
 import { Effect, Fiber, Schema } from "effect"
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { model, type Settings } from "@coderline/alphatab"
-import {
-  type DraftBeat,
-  draftTake,
-  NO_ADJUSTMENTS,
-  type TakeAdjustments,
-  type TakeDraft,
-} from "../charts/take-draft.ts"
+import { type DraftBeat, draftTake, draftTempo, type TakeAdjustments, type TakeDraft } from "../charts/take-draft.ts"
 import { type TranscribeOptions, transcribeTake } from "../charts/take-pitch.ts"
 import type { TakeFix } from "../charts/take-tab.ts"
 import type { BeatGrid, GridName } from "../charts/take.ts"
-import type { PitchNote } from "../charts/pitch-notes.ts"
 import { partProps, type Parts } from "../player/parts.ts"
 import { type BarCopy, copyBar } from "./commands.ts"
 import { placed } from "./placed.ts"
 import { rowsOf } from "./rows.ts"
-import type { EditorTake } from "./take-store.ts"
+import { type KeptTake, NEW_REVIEW, type ReviewState } from "./take-store.ts"
 import { type Rect, useScoreSurface } from "./use-score-surface.ts"
 
 export type TakeReviewSlot =
@@ -41,7 +34,8 @@ export type TakeReviewSlot =
   | "unsure"
 
 export interface TakeReviewProps {
-  readonly take: EditorTake
+  readonly take: KeptTake
+  readonly onReview: (change: Partial<ReviewState>) => void
   /** The stringed staff the take was played for. */
   readonly staff: model.Staff
   readonly transcribe?: TranscribeOptions
@@ -79,11 +73,12 @@ export function TakeReview(props: TakeReviewProps) {
   const transcribe = useRef(props.transcribe)
   transcribe.current = props.transcribe
   /** The pitches heard in the take, or why they could not be. */
-  const [heard, setHeard] = useState<ReadonlyArray<PitchNote> | "failed" | null>(null)
+  const { heard, adjustments, selectedMs } = take.review ?? NEW_REVIEW
+  const [failed, setFailed] = useState(false)
+  const onReview = useRef(props.onReview)
+  onReview.current = props.onReview
   const [progress, setProgress] = useState(0)
   const [attempt, setAttempt] = useState(0)
-  const [adjustments, setAdjustments] = useState<TakeAdjustments>(NO_ADJUSTMENTS)
-  const [selectedMs, setSelectedMs] = useState<number | null>(null)
   /** Where the audio last passed a note's start, so that playing renders once a note. */
   const [seconds, setSeconds] = useState(0)
   const [said, setSaid] = useState<string | null>(null)
@@ -95,10 +90,11 @@ export function TakeReview(props: TakeReviewProps) {
     const made = URL.createObjectURL(take.recorded.audio)
     setUrl(made)
     return () => URL.revokeObjectURL(made)
-  }, [take])
+  }, [take.recorded])
 
   useEffect(() => {
-    setHeard(null)
+    if (heard !== null) return
+    setFailed(false)
     setProgress(0)
     const fiber = Effect.runFork(
       Effect.tryPromise({
@@ -106,16 +102,15 @@ export function TakeReview(props: TakeReviewProps) {
         catch: (cause) => new TranscribeError({ cause }),
       }).pipe(
         Effect.tapError((error) => Effect.logWarning("The take's pitch could not be read", error)),
-        Effect.match({ onSuccess: setHeard, onFailure: () => setHeard("failed") }),
+        Effect.match({ onSuccess: (heard) => onReview.current({ heard }), onFailure: () => setFailed(true) }),
       ),
     )
     return () => void Effect.runFork(Fiber.interrupt(fiber))
-  }, [take, attempt])
+  }, [take.recorded, attempt, heard])
 
   const draft = useMemo(
-    () =>
-      heard === null || heard === "failed" ? null : draftTake(take.recorded, heard, staff, take.bars, adjustments),
-    [take, staff, heard, adjustments],
+    () => (heard === null ? null : draftTake(take.recorded, heard, staff, take.bars, adjustments)),
+    [take.recorded, take.bars, staff, heard, adjustments],
   )
 
   const notes = draft?.notes ?? []
@@ -142,7 +137,7 @@ export function TakeReview(props: TakeReviewProps) {
 
   const adjust = (next: Partial<TakeAdjustments>) => {
     setSaid(null)
-    setAdjustments((now) => ({ ...now, ...next }))
+    props.onReview({ adjustments: { ...adjustments, ...next } })
   }
   const fix = (onsetMs: number, change: TakeFix) =>
     adjust({ fixes: new Map(adjustments.fixes).set(onsetMs, { ...adjustments.fixes.get(onsetMs), ...change }) })
@@ -150,7 +145,7 @@ export function TakeReview(props: TakeReviewProps) {
   const select = (index: number) => {
     const next = notes[index]
     if (!next) return
-    setSelectedMs(next.onsetMs)
+    props.onReview({ selectedMs: next.onsetMs })
     if (audio.current) audio.current.currentTime = next.audioSeconds
   }
 
@@ -223,13 +218,17 @@ export function TakeReview(props: TakeReviewProps) {
         onSeeked={follow}
         onTimeUpdate={follow}
       />
-      {heard === null ? (
+      {failed ? (
+        <p {...partProps(parts, "review-status")} role="alert">
+          The take's pitches could not be read. {button("Try again", () => setAttempt((count) => count + 1))}
+        </p>
+      ) : heard === null ? (
         <p {...partProps(parts, "review-status")} role="status">
           Listening back to the take… {Math.round(progress * 100)}%
         </p>
-      ) : heard === "failed" ? (
+      ) : draftTempo(staff, take.bars) === null ? (
         <p {...partProps(parts, "review-status")} role="alert">
-          The take's pitches could not be read. {button("Try again", () => setAttempt((count) => count + 1))}
+          These bars change tempo. Record a section at one tempo to review its notation.
         </p>
       ) : draft === null ? (
         <p {...partProps(parts, "review-status")} role="alert">
@@ -272,7 +271,6 @@ export function TakeReview(props: TakeReviewProps) {
           />
           {note === undefined ? null : (
             <NoteFixes
-              key={JSON.stringify([note.onsetMs, note.chord, note.shape])}
               draft={draft}
               index={chosen}
               firstBar={take.bars.first}
@@ -431,7 +429,13 @@ function NoteFixes({
         onSubmit={submit((form) => onFix({ chord: text(form, "chord").trim() || null }))}
       >
         <label>
-          Chord <input name="chord" defaultValue={note.chord ?? ""} size={8} />
+          Chord{" "}
+          <input
+            key={JSON.stringify([note.onsetMs, note.chord])}
+            name="chord"
+            defaultValue={note.chord ?? ""}
+            size={8}
+          />
         </label>
         {button("Rename chord", { submits: true })}
       </form>
@@ -455,6 +459,7 @@ function NoteFixes({
             <label key={string}>
               {model.Tuning.getTextForTuning(pitch, false)}{" "}
               <input
+                key={JSON.stringify([note.onsetMs, note.shape])}
                 name={`string-${string}`}
                 aria-label={`Fret on the ${model.Tuning.getTextForTuning(pitch, true)} string`}
                 type="number"

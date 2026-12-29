@@ -1,3 +1,4 @@
+import { Schema } from "effect";
 import { type TimeSignature } from "../click/timing.ts";
 export type TakeOptions = {
     /** Quarter notes a minute, as a score's tempo counts them. */
@@ -29,14 +30,17 @@ export type TakeOptions = {
      */
     readonly barCount?: number;
     /** Beats to read on a grid of the player's choosing, by `bar` and `beat` as `TakeReading.beats` counts them. */
-    readonly grids?: ReadonlyArray<{
-        readonly bar: number;
-        readonly beat: number;
-        readonly grid: BeatGrid;
-    }>;
+    readonly grids?: ReadonlyArray<BeatGridChoice>;
 };
 /** A grid one beat can be read on: 16ths, or a tuplet of 3, 5 or 6 over the beat. */
-export type BeatGrid = "16ths" | "beat-3" | "beat-5" | "beat-6";
+export declare const BeatGrid: Schema.Literals<readonly ["16ths", "beat-3", "beat-5", "beat-6"]>;
+export type BeatGrid = typeof BeatGrid.Type;
+export declare const BeatGridChoice: Schema.Struct<{
+    readonly bar: Schema.Finite;
+    readonly beat: Schema.Finite;
+    readonly grid: Schema.Literals<readonly ["16ths", "beat-3", "beat-5", "beat-6"]>;
+}>;
+export type BeatGridChoice = typeof BeatGridChoice.Type;
 /** A beat's grid as read, which can be part of 3 or 5 pulses over its bar. */
 export type GridName = BeatGrid | "bar-3" | "bar-5";
 export type ReadBeat = {

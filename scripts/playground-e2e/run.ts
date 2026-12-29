@@ -456,9 +456,41 @@ async function reviewTake() {
   await accept()
   check("triplets written again", await triplets(), 3)
 
+  await grid.selectOption({ label: "16ths" })
+  await button("16th later").tap()
+  await accept()
+  const corrected = await bar5()
+  await button("Close review").tap()
+  await page.getByRole("button", { name: "Review take" }).tap()
+  check("reopen has no transcription pending", await review.getByText(/Listening back/).count(), 0)
+  await review.locator("[data-part=review-score] svg").first().waitFor({ timeout: 90_000 })
+  while (!(await which())!.startsWith("Note 1 of")) await button("Previous note").tap()
+  check("chord retained on reopen", (await which())!.includes("Db13"), true)
+
+  await page.getByRole("combobox", { name: "Track" }).selectOption("1")
+  await review.waitFor({ state: "detached" })
+  await page.getByRole("combobox", { name: "Track" }).selectOption("0")
+  await review.locator("[data-part=review-score] svg").first().waitFor({ timeout: 90_000 })
+  check("chord retained across tracks", (await which())!.includes("Db13"), true)
+
   // The take is kept in this browser: a reload brings its review back.
   await page.reload()
   await review.locator("[data-part=review-score] svg").first().waitFor({ timeout: 90_000 })
+  check("chord retained on reload", (await which())!.includes("Db13"), true)
+  check(
+    "shape retained on reload",
+    await shape.getByRole("spinbutton", { name: "Fret on the E2 string" }).inputValue(),
+    "9",
+  )
+  await accept()
+  check("shift and grid retained on reload", await bar5(), corrected)
+  await button("Next note").focus()
+  await page.keyboard.press("Enter")
+  check(
+    "next note keeps keyboard focus",
+    await button("Next note").evaluate((element) => document.activeElement === element),
+    true,
+  )
   const kept = await page.evaluate(
     () =>
       new Promise<Array<number>>((resolve, reject) => {

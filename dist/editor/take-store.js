@@ -5,6 +5,8 @@
  * Browser only.
  */
 import { Effect, Option, Schema } from "effect";
+import { TakeAdjustments, NO_ADJUSTMENTS } from "../charts/take-draft.js";
+import { PitchNote } from "../charts/pitch-notes.js";
 import { RecordedTake } from "../click/recording.js";
 const EditorTake = Schema.Struct({
     /** What `TakeRecorder.finish` gave. */
@@ -14,6 +16,13 @@ const EditorTake = Schema.Struct({
     /** The bars it was played over, from 0, both ends included. */
     bars: Schema.Struct({ first: Schema.Finite, last: Schema.Finite }),
 });
+export const ReviewState = Schema.Struct({
+    adjustments: TakeAdjustments,
+    selectedMs: Schema.NullOr(Schema.Finite),
+    heard: Schema.NullOr(Schema.Array(PitchNote)),
+});
+export const NEW_REVIEW = { adjustments: NO_ADJUSTMENTS, selectedMs: null, heard: null };
+const KeptTake = Schema.Struct({ ...EditorTake.fields, review: Schema.optionalKey(ReviewState) });
 /** Why the take could not be kept, read or removed. */
 export class TakeStoreError extends Schema.TaggedError()("TakeStoreError", { cause: Schema.Defect() }) {
 }
@@ -50,7 +59,7 @@ export const keptTake = Effect.fn("keptTake")(function* (key) {
     const held = yield* transact("readonly", (store) => store.get(key));
     if (held === undefined)
         return Option.none();
-    return Option.some(yield* Schema.decodeUnknownEffect(EditorTake)(held).pipe(Effect.mapError((cause) => new TakeStoreError({ cause }))));
+    return Option.some(yield* Schema.decodeUnknownEffect(KeptTake)(held).pipe(Effect.mapError((cause) => new TakeStoreError({ cause }))));
 });
 /** Removes the take kept under `key`. */
 export const dropTake = (key) => transact("readwrite", (store) => store.delete(key));

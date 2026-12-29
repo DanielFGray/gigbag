@@ -9,12 +9,13 @@ import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-run
 import { Effect, Fiber, Schema } from "effect";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { model } from "@coderline/alphatab";
-import { draftTake, NO_ADJUSTMENTS, } from "../charts/take-draft.js";
+import { draftTake, draftTempo } from "../charts/take-draft.js";
 import { transcribeTake } from "../charts/take-pitch.js";
 import { partProps } from "../player/parts.js";
 import { copyBar } from "./commands.js";
 import { placed } from "./placed.js";
 import { rowsOf } from "./rows.js";
+import { NEW_REVIEW } from "./take-store.js";
 import { useScoreSurface } from "./use-score-surface.js";
 const GRID_NAMES = {
     "16ths": "16ths",
@@ -33,11 +34,12 @@ export function TakeReview(props) {
     const transcribe = useRef(props.transcribe);
     transcribe.current = props.transcribe;
     /** The pitches heard in the take, or why they could not be. */
-    const [heard, setHeard] = useState(null);
+    const { heard, adjustments, selectedMs } = take.review ?? NEW_REVIEW;
+    const [failed, setFailed] = useState(false);
+    const onReview = useRef(props.onReview);
+    onReview.current = props.onReview;
     const [progress, setProgress] = useState(0);
     const [attempt, setAttempt] = useState(0);
-    const [adjustments, setAdjustments] = useState(NO_ADJUSTMENTS);
-    const [selectedMs, setSelectedMs] = useState(null);
     /** Where the audio last passed a note's start, so that playing renders once a note. */
     const [seconds, setSeconds] = useState(0);
     const [said, setSaid] = useState(null);
@@ -48,17 +50,19 @@ export function TakeReview(props) {
         const made = URL.createObjectURL(take.recorded.audio);
         setUrl(made);
         return () => URL.revokeObjectURL(made);
-    }, [take]);
+    }, [take.recorded]);
     useEffect(() => {
-        setHeard(null);
+        if (heard !== null)
+            return;
+        setFailed(false);
         setProgress(0);
         const fiber = Effect.runFork(Effect.tryPromise({
             try: () => transcribeTake(take.recorded, { ...transcribe.current, onProgress: setProgress }),
             catch: (cause) => new TranscribeError({ cause }),
-        }).pipe(Effect.tapError((error) => Effect.logWarning("The take's pitch could not be read", error)), Effect.match({ onSuccess: setHeard, onFailure: () => setHeard("failed") })));
+        }).pipe(Effect.tapError((error) => Effect.logWarning("The take's pitch could not be read", error)), Effect.match({ onSuccess: (heard) => onReview.current({ heard }), onFailure: () => setFailed(true) })));
         return () => void Effect.runFork(Fiber.interrupt(fiber));
-    }, [take, attempt]);
-    const draft = useMemo(() => heard === null || heard === "failed" ? null : draftTake(take.recorded, heard, staff, take.bars, adjustments), [take, staff, heard, adjustments]);
+    }, [take.recorded, attempt, heard]);
+    const draft = useMemo(() => (heard === null ? null : draftTake(take.recorded, heard, staff, take.bars, adjustments)), [take.recorded, take.bars, staff, heard, adjustments]);
     const notes = draft?.notes ?? [];
     const notesRef = useRef(notes);
     notesRef.current = notes;
@@ -79,14 +83,14 @@ export function TakeReview(props) {
     const note = notes[chosen];
     const adjust = (next) => {
         setSaid(null);
-        setAdjustments((now) => ({ ...now, ...next }));
+        props.onReview({ adjustments: { ...adjustments, ...next } });
     };
     const fix = (onsetMs, change) => adjust({ fixes: new Map(adjustments.fixes).set(onsetMs, { ...adjustments.fixes.get(onsetMs), ...change }) });
     const select = (index) => {
         const next = notes[index];
         if (!next)
             return;
-        setSelectedMs(next.onsetMs);
+        props.onReview({ selectedMs: next.onsetMs });
         if (audio.current)
             audio.current.currentTime = next.audioSeconds;
     };
@@ -120,14 +124,14 @@ export function TakeReview(props) {
     return (_jsxs("section", { ...partProps(parts, "review"), "aria-label": "Take review", children: [_jsxs("div", { ...partProps(parts, "review-bar"), style: { position: "relative", paddingRight: 52 }, children: [_jsxs("strong", { children: ["Take of ", take.bars.first === take.bars.last ? "bar " : "bars ", take.bars.first + 1, take.bars.first === take.bars.last ? "" : `–${take.bars.last + 1}`] }), onRecordAgain ? button("Record again", onRecordAgain) : null, button("Delete take", () => {
                         if (window.confirm("Delete this take and its audio?"))
                             onDelete();
-                    }), _jsx("button", { ...partProps(parts, "review-button"), type: "button", "aria-label": "Close review", title: "Close review", style: { position: "absolute", top: 0, right: 0 }, onClick: onClose, children: "\u2715" })] }), _jsx("audio", { ...partProps(parts, "review-audio"), ref: audio, controls: true, src: url, "aria-label": "The take's audio", onPlay: follow, onPause: follow, onSeeked: follow, onTimeUpdate: follow }), heard === null ? (_jsxs("p", { ...partProps(parts, "review-status"), role: "status", children: ["Listening back to the take\u2026 ", Math.round(progress * 100), "%"] })) : heard === "failed" ? (_jsxs("p", { ...partProps(parts, "review-status"), role: "alert", children: ["The take's pitches could not be read. ", button("Try again", () => setAttempt((count) => count + 1))] })) : draft === null ? (_jsx("p", { ...partProps(parts, "review-status"), role: "alert", children: "No note was heard after the count-in in these bars. Record the take again, closer to the mic." })) : (_jsxs(_Fragment, { children: [_jsxs("div", { ...partProps(parts, "review-bar"), role: "group", "aria-label": "Move the whole take", children: [button("16th earlier", () => adjust({ shift: adjustments.shift - 1 })), button("16th later", () => adjust({ shift: adjustments.shift + 1 }))] }), _jsxs("ul", { ...partProps(parts, "review-flags"), children: [unsure.map(({ bar, beat }) => {
+                    }), _jsx("button", { ...partProps(parts, "review-button"), type: "button", "aria-label": "Close review", title: "Close review", style: { position: "absolute", top: 0, right: 0 }, onClick: onClose, children: "\u2715" })] }), _jsx("audio", { ...partProps(parts, "review-audio"), ref: audio, controls: true, src: url, "aria-label": "The take's audio", onPlay: follow, onPause: follow, onSeeked: follow, onTimeUpdate: follow }), failed ? (_jsxs("p", { ...partProps(parts, "review-status"), role: "alert", children: ["The take's pitches could not be read. ", button("Try again", () => setAttempt((count) => count + 1))] })) : heard === null ? (_jsxs("p", { ...partProps(parts, "review-status"), role: "status", children: ["Listening back to the take\u2026 ", Math.round(progress * 100), "%"] })) : draftTempo(staff, take.bars) === null ? (_jsx("p", { ...partProps(parts, "review-status"), role: "alert", children: "These bars change tempo. Record a section at one tempo to review its notation." })) : draft === null ? (_jsx("p", { ...partProps(parts, "review-status"), role: "alert", children: "No note was heard after the count-in in these bars. Record the take again, closer to the mic." })) : (_jsxs(_Fragment, { children: [_jsxs("div", { ...partProps(parts, "review-bar"), role: "group", "aria-label": "Move the whole take", children: [button("16th earlier", () => adjust({ shift: adjustments.shift - 1 })), button("16th later", () => adjust({ shift: adjustments.shift + 1 }))] }), _jsxs("ul", { ...partProps(parts, "review-flags"), children: [unsure.map(({ bar, beat }) => {
                                 const read = draft.reading.beats.find((each) => each.bar === bar && each.beat === beat);
                                 const at = noteIn(bar, read.start, read.length);
                                 const words = `Unsure rhythm: bar ${take.bars.first + bar + 1}, beat ${beat + 1}`;
                                 return _jsx("li", { children: at === -1 ? words : button(words, () => select(at)) }, `${bar}:${beat}`);
                             }), draft.reading.driftingBars.map(({ bar, drift }) => (_jsxs("li", { children: ["Bar ", take.bars.first + bar + 1, " sits ", drift > 0 ? "late" : "early", " of the grid."] }, bar))), draft.reading.outside === 0 ? null : (_jsxs("li", { children: [draft.reading.outside === 1 ? "1 note falls" : `${draft.reading.outside} notes fall`, " outside these bars and ", draft.reading.outside === 1 ? "is" : "are", " left out."] }))] }), _jsx(DraftScore, { draft: draft, playing: notes[playing]?.beats ?? [], selected: note?.beats ?? [], configure: configure, parts: parts, onSelect: (beat) => select(notes.findIndex((n) => n.beats.some((b) => b.bar === beat.bar && b.beat === beat.beat))) }), note === undefined ? null : (_jsx(NoteFixes, { draft: draft, index: chosen, firstBar: take.bars.first, parts: parts, onSelect: select, onFix: (change) => fix(note.onsetMs, change), onGrid: (bar, beat, grid) => adjust({
                             grids: [...adjustments.grids.filter((g) => g.bar !== bar || g.beat !== beat), { bar, beat, grid }],
-                        }) }, JSON.stringify([note.onsetMs, note.chord, note.shape]))), _jsx("div", { ...partProps(parts, "review-bar"), role: "group", "aria-label": "Accept bars", children: draft.score.masterBars.map((_, i) => (_jsxs("span", { children: [button(`Accept bar ${take.bars.first + i + 1}`, () => accept(i), refusal(i) !== null), refusal(i) === null ? null : _jsxs("small", { children: [" ", refusal(i)] })] }, i))) }), said === null ? null : (_jsx("p", { ...partProps(parts, "review-status"), role: "status", children: said }))] }))] }));
+                        }) })), _jsx("div", { ...partProps(parts, "review-bar"), role: "group", "aria-label": "Accept bars", children: draft.score.masterBars.map((_, i) => (_jsxs("span", { children: [button(`Accept bar ${take.bars.first + i + 1}`, () => accept(i), refusal(i) !== null), refusal(i) === null ? null : _jsxs("small", { children: [" ", refusal(i)] })] }, i))) }), said === null ? null : (_jsx("p", { ...partProps(parts, "review-status"), role: "status", children: said }))] }))] }));
 }
 /** The draft drawn as tab, with the playing and selected notes and the unsure beats marked over it. */
 function DraftScore({ draft, playing, selected, configure, parts, onSelect, }) {
@@ -173,14 +177,14 @@ function NoteFixes({ draft, index, firstBar, parts, onSelect, onFix, onGrid, }) 
         act(new FormData(event.currentTarget));
     };
     const button = (name, props) => (_jsx("button", { ...partProps(parts, "review-button"), type: props.submits ? "submit" : "button", disabled: props.disabled, onClick: props.onClick, children: name }));
-    return (_jsxs("div", { ...partProps(parts, "review-note"), children: [_jsxs("div", { ...partProps(parts, "review-bar"), children: [button("Previous note", { onClick: () => onSelect(index - 1), disabled: index === 0 }), _jsxs("span", { children: ["Note ", index + 1, " of ", draft.notes.length, ", bar ", firstBar + at.bar + 1, note.chord === null ? "" : `, ${note.chord}`] }), button("Next note", { onClick: () => onSelect(index + 1), disabled: index === draft.notes.length - 1 })] }), _jsxs("form", { ...partProps(parts, "review-bar"), onSubmit: submit((form) => onFix({ chord: text(form, "chord").trim() || null })), children: [_jsxs("label", { children: ["Chord ", _jsx("input", { name: "chord", defaultValue: note.chord ?? "", size: 8 })] }), button("Rename chord", { submits: true })] }), _jsxs("form", { ...partProps(parts, "review-bar"), "aria-label": "Shape", onSubmit: submit((form) => onFix({
+    return (_jsxs("div", { ...partProps(parts, "review-note"), children: [_jsxs("div", { ...partProps(parts, "review-bar"), children: [button("Previous note", { onClick: () => onSelect(index - 1), disabled: index === 0 }), _jsxs("span", { children: ["Note ", index + 1, " of ", draft.notes.length, ", bar ", firstBar + at.bar + 1, note.chord === null ? "" : `, ${note.chord}`] }), button("Next note", { onClick: () => onSelect(index + 1), disabled: index === draft.notes.length - 1 })] }), _jsxs("form", { ...partProps(parts, "review-bar"), onSubmit: submit((form) => onFix({ chord: text(form, "chord").trim() || null })), children: [_jsxs("label", { children: ["Chord", " ", _jsx("input", { name: "chord", defaultValue: note.chord ?? "", size: 8 }, JSON.stringify([note.onsetMs, note.chord]))] }), button("Rename chord", { submits: true })] }), _jsxs("form", { ...partProps(parts, "review-bar"), "aria-label": "Shape", onSubmit: submit((form) => onFix({
                     shape: strings
                         .flatMap(({ string }) => {
                         const fret = text(form, `string-${string}`);
                         return fret === "" ? [] : [{ string, fret: Number(fret) }];
                     })
                         .toReversed(),
-                })), children: [_jsx("div", { style: { display: "grid", gridTemplateColumns: "repeat(3, auto)", gap: 8 }, children: strings.map(({ pitch, string }) => (_jsxs("label", { children: [model.Tuning.getTextForTuning(pitch, false), " ", _jsx("input", { name: `string-${string}`, "aria-label": `Fret on the ${model.Tuning.getTextForTuning(pitch, true)} string`, type: "number", min: 0, max: 24, step: 1, defaultValue: note.shape.find((p) => p.string === string)?.fret ?? "", style: { width: "3.5em" } })] }, string))) }), button("Set shape", { submits: true })] }), beat === undefined || beat.grids.length < 2 ? null : (_jsxs("label", { ...partProps(parts, "review-bar"), children: ["Grid of beat ", beat.beat + 1, " ", _jsx("select", { "aria-label": `Grid of beat ${beat.beat + 1}`, value: beat.grid, onChange: (event) => {
+                })), children: [_jsx("div", { style: { display: "grid", gridTemplateColumns: "repeat(3, auto)", gap: 8 }, children: strings.map(({ pitch, string }) => (_jsxs("label", { children: [model.Tuning.getTextForTuning(pitch, false), " ", _jsx("input", { name: `string-${string}`, "aria-label": `Fret on the ${model.Tuning.getTextForTuning(pitch, true)} string`, type: "number", min: 0, max: 24, step: 1, defaultValue: note.shape.find((p) => p.string === string)?.fret ?? "", style: { width: "3.5em" } }, JSON.stringify([note.onsetMs, note.shape]))] }, string))) }), button("Set shape", { submits: true })] }), beat === undefined || beat.grids.length < 2 ? null : (_jsxs("label", { ...partProps(parts, "review-bar"), children: ["Grid of beat ", beat.beat + 1, " ", _jsx("select", { "aria-label": `Grid of beat ${beat.beat + 1}`, value: beat.grid, onChange: (event) => {
                             const grid = beat.grids.find((each) => each === event.target.value);
                             if (grid)
                                 onGrid(beat.bar, beat.beat, grid);

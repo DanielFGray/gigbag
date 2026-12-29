@@ -1,4 +1,10 @@
-import { type Position } from "./fingering.ts";
+/**
+ * A take as tab in alphaTex (docs/design/take-rhythm.md, "Tab"): the rhythm
+ * `readTake` read, the pitches `onsetPitches` heard, a string and fret for each
+ * (`fingering`), and the name of each chord (`nameChord`).
+ */
+import { Schema } from "effect";
+import { Position } from "./fingering.ts";
 import type { OnsetPitches } from "./onset-pitches.ts";
 import { type TakeReading } from "./take.ts";
 export type TakeTab = {
@@ -15,12 +21,16 @@ export type TakeTab = {
     readonly chords: ReadonlyArray<string | null>;
 };
 /** What a person corrected on one note of a take. */
-export type TakeFix = {
+export declare const TakeFix: Schema.Struct<{
     /** Its strings and frets, in place of what was heard; empty for a dead note. */
-    readonly shape?: ReadonlyArray<Position>;
+    readonly shape: Schema.optionalKey<Schema.$Array<Schema.Struct<{
+        readonly string: Schema.Finite;
+        readonly fret: Schema.Finite;
+    }>>>;
     /** Its chord name, or null for none. */
-    readonly chord?: string | null;
-};
+    readonly chord: Schema.optionalKey<Schema.NullOr<Schema.String>>;
+}>;
+export type TakeFix = typeof TakeFix.Type;
 /**
  * Writes a reading as tab. `heard` is `onsetPitches` of the reading's
  * `onsetsMs`, and `tuning` the pitch of each open string of the track, lowest

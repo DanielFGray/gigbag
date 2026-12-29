@@ -5,6 +5,8 @@
  * Browser only.
  */
 import { Effect, Option, Schema } from "effect"
+import { TakeAdjustments, NO_ADJUSTMENTS } from "../charts/take-draft.ts"
+import { PitchNote } from "../charts/pitch-notes.ts"
 import { RecordedTake } from "../click/recording.ts"
 
 const EditorTake = Schema.Struct({
@@ -15,6 +17,17 @@ const EditorTake = Schema.Struct({
   /** The bars it was played over, from 0, both ends included. */
   bars: Schema.Struct({ first: Schema.Finite, last: Schema.Finite }),
 })
+
+export const ReviewState = Schema.Struct({
+  adjustments: TakeAdjustments,
+  selectedMs: Schema.NullOr(Schema.Finite),
+  heard: Schema.NullOr(Schema.Array(PitchNote)),
+})
+export type ReviewState = typeof ReviewState.Type
+export const NEW_REVIEW: ReviewState = { adjustments: NO_ADJUSTMENTS, selectedMs: null, heard: null }
+
+const KeptTake = Schema.Struct({ ...EditorTake.fields, review: Schema.optionalKey(ReviewState) })
+export type KeptTake = typeof KeptTake.Type
 
 /** A recorded take and the bars of the score it was played for. */
 export type EditorTake = typeof EditorTake.Type
@@ -59,14 +72,14 @@ const transact = <T>(mode: IDBTransactionMode, ask: (store: IDBObjectStore) => I
   )
 
 /** Keeps `take` under `key`, in place of any take kept there. */
-export const keepTake = (key: string, take: EditorTake) => transact("readwrite", (store) => store.put(take, key))
+export const keepTake = (key: string, take: KeptTake) => transact("readwrite", (store) => store.put(take, key))
 
 /** The take kept under `key`, if any. */
 export const keptTake = Effect.fn("keptTake")(function* (key: string) {
   const held = yield* transact("readonly", (store) => store.get(key))
-  if (held === undefined) return Option.none<EditorTake>()
+  if (held === undefined) return Option.none<KeptTake>()
   return Option.some(
-    yield* Schema.decodeUnknownEffect(EditorTake)(held).pipe(Effect.mapError((cause) => new TakeStoreError({ cause }))),
+    yield* Schema.decodeUnknownEffect(KeptTake)(held).pipe(Effect.mapError((cause) => new TakeStoreError({ cause }))),
   )
 })
 

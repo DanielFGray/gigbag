@@ -346,10 +346,9 @@ export function writeBar(staff, index, copy) {
             }
             const tied = from.bars[copy.bar + 1]?.voices[0].beats[0].notes.filter((n) => n.isTieDestination) ?? [];
             const next = staff.bars[index + 1]?.voices[0].beats[0].notes ?? [];
-            const last = voice.beats.at(-1).notes;
             const holds = (notes, { string, fret }) => notes.some((n) => n.string === string && n.fret === fret);
             for (const note of next)
-                note.isTieDestination = holds(tied, note) && holds(last, note);
+                note.isTieDestination = holds(tied, note);
         },
     };
 }

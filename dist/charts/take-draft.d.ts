@@ -5,21 +5,32 @@
  * the draft. The review panel of the notation editor shows it, and reads the
  * take again with each correction (docs/design/take-rhythm.md, "Review").
  */
+import { Schema } from "effect";
 import { type model } from "@coderline/alphatab";
 import type { RecordedTake } from "../click/recording.ts";
 import type { Position } from "./fingering.ts";
 import type { PitchNote } from "./pitch-notes.ts";
 import { type BarSpan } from "./score-bars.ts";
-import { type TakeFix } from "./take-tab.ts";
-import { type TakeOptions, type TakeReading } from "./take.ts";
+import { type TakeReading } from "./take.ts";
 /** What a person corrected in the reading of a take. */
-export type TakeAdjustments = {
+export declare const TakeAdjustments: Schema.Struct<{
     /** 16ths to move the whole take. */
-    readonly shift: number;
-    readonly grids: NonNullable<TakeOptions["grids"]>;
+    readonly shift: Schema.Finite;
+    readonly grids: Schema.$Array<Schema.Struct<{
+        readonly bar: Schema.Finite;
+        readonly beat: Schema.Finite;
+        readonly grid: Schema.Literals<readonly ["16ths", "beat-3", "beat-5", "beat-6"]>;
+    }>>;
     /** By the note's recorded time, which a shift or another grid does not change. */
-    readonly fixes: ReadonlyMap<number, TakeFix>;
-};
+    readonly fixes: Schema.$ReadonlyMap<Schema.Finite, Schema.Struct<{
+        readonly shape: Schema.optionalKey<Schema.$Array<Schema.Struct<{
+            readonly string: Schema.Finite;
+            readonly fret: Schema.Finite;
+        }>>>;
+        readonly chord: Schema.optionalKey<Schema.NullOr<Schema.String>>;
+    }>>;
+}>;
+export type TakeAdjustments = typeof TakeAdjustments.Type;
 export declare const NO_ADJUSTMENTS: TakeAdjustments;
 /** A beat of the draft: its bar (0 is the take's first) and its place in the bar's first voice. */
 export type DraftBeat = {
@@ -54,3 +65,5 @@ export type DraftedTake = Pick<RecordedTake, "notesMs" | "latency" | "audioStart
  * count-in, or none of `bars` is in the score.
  */
 export declare function draftTake(take: DraftedTake, heard: ReadonlyArray<PitchNote>, staff: model.Staff, bars: BarSpan, { shift, grids, fixes }?: TakeAdjustments): TakeDraft | null;
+/** The rhythm reader supports one tempo throughout the selected bars. */
+export declare function draftTempo(staff: model.Staff, bars: BarSpan): number | null;

@@ -1,4 +1,20 @@
+import { Schema } from "effect";
 import { noteFramesToTime, outputToNotesPoly } from "@spotify/basic-pitch";
+/**
+ * One note basic-pitch heard, with the part of the take it sounds in and its
+ * pitch contour (docs/design/score-practice.md, "Pitch"). Times count from
+ * the start of the audio, in ms, on the take's clock after `transcribeTake`
+ * maps them. `pitch` is the nearest MIDI note; `contourCents` is the pitch
+ * deviation from `pitch` in cents, one value per analysis frame, or empty when
+ * the model gave no contour there.
+ */
+export const PitchNote = Schema.Struct({
+    atMs: Schema.Finite,
+    durationMs: Schema.Finite,
+    pitch: Schema.Finite,
+    amplitude: Schema.Finite,
+    contourCents: Schema.Array(Schema.Finite),
+});
 /** The defaults of basic-pitch's Python release: how sure the model must be of a note, and the shortest note it keeps. */
 const ONSET_THRESHOLD = 0.5;
 const FRAME_THRESHOLD = 0.3;

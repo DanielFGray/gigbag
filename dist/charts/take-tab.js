@@ -3,11 +3,19 @@
  * `readTake` read, the pitches `onsetPitches` heard, a string and fret for each
  * (`fingering`), and the name of each chord (`nameChord`).
  */
+import { Schema } from "effect";
 import { model } from "@coderline/alphatab";
 import { nameChord } from "./chord-name.js";
-import { fingering } from "./fingering.js";
+import { fingering, Position } from "./fingering.js";
 import { writeStaff } from "./take.js";
 import { STANDARD_TUNING } from "./voicing.js";
+/** What a person corrected on one note of a take. */
+export const TakeFix = Schema.Struct({
+    /** Its strings and frets, in place of what was heard; empty for a dead note. */
+    shape: Schema.optionalKey(Schema.Array(Position)),
+    /** Its chord name, or null for none. */
+    chord: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
 /**
  * Writes a reading as tab. `heard` is `onsetPitches` of the reading's
  * `onsetsMs`, and `tuning` the pitch of each open string of the track, lowest

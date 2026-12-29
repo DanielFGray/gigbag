@@ -375,10 +375,9 @@ export function writeBar(staff: model.Staff, index: number, copy: BarCopy): Scor
       }
       const tied = from.bars[copy.bar + 1]?.voices[0]!.beats[0]!.notes.filter((n) => n.isTieDestination) ?? []
       const next = staff.bars[index + 1]?.voices[0]!.beats[0]!.notes ?? []
-      const last = voice.beats.at(-1)!.notes
       const holds = (notes: ReadonlyArray<model.Note>, { string, fret }: model.Note) =>
         notes.some((n) => n.string === string && n.fret === fret)
-      for (const note of next) note.isTieDestination = holds(tied, note) && holds(last, note)
+      for (const note of next) note.isTieDestination = holds(tied, note)
     },
   }
 }

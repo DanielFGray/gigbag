@@ -5,23 +5,25 @@
  * the draft. The review panel of the notation editor shows it, and reads the
  * take again with each correction (docs/design/take-rhythm.md, "Review").
  */
+import { Schema } from "effect"
 import { importer, Settings, type model } from "@coderline/alphatab"
 import type { RecordedTake } from "../click/recording.ts"
 import type { Position } from "./fingering.ts"
 import { onsetPitches } from "./onset-pitches.ts"
 import type { PitchNote } from "./pitch-notes.ts"
-import { type BarSpan, barTimeSignature, tempoAtBar } from "./score-bars.ts"
-import { type TakeFix, takeTab } from "./take-tab.ts"
-import { readTake, type TakeOptions, type TakeReading } from "./take.ts"
+import { type BarSpan, barTimeSignature } from "./score-bars.ts"
+import { TakeFix, takeTab } from "./take-tab.ts"
+import { BeatGridChoice, readTake, type TakeReading } from "./take.ts"
 
 /** What a person corrected in the reading of a take. */
-export type TakeAdjustments = {
+export const TakeAdjustments = Schema.Struct({
   /** 16ths to move the whole take. */
-  readonly shift: number
-  readonly grids: NonNullable<TakeOptions["grids"]>
+  shift: Schema.Finite,
+  grids: Schema.Array(BeatGridChoice),
   /** By the note's recorded time, which a shift or another grid does not change. */
-  readonly fixes: ReadonlyMap<number, TakeFix>
-}
+  fixes: Schema.ReadonlyMap(Schema.Finite, TakeFix),
+})
+export type TakeAdjustments = typeof TakeAdjustments.Type
 
 export const NO_ADJUSTMENTS: TakeAdjustments = { shift: 0, grids: [], fixes: new Map() }
 
@@ -67,10 +69,11 @@ export function draftTake(
 ): TakeDraft | null {
   const { score } = staff.track
   const [first, ...rest] = score.masterBars.slice(bars.first, bars.last + 1).map(barTimeSignature)
-  if (first === undefined) return null
+  const bpm = draftTempo(staff, bars)
+  if (first === undefined || bpm === null) return null
   const latencyMs = take.latency.measuredMs
   const reading = readTake(take.notesMs, {
-    bpm: tempoAtBar(score.masterBars, bars.first) ?? score.tempo,
+    bpm,
     meters: [first, ...rest],
     barCount: rest.length + 1,
     expectedDelayMs: latencyMs ?? take.latency.reportedMs ?? 0,
@@ -106,4 +109,20 @@ export function draftTake(
       beats: written[i]!,
     })),
   }
+}
+
+/** The rhythm reader supports one tempo throughout the selected bars. */
+export function draftTempo(staff: model.Staff, bars: BarSpan): number | null {
+  const { score } = staff.track
+  const opening = score.masterBars[bars.first]
+  const previous = score.masterBars.slice(0, bars.first).findLast((bar) => bar.tempoAutomations.length > 0)
+  const bpm =
+    opening?.tempoAutomations.findLast((tempo) => tempo.ratioPosition === 0)?.value ??
+    previous?.tempoAutomations.at(-1)?.value ??
+    score.tempo
+  return score.masterBars
+    .slice(bars.first, bars.last + 1)
+    .some((bar) => bar.tempoAutomations.some((tempo) => tempo.value !== bpm))
+    ? null
+    : bpm
 }
