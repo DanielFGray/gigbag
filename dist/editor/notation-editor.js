@@ -184,16 +184,19 @@ function NotationEditorBody({ score, track = 0, takes, onEdit, configure, label 
         if (clicks === undefined)
             return setRecordProblem("These bars never play.");
         const recorder = new TakeRecorder();
-        const fiber = Effect.runFork(Stream.runForEach(clickTrack({ clicks, listen: true }), (event) => Effect.sync(() => {
-            const { beat } = recorder.hear(event);
-            setClick(beat === null ? 0 : beat + 1);
-        })));
-        setClick(0);
-        setRecordProblem(null);
-        recordingRef.current = {
+        let stopping = false;
+        const handle = {
             stop: async (keep) => {
-                recordingRef.current = null;
-                await Effect.runPromise(Fiber.interrupt(fiber));
+                if (stopping)
+                    return;
+                stopping = true;
+                try {
+                    await Effect.runPromise(Fiber.interrupt(fiber));
+                }
+                finally {
+                    if (recordingRef.current === handle)
+                        recordingRef.current = null;
+                }
                 if (!keep)
                     return;
                 setClick(null);
@@ -206,6 +209,20 @@ function NotationEditorBody({ score, track = 0, takes, onEdit, configure, label 
                 }
             },
         };
+        const fiber = Effect.runFork(Stream.runForEach(clickTrack({ clicks, listen: true }), (event) => Effect.sync(() => {
+            recorder.hear(event);
+            if (event._tag === "Beat") {
+                setClick(event.beat + 1);
+            }
+            else if (event._tag === "Failed" && recordingRef.current === handle) {
+                recordingRef.current = null;
+                setClick(null);
+                setRecordProblem(event.reason);
+            }
+        })));
+        recordingRef.current = handle;
+        setClick(0);
+        setRecordProblem(null);
     };
     useEffect(() => () => void recordingRef.current?.stop(false), []);
     const onRecordAgain = takes?.onRecordAgain ?? (canRecord ? record : undefined);
@@ -224,6 +241,8 @@ function NotationEditorBody({ score, track = 0, takes, onEdit, configure, label 
     const selLast = selectedBars?.last ?? null;
     useEffect(() => {
         setBox(surface.boxOf(cursor));
+    }, [surface.renders, cursor, actions]);
+    useEffect(() => {
         if (selFirst === null || selLast === null) {
             setBarBoxes([]);
             return;
@@ -235,7 +254,7 @@ function NotationEditorBody({ score, track = 0, takes, onEdit, configure, label 
                 next.push({ bar, box: drawn.bar });
         }
         setBarBoxes(next);
-    }, [surface.renders, cursor, actions, selFirst, selLast]);
+    }, [surface.renders, selFirst, selLast]);
     const floating = placement === "note" && open && box !== null;
     // Beside the note where the pad fits, else under its bar. Measured, as the app styles the pad.
     useLayoutEffect(() => {
