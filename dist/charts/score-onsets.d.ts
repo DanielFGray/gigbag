@@ -7,7 +7,7 @@
  * exactly: repeats and alternate endings in play order, tied notes as one
  * note, grace notes before their beat, strums, and tempo changes.
  */
-import { type model } from "@coderline/alphatab";
+import type { model } from "@coderline/alphatab";
 import type { Clicks } from "../click/clicks.ts";
 import { type BarSpan } from "./score-bars.ts";
 export type ScoreOnset = {

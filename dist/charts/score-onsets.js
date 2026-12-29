@@ -1,17 +1,8 @@
-/**
- * What a score asks a player to play, in time: each moment one or more notes
- * start, with their pitches, in milliseconds from the start of a run of bars.
- * The score practice view pairs these with the notes the click engine hears.
- *
- * alphaTab's MIDI generator does the reading, so the onsets follow playback
- * exactly: repeats and alternate endings in play order, tied notes as one
- * note, grace notes before their beat, strums, and tempo changes.
- */
-import { midi } from "@coderline/alphatab";
 import { countInBeats } from "../click/click.js";
 import { MERGE_SECONDS } from "../click/listener.js";
 import { beatGroups, clickOptionsOfTimeSignature } from "../click/timing.js";
 import { barTimeSignature, TICKS_PER_QUARTER, ticksPerBeatOf } from "./score-bars.js";
+import { playScore } from "./score-play.js";
 /** The onsets of `track` over `bars`, in play order. Empty when the run never plays. */
 export function scoreOnsets(score, options) {
     const run = playRun(score, options);
@@ -162,31 +153,6 @@ function playRun(score, { track, bars, speed }) {
     const msAt = tickToMs(played.tempos);
     const zero = msAt(first.start);
     return { played, slices, first, from, to, time: (tick) => (msAt(tick) - zero) / speed };
-}
-/** alphaTab's playback of the score: the notes of `track`, the tempo changes, and the slices in play order. */
-function playScore(score, track) {
-    const notes = [];
-    const tempos = [];
-    const generator = new midi.MidiFileGenerator(score, null, {
-        addNote: (noteTrack, start, length, key) => {
-            if (noteTrack === track)
-                notes.push({ start, length, key });
-        },
-        addTempo: (tick, bpm) => {
-            tempos.push({ tick, bpm });
-        },
-        addTimeSignature: () => { },
-        addRest: () => { },
-        addControlChange: () => { },
-        addProgramChange: () => { },
-        addNoteBend: () => { },
-        addBend: () => { },
-        finishTrack: () => { },
-        addTickShift: () => { },
-        addMetronome: () => { },
-    });
-    generator.generate();
-    return { notes, tempos, masterBars: generator.tickLookup.masterBars };
 }
 /** A master bar slice's beat slices, in order. Their ticks are counted from the slice's start. */
 function beatSlicesOf(slice) {

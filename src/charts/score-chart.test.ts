@@ -52,6 +52,61 @@ describe("chartFromScore", () => {
     })
   })
 
+  it("keeps an alternate ending with no repeat close, with its chords and stacked verse", () => {
+    const chart = chartFromScore(
+      upload(`
+        .
+        \\track "Vocals"
+        0.3.2{lyrics 0 "one"} 0.3.2{lyrics 1 "two"} | 0.3.1{lyrics 0 "first"} |
+        0.3.1{lyrics 1 "second"} | 0.3.1{lyrics 0 "end"} |
+        \\track "Guitar"
+        \\chord "A" 0 2 2 2 0 x
+        \\chord "B" x 2 4 4 4 x
+        \\chord "C" x 3 5 5 5 x
+        \\chord "D" x 5 7 7 7 x
+        3.6.1 {ch "A"} | \\ae 1 \\rc 2 3.6.1 {ch "B"} | \\ae 2 3.6.1 {ch "C"} | 3.6.1 {ch "D"} |
+      `),
+    )
+    expect(chart).toEqual({
+      text: ["A   B A       C      D", "one first two second end"].join("\n"),
+      key: "A",
+      inferred: false,
+      sung: true,
+    })
+  })
+
+  it("unrolls a third ending that has no repeat close, after two endings that repeat", () => {
+    const chart = chartFromScore(
+      upload(`
+        .
+        \\track "Guitar"
+        \\chord "A" 0 2 2 2 0 x
+        \\chord "B" x 2 4 4 4 x
+        \\chord "C" x 3 5 5 5 x
+        \\chord "D" x 5 7 7 7 x
+        \\ro 3.6.1 {ch "A"} | \\ae 1 \\ae 2 \\rc 3 3.6.1 {ch "B"} |
+        \\ae 3 3.6.1 {ch "C"} | 3.6.1 {ch "D"} |
+      `),
+    )
+    expect(chart?.text).toBe("| A     | B     | A     | B     |\n| A     | C     | D     |")
+  })
+
+  it("follows Segno, Fine and D.S. al Fine as alphaTab plays them", () => {
+    const chart = chartFromScore(
+      upload(`
+        .
+        \\track "Guitar"
+        \\chord "A" 0 2 2 2 0 x
+        \\chord "B" x 2 4 4 4 x
+        \\chord "C" x 3 5 5 5 x
+        \\chord "D" x 5 7 7 7 x
+        3.6.1 {ch "A"} | \\jump segno 3.6.1 {ch "B"} | \\jump fine 3.6.1 {ch "C"} |
+        \\jump dalsegnoalfine 3.6.1 {ch "D"} |
+      `),
+    )
+    expect(chart?.text).toBe("| A     | B     | C     | D     |\n| B     | C     |")
+  })
+
   it("gives no syllable to a note tied over, as Guitar Pro does, so a chord lands on the held word", () => {
     const chart = chartFromScore(
       upload(`

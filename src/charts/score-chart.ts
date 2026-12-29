@@ -16,6 +16,7 @@ import { keyOfChords } from "./lyrics.ts"
 import { noteInKey } from "./numeral.ts"
 import { TICKS_PER_QUARTER } from "./score-bars.ts"
 import { beatTicks, inferChords } from "./score-chords.ts"
+import { playScore } from "./score-play.ts"
 import { spell, unchanged } from "./spelling.ts"
 
 export type ScoreChart = {
@@ -183,33 +184,49 @@ function layout(
   return out.join("\n")
 }
 
-/** The master bars in playing order: one level of repeats, with alternate endings. */
+/**
+ * The master bars in playing order, as alphaTab plays them: repeats, alternate
+ * endings and jump directions included. `pass` is the 0-based repeat pass that
+ * selects a bar's stacked lyric line.
+ */
 export function playedBars(score: model.Score): Array<Played> {
-  const bars = score.masterBars
-  const out: Array<Played> = []
-  let at = 0
-  let start = 0
-  let pass = 0
-  for (let i = 0; i < bars.length; i++) {
-    const bar = bars[i]!
-    if (bar.isRepeatStart && i !== start) {
-      start = i
-      pass = 0
-    }
-    const skipped = bar.alternateEndings !== 0 && (bar.alternateEndings & (1 << pass)) === 0
-    if (!skipped) {
-      out.push({ bar, at, pass })
-      at += bar.calculateDuration()
-    }
-    if (bar.repeatCount > 0 && pass < bar.repeatCount - 1) {
-      pass++
-      i = start - 1
-    } else if (bar.repeatCount > 0) {
-      pass = 0
-      start = i + 1
+  const inherited = inheritedEndings(score)
+  const heard = new Map<number, number>()
+  return playScore(score).masterBars.map(({ masterBar: bar, start }) => {
+    const count = heard.get(bar.index) ?? 0
+    heard.set(bar.index, count + 1)
+    const endings = bar.alternateEndings || inherited.get(bar.index) || 0
+    const passes = endingPasses(endings)
+    const pass = passes.length === 0 ? count : passes[Math.min(count, passes.length - 1)]!
+    return { bar, at: start, pass }
+  })
+}
+
+/** The alternate ending each bar inherits from the last ended bar before it in its repeat group. */
+function inheritedEndings(score: model.Score): Map<number, number> {
+  const out = new Map<number, number>()
+  const seen = new Set<model.MasterBar>()
+  for (const bar of score.masterBars) {
+    const group = bar.repeatGroup
+    const opening = group?.opening
+    if (!group?.isClosed || opening === null || opening === undefined || seen.has(opening)) continue
+    seen.add(opening)
+    const last = Math.max(...group.closings.map((closing) => closing.index))
+    let endings = 0
+    for (const member of group.masterBars) {
+      if (member.index > last) break
+      if (member.alternateEndings !== 0) endings = member.alternateEndings
+      out.set(member.index, endings)
     }
   }
   return out
+}
+
+/** The repeat passes a bar with `endings` is played on, from its ending bits. */
+function endingPasses(endings: number): Array<number> {
+  const passes: Array<number> = []
+  for (let pass = 0; pass < 31; pass++) if ((endings & (1 << pass)) !== 0) passes.push(pass)
+  return passes
 }
 
 /** The chords the author named, on any track, in playing order; the first one wins a shared tick. */

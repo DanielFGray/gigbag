@@ -38,7 +38,11 @@ type ChordAt = {
     readonly at: number;
     readonly name: string;
 };
-/** The master bars in playing order: one level of repeats, with alternate endings. */
+/**
+ * The master bars in playing order, as alphaTab plays them: repeats, alternate
+ * endings and jump directions included. `pass` is the 0-based repeat pass that
+ * selects a bar's stacked lyric line.
+ */
 export declare function playedBars(score: model.Score): Array<Played>;
 /** The chords the author named, on any track, in playing order; the first one wins a shared tick. */
 export declare function namedChords(score: model.Score, played: ReadonlyArray<Played>): Array<ChordAt>;
