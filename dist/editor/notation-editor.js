@@ -5,8 +5,11 @@ import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-run
  * (`score-io.ts`) or an alphaTab exporter.
  */
 import { useEffect, useLayoutEffect, useRef, useState, } from "react";
-import { Effect, Fiber, Option } from "effect";
+import { Effect, Fiber, Option, Stream } from "effect";
 import { StaveProfile } from "@coderline/alphatab";
+import { scoreClicks } from "../charts/score-onsets.js";
+import { clickTrack } from "../click/engine.js";
+import { TakeRecorder } from "../click/recording.js";
 import { partProps } from "../player/parts.js";
 import { EntryPad } from "./entry-pad.js";
 import { entryStaff, EntrySession } from "./entry-session.js";
@@ -92,6 +95,15 @@ function useKeptTake(takes, track) {
         if (!fresh)
             return () => void Effect.runFork(Fiber.interrupt(fiber));
     }, [storeKey, given]);
+    const save = (take) => {
+        if (storeKey === undefined)
+            return;
+        const fresh = newTake(take);
+        owners.set(take, storeKey);
+        hold(storeKey, fresh);
+        setProblem(null);
+        Effect.runFork(keepTake(storeKey, fresh).pipe(Effect.asVoid, Effect.tapError(() => Effect.sync(() => setProblem("This browser could not keep the take's audio, so it is lost when the page closes."))), Effect.tapError((error) => Effect.logWarning("The take store", error))));
+    };
     const remove = (take) => {
         hold(storeKey, null);
         setProblem(null);
@@ -111,6 +123,7 @@ function useKeptTake(takes, track) {
     return {
         take: held?.key === storeKey && held?.take?.track === track ? held.take : null,
         problem,
+        save,
         remove,
         updateReview,
     };
@@ -128,6 +141,11 @@ function NotationEditorBody({ score, track = 0, takes, onEdit, configure, label 
     const [hint, setHint] = useState(null);
     const [open, setOpen] = useState(false);
     const [box, setBox] = useState(null);
+    const [barSelection, setBarSelection] = useState(null);
+    const [barBoxes, setBarBoxes] = useState([]);
+    const [click, setClick] = useState(null);
+    const [recordProblem, setRecordProblem] = useState(null);
+    const recordingRef = useRef(null);
     const [target, setTarget] = useState(null);
     const [spot, setSpot] = useState(null);
     const surface = useScoreSurface({
@@ -146,11 +164,68 @@ function NotationEditorBody({ score, track = 0, takes, onEdit, configure, label 
             configure?.(settings);
         },
     });
-    const { take, problem, remove, updateReview } = kept;
+    const { take, problem, save, remove, updateReview } = kept;
     /** The id of the take whose review is closed. */
     const [closed, setClosed] = useState(null);
-    const reviewable = take !== null && entryStaff(score, track).isStringed;
-    const onRecordAgain = takes?.onRecordAgain;
+    const staff = entryStaff(score, track);
+    const canRecord = takes !== undefined && staff.isStringed;
+    const reviewable = take !== null && staff.isStringed;
+    const lastBar = score.masterBars.length - 1;
+    const selectedBars = barSelection === null
+        ? null
+        : {
+            first: Math.min(barSelection.first, lastBar),
+            last: Math.min(Math.max(barSelection.first, barSelection.last), lastBar),
+        };
+    const record = (bars) => {
+        if (recordingRef.current !== null)
+            return;
+        const clicks = scoreClicks(score, { track, bars, speed: 1 });
+        if (clicks === undefined)
+            return setRecordProblem("These bars never play.");
+        const recorder = new TakeRecorder();
+        let stopping = false;
+        const handle = {
+            stop: async (keep) => {
+                if (stopping)
+                    return;
+                stopping = true;
+                try {
+                    await Effect.runPromise(Fiber.interrupt(fiber));
+                }
+                finally {
+                    if (recordingRef.current === handle)
+                        recordingRef.current = null;
+                }
+                if (!keep)
+                    return;
+                setClick(null);
+                const recorded = recorder.finish(clicks);
+                if (recorded === null)
+                    setRecordProblem(recorder.take.failure ?? "Nothing was recorded. Wait for the count-in.");
+                else {
+                    setClosed(null);
+                    save({ recorded, track, bars });
+                }
+            },
+        };
+        const fiber = Effect.runFork(Stream.runForEach(clickTrack({ clicks, listen: true }), (event) => Effect.sync(() => {
+            recorder.hear(event);
+            if (event._tag === "Beat") {
+                setClick(event.beat + 1);
+            }
+            else if (event._tag === "Failed" && recordingRef.current === handle) {
+                recordingRef.current = null;
+                setClick(null);
+                setRecordProblem(event.reason);
+            }
+        })));
+        recordingRef.current = handle;
+        setClick(0);
+        setRecordProblem(null);
+    };
+    useEffect(() => () => void recordingRef.current?.stop(false), []);
+    const onRecordAgain = takes?.onRecordAgain ?? (canRecord ? record : undefined);
     const act = (action) => {
         const before = session.position();
         const changed = session.apply(action);
@@ -162,9 +237,24 @@ function NotationEditorBody({ score, track = 0, takes, onEdit, configure, label 
         onEdit?.({ placement, score });
     };
     const { cursor } = session;
+    const selFirst = selectedBars?.first ?? null;
+    const selLast = selectedBars?.last ?? null;
     useEffect(() => {
         setBox(surface.boxOf(cursor));
     }, [surface.renders, cursor, actions]);
+    useEffect(() => {
+        if (selFirst === null || selLast === null) {
+            setBarBoxes([]);
+            return;
+        }
+        const next = [];
+        for (let bar = selFirst; bar <= selLast; bar++) {
+            const drawn = surface.boxOf({ bar, beat: 0, row: 1 });
+            if (drawn !== null)
+                next.push({ bar, box: drawn.bar });
+        }
+        setBarBoxes(next);
+    }, [surface.renders, selFirst, selLast]);
     const floating = placement === "note" && open && box !== null;
     // Beside the note where the pad fits, else under its bar. Measured, as the app styles the pad.
     useLayoutEffect(() => {
@@ -289,7 +379,17 @@ function NotationEditorBody({ score, track = 0, takes, onEdit, configure, label 
             setOpen(true);
             frame.current?.focus({ preventScroll: true });
         }, onClose: () => setOpen(false), style: style, padRef: pad, parts: parts }));
-    return (_jsxs("div", { ...partProps(parts, "root"), children: [_jsxs("div", { ...partProps(parts, "toolbar"), role: "toolbar", "aria-label": "Score tools", children: [tool("Undo", { type: "undo" }, "Undo"), tool("Redo", { type: "redo" }, "Redo"), tool("Add a bar", { type: "insertBar" }, "+ Bar"), tool("Delete the bar", { type: "deleteBar" }, "− Bar"), tool("Copy the bar", { type: "copyBar" }, "Copy bar"), tool("Paste the bar", { type: "pasteBar" }, "Paste bar", !position.canPaste), reviewable && closed === take.id ? (_jsx("button", { ...partProps(parts, "button"), type: "button", onClick: () => setClosed(null), children: "Review take" })) : null] }), _jsx("p", { ...partProps(parts, "status"), "aria-live": "polite", children: describe(position, session.drums) }), hint === null ? null : (_jsx("p", { ...partProps(parts, "hint"), role: "status", children: hint })), offLength.length === 0 ? null : (_jsx("ul", { ...partProps(parts, "warnings"), children: offLength.map((length) => (_jsx("li", { children: barWarning(length) }, length.bar))) })), problem === null ? null : (_jsx("p", { ...partProps(parts, "hint"), role: "alert", children: problem })), reviewable && closed !== take.id ? (_jsx(TakeReview
+    const recordBars = selectedBars ?? { first: cursor.bar, last: cursor.bar };
+    const barRangeLabel = recordBars.first === recordBars.last
+        ? `bar ${recordBars.first + 1}`
+        : `bars ${recordBars.first + 1}–${recordBars.last + 1}`;
+    return (_jsxs("div", { ...partProps(parts, "root"), children: [_jsxs("div", { ...partProps(parts, "toolbar"), role: "toolbar", "aria-label": "Score tools", children: [tool("Undo", { type: "undo" }, "Undo"), tool("Redo", { type: "redo" }, "Redo"), tool("Add a bar", { type: "insertBar" }, "+ Bar"), tool("Delete the bar", { type: "deleteBar" }, "− Bar"), tool("Copy the bar", { type: "copyBar" }, "Copy bar"), tool("Paste the bar", { type: "pasteBar" }, "Paste bar", !position.canPaste), canRecord ? (_jsxs(_Fragment, { children: [_jsx("button", { ...partProps(parts, "button"), type: "button", onMouseDown: (event) => event.preventDefault(), onClick: () => setBarSelection({
+                                    first: cursor.bar,
+                                    last: selectedBars === null ? cursor.bar : Math.max(cursor.bar, selectedBars.last),
+                                }), children: "Start bar" }), _jsx("button", { ...partProps(parts, "button"), type: "button", onMouseDown: (event) => event.preventDefault(), onClick: () => setBarSelection({
+                                    first: selectedBars === null ? cursor.bar : Math.min(selectedBars.first, cursor.bar),
+                                    last: cursor.bar,
+                                }), children: "End bar" }), selectedBars === null ? null : (_jsx("button", { ...partProps(parts, "button"), type: "button", onMouseDown: (event) => event.preventDefault(), onClick: () => setBarSelection(null), children: "Clear bars" })), _jsx("button", { ...partProps(parts, "button"), type: "button", onMouseDown: (event) => event.preventDefault(), onClick: () => (recordingRef.current ? void recordingRef.current.stop(true) : record(recordBars)), children: click !== null ? "Stop recording" : `Record ${barRangeLabel}` })] })) : null, reviewable && closed === take.id ? (_jsx("button", { ...partProps(parts, "button"), type: "button", onClick: () => setClosed(null), children: "Review take" })) : null] }), _jsx("p", { ...partProps(parts, "status"), "aria-live": "polite", children: describe(position, session.drums) }), click === null ? null : (_jsx("p", { ...partProps(parts, "hint"), role: "status", children: `Recording, click ${click}` })), recordProblem === null ? null : (_jsx("p", { ...partProps(parts, "hint"), role: "alert", children: recordProblem })), hint === null ? null : (_jsx("p", { ...partProps(parts, "hint"), role: "status", children: hint })), offLength.length === 0 ? null : (_jsx("ul", { ...partProps(parts, "warnings"), children: offLength.map((length) => (_jsx("li", { children: barWarning(length) }, length.bar))) })), problem === null ? null : (_jsx("p", { ...partProps(parts, "hint"), role: "alert", children: problem })), reviewable && closed !== take.id ? (_jsx(TakeReview
             // Another take starts the review again.
             , { take: take, onReview: (change) => updateReview(take, change), staff: entryStaff(score, track), ...(takes?.transcribe ? { transcribe: takes.transcribe } : {}), onAccept: (bar, copy) => act({ type: "writeBar", bar, copy }), onRecordAgain: onRecordAgain && (() => onRecordAgain(take.bars)), onClose: () => setClosed(take.id), onDelete: () => remove(take), configure: configure, parts: parts }, take.id)) : null, _jsxs("div", { ...partProps(parts, "frame"), ref: frame, tabIndex: 0, role: "application", "aria-label": label, style: { position: "relative" }, onPointerDownCapture: pointerDown, onPointerMoveCapture: pointerMove, onPointerUpCapture: pointerUp, onPointerCancelCapture: cancel, onKeyDown: (event) => {
                     const action = actionForKey(event.nativeEvent, event.timeStamp);
@@ -298,5 +398,5 @@ function NotationEditorBody({ score, track = 0, takes, onEdit, configure, label 
                     event.preventDefault();
                     event.stopPropagation();
                     act(action);
-                }, children: [_jsx("div", { ...partProps(parts, "score"), ref: host, style: { isolation: "isolate" } }), box === null ? null : (_jsxs(_Fragment, { children: [_jsx("div", { ...partProps(parts, "column"), "aria-hidden": true, style: { ...placed(box.column), zIndex: 0 } }), _jsx("div", { ...partProps(parts, "cursor"), ref: mark, "aria-hidden": true, style: placed(box.cell) })] })), target === null ? null : _jsx("div", { ...partProps(parts, "target"), "aria-hidden": true, style: placed(target.box.cell) }), floating ? entryPad(floated) : null] }), placement === "dock" ? entryPad(docked) : null] }));
+                }, children: [_jsx("div", { ...partProps(parts, "score"), ref: host, style: { isolation: "isolate" } }), barBoxes.map(({ bar, box: rect }) => (_jsx("div", { ...partProps(parts, "bar-selection"), "aria-hidden": true, style: { ...placed(rect), zIndex: 0 } }, bar))), box === null ? null : (_jsxs(_Fragment, { children: [_jsx("div", { ...partProps(parts, "column"), "aria-hidden": true, style: { ...placed(box.column), zIndex: 0 } }), _jsx("div", { ...partProps(parts, "cursor"), ref: mark, "aria-hidden": true, style: placed(box.cell) })] })), target === null ? null : _jsx("div", { ...partProps(parts, "target"), "aria-hidden": true, style: placed(target.box.cell) }), floating ? entryPad(floated) : null] }), placement === "dock" ? entryPad(docked) : null] }));
 }

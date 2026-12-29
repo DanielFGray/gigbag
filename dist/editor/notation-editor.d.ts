@@ -6,7 +6,7 @@ import { type EntryPadSlot, type PadPlacement } from "./entry-pad.tsx";
 import { type TakeReviewSlot } from "./take-review.tsx";
 import { type EditorTake } from "./take-store.ts";
 export type { EditorTake, PadPlacement };
-export type NotationEditorSlot = EntryPadSlot | TakeReviewSlot | "root" | "toolbar" | "button" | "frame" | "score" | "column" | "cursor" | "target" | "status" | "warnings" | "hint";
+export type NotationEditorSlot = EntryPadSlot | TakeReviewSlot | "root" | "toolbar" | "button" | "frame" | "score" | "column" | "bar-selection" | "cursor" | "target" | "status" | "warnings" | "hint";
 /** One change to the score, as the app hears of it. */
 export interface ScoreEdit {
     /** Where the pad was when the change was made. */
@@ -23,7 +23,7 @@ export interface TakeOptions {
     readonly storeKey: string;
     /** A take just recorded: a new object opens its review. */
     readonly recorded?: EditorTake | null;
-    /** Records `bars` again; the app then passes the new take as `recorded`. Without it no button offers to. */
+    /** Records `bars` again; the app then passes the new take as `recorded`. Without it the editor records them itself. */
     readonly onRecordAgain?: (bars: BarSpan) => void;
     /** Where the pitch worker and its files are served, when not where `gigbag.js/vite` puts them. */
     readonly transcribe?: TranscribeOptions;

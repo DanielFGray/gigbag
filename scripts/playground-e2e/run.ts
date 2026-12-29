@@ -376,6 +376,7 @@ async function reviewTake() {
   await page.locator("[data-part=cursor]").waitFor({ timeout: 20_000 })
 
   const review = page.getByRole("region", { name: "Take review" })
+  const tools = page.getByRole("toolbar", { name: "Score tools" })
   const button = (name: string) => review.getByRole("button", { name, exact: true })
   // Two bars of count-in and the two bars recorded are sixteen clicks.
   const record = async (stopAt: number) => {
@@ -383,9 +384,22 @@ async function reviewTake() {
       .getByRole("status")
       .filter({ hasText: new RegExp(`^Recording, click ${stopAt}$`) })
       .waitFor({ timeout: 30_000 })
-    await page.getByRole("button", { name: "Stop recording" }).tap()
+    await tools.getByRole("button", { name: "Stop recording" }).tap()
   }
-  await page.getByRole("button", { name: "Record bars 5–6" }).tap()
+  // Select the two empty bars 5–6 inside the editor using the keyboard cursor and toolbar controls.
+  await page.locator("[data-part=frame]").focus()
+  const moveToBar = async (target: number) => {
+    while (!(await page.textContent("[data-part=status]"))?.startsWith(`Bar ${target},`))
+      await page.keyboard.press("ArrowRight")
+  }
+  await moveToBar(5)
+  await tools.getByRole("button", { name: "Start bar" }).tap()
+  await moveToBar(6)
+  await tools.getByRole("button", { name: "End bar" }).tap()
+  await page.waitForFunction(() => document.querySelectorAll("[data-part=bar-selection]").length === 2, null, {
+    timeout: 5000,
+  })
+  await tools.getByRole("button", { name: "Record bars 5–6" }).tap()
   await record(16)
 
   // The draft beside the take's audio.
