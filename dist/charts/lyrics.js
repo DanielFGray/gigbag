@@ -480,7 +480,14 @@ export function isChordLine(line) {
 function escapeLyrics(text) {
     return text.replace(/[[\]{}]/g, (c) => ({ "[": "(", "]": ")", "{": "(", "}": ")" })[c]);
 }
-const CHORD_TOKEN = /^(\(?[A-G][#b]?(m|maj|min|dim|aug|sus|add|M)?(?:[0-9]+(M|maj|Maj|ma)?)?(sus[24]?|add[0-9]+|[#b][0-9]+)*(?:\([#b0-9,]+\))?(\/[A-G][#b]?)?\)?|\||\|\||-|\/|N\.?C\.?|\(?x\d+\)?)$/;
+/**
+ * The forms of a chord name and the chart symbols (bar lines, repeats, N.C.,
+ * `x2`). The quality letters that also make English words are guarded: a `mi`
+ * counts only before a number, a `ma` only after one, and the diminished `o`
+ * never, so Ami, Emma (E m ma) and Go stay lyric text while Fmi7 and F7maj
+ * do not.
+ */
+const CHORD_TOKEN = /^(\(?[A-G][#b]?(?:m|maj|Maj|min|mi(?=[0-9])|dim|aug|sus|add|M|-|\+|ø|Δ|°)?(?:[0-9]+(?:(?:M|maj|Maj|ma)[0-9]*)?)?(?:sus[24]?|add[0-9]+|no[0-9]+|omit[0-9]+|[#+b♭♯][0-9]+|[+-][0-9]*|°|ø|Δ)*(?:\((?:(?:maj|Maj|ma|add|no|omit|sus|[#b+♭♯])?[0-9]+)(?:,(?:(?:maj|Maj|ma|add|no|omit|sus|[#b+♭♯])?[0-9]+))*\))?(?:\/(?:[A-G][#b]?|[0-9]+))*\)?|\||\|\||-|\/|N\.?C\.?|\(?x\d+\)?)$/;
 /**
  * True when a song has a chart of chords over lyrics. A score draws no chord
  * names, so the chord controls belong to a lyrics chart and to nothing else.
@@ -510,7 +517,11 @@ const NOTE_INDEX = {
 function collectChords(text) {
     const found = [];
     const add = (token) => {
-        const cleaned = token.replace(/^\(+/, "").replace(/\)+$/, "");
+        // A wrapped chord is optional and reads as its bare name: "(F7M)" is F7M. A
+        // trailing ")" that closes a parenthesized extension stays: "F7M(9)".
+        let cleaned = token;
+        while (cleaned.startsWith("(") && cleaned.endsWith(")"))
+            cleaned = cleaned.slice(1, -1);
         if (!CHORD_TOKEN.test(cleaned) || /^N\.?C\.?$/i.test(cleaned))
             return;
         let chord;

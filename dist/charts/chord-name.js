@@ -6,7 +6,7 @@
  */
 import { spell, spellNote } from "./spelling.js";
 /** Suffixes and how far each is from a plain triad. On a tie the earlier one wins. */
-const QUALITIES = [
+export const QUALITIES = [
     ["", 0],
     ["m", 0],
     ["5", 0],
