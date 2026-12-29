@@ -12,19 +12,25 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react"
+import { Effect, Fiber, Option } from "effect"
 import { StaveProfile, type model, type Settings } from "@coderline/alphatab"
+import type { BarSpan } from "../charts/score-bars.ts"
+import type { TranscribeOptions } from "../charts/take-pitch.ts"
 import { partProps, type Parts } from "../player/parts.ts"
 import { EntryPad, type EntryPadSlot, type PadPlacement } from "./entry-pad.tsx"
 import { entryStaff, EntrySession, type EntryAction, type Slot } from "./entry-session.ts"
 import { barWarning, describe, hintFor } from "./entry-words.ts"
 import { placed } from "./placed.ts"
 import { actionForKey } from "./tab-keys.ts"
+import { TakeReview, type TakeReviewSlot } from "./take-review.tsx"
+import { dropTake, type EditorTake, keepTake, keptTake } from "./take-store.ts"
 import { useScoreSurface, type SlotBox } from "./use-score-surface.ts"
 
-export type { PadPlacement }
+export type { EditorTake, PadPlacement }
 
 export type NotationEditorSlot =
   | EntryPadSlot
+  | TakeReviewSlot
   | "root"
   | "toolbar"
   | "button"
@@ -45,11 +51,31 @@ export interface ScoreEdit {
   readonly score: model.Score
 }
 
+/** Review of recorded takes in the editor. */
+export interface TakeOptions {
+  /**
+   * The key the take under review is kept under in this browser (IndexedDB), one per score: its audio stays there
+   * until it is deleted or the next take replaces it, and is shown again after a reload.
+   */
+  readonly storeKey: string
+  /** A take just recorded: a new object opens its review. */
+  readonly recorded?: EditorTake | null
+  /** Records `bars` again; the app then passes the new take as `recorded`. Without it no button offers to. */
+  readonly onRecordAgain?: (bars: BarSpan) => void
+  /** Where the pitch worker and its files are served, when not where `gigbag.js/vite` puts them. */
+  readonly transcribe?: TranscribeOptions
+}
+
 export interface NotationEditorProps {
   /** The score to edit, in place. Another object, or another track, starts the editor again. */
   score: model.Score
   /** The track to edit, as an index into the score's tracks. Only that track is drawn. */
   track?: number
+  /**
+   * Shows a recorded take of a part with strings for review: its draft beside its audio, to correct and accept
+   * into the score bar by bar. Undo takes an accepted bar back.
+   */
+  takes?: TakeOptions
   /** Called after each change, undo and redo included. */
   onEdit?: (edit: ScoreEdit) => void
   /** Where the pad starts; its dock button moves it. */
@@ -105,6 +131,74 @@ function scoreKey(score: model.Score): number {
   return lastKey
 }
 
+const ids = new WeakMap<EditorTake, number>()
+let lastId = 0
+/** A number for each take object, to key its review by. */
+function takeId(take: EditorTake): number {
+  const id = ids.get(take) ?? ++lastId
+  ids.set(take, id)
+  return id
+}
+
+/** Takes the app may go on passing: the key each was first kept under, and those the person has deleted. */
+const owners = new WeakMap<EditorTake, string>()
+const deleted = new WeakSet<EditorTake>()
+
+/**
+ * The take to review on this track: the one the app just recorded, which is then kept in the browser, else the one
+ * kept there before. `problem` says why the browser could not keep or read it.
+ */
+function useKeptTake(takes: TakeOptions | undefined, track: number) {
+  const [held, setHeld] = useState<EditorTake | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+  const storeKey = takes?.storeKey
+  const recorded = takes?.recorded
+  // A take belongs to the score it was recorded on: under another key it is not the app's new take.
+  const fresh =
+    recorded && recorded.track === track && !deleted.has(recorded) && (owners.get(recorded) ?? storeKey) === storeKey
+      ? recorded
+      : null
+
+  useEffect(() => {
+    if (storeKey === undefined) return setHeld(null)
+    setProblem(null)
+    if (fresh) {
+      owners.set(fresh, storeKey)
+      setHeld(fresh)
+    }
+    const work = fresh
+      ? keepTake(storeKey, fresh).pipe(
+          Effect.asVoid,
+          Effect.tapError(() =>
+            Effect.sync(() =>
+              setProblem("This browser could not keep the take's audio, so it is lost when the page closes."),
+            ),
+          ),
+        )
+      : keptTake(storeKey).pipe(
+          Effect.tap((kept) =>
+            Effect.sync(() => setHeld(Option.getOrNull(Option.filter(kept, (take) => take.track === track)))),
+          ),
+          Effect.tapError(() => Effect.sync(() => setProblem("A take kept in this browser could not be read."))),
+        )
+    const fiber = Effect.runFork(work.pipe(Effect.tapError((error) => Effect.logWarning("The take store", error))))
+    return () => void Effect.runFork(Fiber.interrupt(fiber))
+  }, [storeKey, fresh, track])
+
+  const remove = () => {
+    if (recorded) deleted.add(recorded)
+    setHeld(null)
+    if (storeKey !== undefined)
+      Effect.runFork(
+        dropTake(storeKey).pipe(
+          Effect.tapError(() => Effect.sync(() => setProblem("The browser could not delete the take's audio."))),
+        ),
+      )
+  }
+  // Until the other track's take is read, the one held is not this track's.
+  return { take: held?.track === track ? held : null, problem, remove }
+}
+
 interface Press {
   readonly pointerId: number
   readonly x: number
@@ -117,6 +211,7 @@ interface Press {
 function NotationEditorBody({
   score,
   track = 0,
+  takes,
   onEdit,
   configure,
   label = "Notation editor",
@@ -153,6 +248,12 @@ function NotationEditorBody({
       configure?.(settings)
     },
   })
+
+  const { take, problem, remove } = useKeptTake(takes, track)
+  /** The take whose review is closed. */
+  const [closed, setClosed] = useState<EditorTake | null>(null)
+  const reviewable = take !== null && entryStaff(score, track)!.isStringed
+  const onRecordAgain = takes?.onRecordAgain
 
   const act = (action: EntryAction) => {
     const before = session.position()
@@ -328,6 +429,11 @@ function NotationEditorBody({
         {tool("Delete the bar", { type: "deleteBar" }, "− Bar")}
         {tool("Copy the bar", { type: "copyBar" }, "Copy bar")}
         {tool("Paste the bar", { type: "pasteBar" }, "Paste bar", !position.canPaste)}
+        {reviewable && closed === take ? (
+          <button {...partProps(parts, "button")} type="button" onClick={() => setClosed(null)}>
+            Review take
+          </button>
+        ) : null}
       </div>
       <p {...partProps(parts, "status")} aria-live="polite">
         {describe(position, session.drums)}
@@ -344,6 +450,26 @@ function NotationEditorBody({
           ))}
         </ul>
       )}
+      {problem === null ? null : (
+        <p {...partProps(parts, "hint")} role="alert">
+          {problem}
+        </p>
+      )}
+      {reviewable && closed !== take ? (
+        <TakeReview
+          // Another take starts the review again.
+          key={takeId(take)}
+          take={take}
+          staff={entryStaff(score, track)!}
+          {...(takes?.transcribe ? { transcribe: takes.transcribe } : {})}
+          onAccept={(bar, copy) => act({ type: "writeBar", bar, copy })}
+          onRecordAgain={onRecordAgain && (() => onRecordAgain(take.bars))}
+          onClose={() => setClosed(take)}
+          onDelete={remove}
+          configure={configure}
+          parts={parts}
+        />
+      ) : null}
       <div
         {...partProps(parts, "frame")}
         ref={frame}
