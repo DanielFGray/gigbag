@@ -115,9 +115,14 @@ describe("importPasted", () => {
 
   test("reads the author's `7M` names as chords", () => {
     // The spelling Guitar Pro files carry for a major seventh: the M after the number.
-    for (const name of ["F7M", "B7M", "F7M(9)", "F#7M/E", "F7maj"]) {
+    for (const name of ["F7M", "B7M", "F7M(9)", "F#7M/E", "F7maj", "Am7M"]) {
       expect(isChordLine(name), name).toBe(true)
     }
+    // The marker only follows a number, so an ordinary word stays a lyric line.
+    for (const word of ["Emma", "Ama", "Ema", "Gma", "Cma", "Amma"]) {
+      expect(isChordLine(word), word).toBe(false)
+    }
+    expect(importPasted("Emma\nla la la la", "G")).toBe("{key: G}\nEmma\nla la la la")
     // A chord-only row stays a chord-only line, and a row over lyrics is paired with them.
     expect(importPasted("| F7M     | B7M     |", "G")).toBe("{key: G}\n[|]  [F7M]        [|]  [B7M]        [|]")
     expect(renderLyrics(importPasted("F7M B7M\naaa baa", "G")).flat()).toEqual([

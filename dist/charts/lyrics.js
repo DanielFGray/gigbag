@@ -480,7 +480,7 @@ export function isChordLine(line) {
 function escapeLyrics(text) {
     return text.replace(/[[\]{}]/g, (c) => ({ "[": "(", "]": ")", "{": "(", "}": ")" })[c]);
 }
-const CHORD_TOKEN = /^(\(?[A-G][#b]?(m|maj|min|dim|aug|sus|add|M)?[0-9]*(M|maj|Maj|ma)?(sus[24]?|add[0-9]+|[#b][0-9]+)*(?:\([#b0-9,]+\))?(\/[A-G][#b]?)?\)?|\||\|\||-|\/|N\.?C\.?|\(?x\d+\)?)$/;
+const CHORD_TOKEN = /^(\(?[A-G][#b]?(m|maj|min|dim|aug|sus|add|M)?(?:[0-9]+(M|maj|Maj|ma)?)?(sus[24]?|add[0-9]+|[#b][0-9]+)*(?:\([#b0-9,]+\))?(\/[A-G][#b]?)?\)?|\||\|\||-|\/|N\.?C\.?|\(?x\d+\)?)$/;
 /**
  * True when a song has a chart of chords over lyrics. A score draws no chord
  * names, so the chord controls belong to a lyrics chart and to nothing else.
