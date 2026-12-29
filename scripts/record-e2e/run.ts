@@ -5,7 +5,8 @@
  * sidecar and score reach the computer, or stay downloadable when the upload fails. Run with `bun run e2e:record`;
  * it needs /usr/bin/chromium, or CHROMIUM=<path>. SHOTS=<folder> also saves screenshots.
  */
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { createHash } from "node:crypto"
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { chromium, type Page, type Route } from "playwright-core"
@@ -35,7 +36,13 @@ try {
   writeFileSync(score, TEX)
   const other = join(dir, "other.atex")
   writeFileSync(other, "3.3.1")
-  const server = await serveRecorder({ port: 0, takesDir })
+  const library = join(dir, "My Scores")
+  mkdirSync(join(library, "Album"), { recursive: true })
+  writeFileSync(
+    join(library, "Album", "Library Exercise.tex"),
+    "\\tempo 90 . 3.3.4 4.3.4 5.3.4 6.3.4 | 1.3.4 2.3.4 3.3.4 4.3.4",
+  )
+  const server = await serveRecorder({ port: 0, takesDir, scoreDirs: [library] })
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium",
     args: [
@@ -49,6 +56,52 @@ try {
     const page = await context.newPage()
     page.on("pageerror", (error) => failures.push(`page error: ${error.message}`))
     await page.goto(`http://localhost:${server.port}`)
+
+    // The page lists the kit's exercises and the extra --scores folder. A listed exercise records without the picker.
+    const listed = "soundfont/straight-16ths.atex"
+    const libraryScore = page.getByRole("button", { name: "My Scores/Album/Library Exercise.tex", exact: true })
+    expect((await libraryScore.count()) === 1, "the --scores folder is not listed")
+    await libraryScore.scrollIntoViewIfNeeded()
+    expect(await libraryScore.isVisible(), "the --scores entry is not shown")
+    await libraryScore.tap()
+    await shows(page, "passage", "♩ = 90")
+    await drawn(page)
+    await page.getByRole("button", { name: listed, exact: true }).tap()
+    await shows(page, "passage", "♩ = 120")
+    await drawn(page)
+    const chosenFile = await page.evaluate(
+      () => (document.querySelector("input[type=file]") as HTMLInputElement).files?.length ?? 0,
+    )
+    expect(chosenFile === 0, "a listed score was chosen through the file picker")
+    await shot(page, "0-listed")
+    await page.tap("button.main")
+    await shows(page, "status", "Speaker-to-mic delay")
+    await page.tap("button.main")
+    await shows(page, "status", "Saved on the computer")
+
+    const listedFiles = readdirSync(takesDir).sort((a, b) => ext(a).localeCompare(ext(b)))
+    expect(listedFiles.length === 3, `the listed take's files are ${listedFiles.join(", ")}`)
+    const [listedScore, listedJson, listedWav] = listedFiles as Array<string>
+    const listedStem = listedJson!.replace(/\.json$/, "")
+    expect(
+      listedScore === `${listedStem}.atex` && listedWav === `${listedStem}.wav`,
+      `the listed take's files are ${listedFiles.join(", ")}`,
+    )
+    const listedSidecar = JSON.parse(readFileSync(join(takesDir, listedJson!), "utf8"))
+    const fixture = readFileSync(join(import.meta.dir, "../../test/fixtures/soundfont/straight-16ths.atex"))
+    expect(listedSidecar.score.file === "straight-16ths.atex", `the listed sidecar names ${listedSidecar.score.file}`)
+    expect(
+      listedSidecar.score.sha256 === createHash("sha256").update(fixture).digest("hex"),
+      "the listed sidecar has the wrong score sha256",
+    )
+    expect(typeof listedSidecar.score.title === "string", "the listed sidecar has no score title")
+    expect(
+      readFileSync(join(takesDir, listedScore!)).equals(fixture),
+      "the listed take's score differs from the fixture",
+    )
+    expect(readFileSync(join(takesDir, listedWav!)).length > 44, "the listed take has no audio samples")
+    rmSync(takesDir, { recursive: true, force: true })
+
     await page.setInputFiles("input[type=file]", score)
     await shows(page, "passage", "Bars 1–16")
 
@@ -168,6 +221,11 @@ try {
 }
 for (const failure of failures) console.error(`FAIL ${failure}`)
 process.exitCode = failures.length === 0 ? 0 : 1
+
+/** Waits until alphaTab has drawn text from the loaded score. */
+async function drawn(page: Page) {
+  await page.waitForFunction(() => document.querySelector("svg text") !== null)
+}
 
 /** Waits until the element marked `test` shows `words`; a run that never does ends here, with what it showed. */
 async function shows(page: Page, test: string, words: string) {

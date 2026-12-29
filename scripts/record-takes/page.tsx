@@ -1,9 +1,9 @@
 /**
- * The page `bun run record` serves for recording the real-take test set, on this machine or a phone. Load a score
- * file, choose a track, tap the first and last bar (a mouse can also drag; no selection: the whole score) and set
- * the speed. Record plays the score's click (`scoreClicks`: its meters and tempo map) and records the mic on the
- * click's own clock; Stop uploads the audio, the Sidecar below and the score file to the serving computer
- * (`uploadTake`), and offers the audio and sidecar as downloads.
+ * The page `bun run record` serves for recording the real-take test set, on this machine or a phone. Choose a
+ * score from the computer's list or a file on the device, choose a track, tap the first and last bar (a mouse can
+ * also drag; no selection: the whole score) and set the speed. Record plays the score's click (`scoreClicks`: its
+ * meters and tempo map) and records the mic on the click's own clock; Stop uploads the audio, the Sidecar below and
+ * the score file to the serving computer (`uploadTake`), and offers the audio and sidecar as downloads.
  */
 import { importer, Settings, type model } from "@coderline/alphatab"
 import { Effect, Fiber, Stream } from "effect"
@@ -23,6 +23,7 @@ import { SpeedInput } from "../../src/player/speed-input.tsx"
 import { TrackSelect } from "../../src/player/track-select.tsx"
 import { useScorePlayer } from "../../src/player/use-score-player.ts"
 import { ZoomControl } from "../../src/player/zoom-control.tsx"
+import { SCORE_ACCEPT, type ScoreEntry } from "./score-files.ts"
 
 /** What a take's JSON file holds. */
 type Sidecar = Omit<RecordedTake, "audio" | "sampleRate" | "audioStartFrame"> & {
@@ -81,6 +82,13 @@ function Recorder() {
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [atRisk, setAtRisk] = useState<AtRisk>(null)
+  const [scores, setScores] = useState<ReadonlyArray<ScoreEntry>>([])
+
+  useEffect(() => {
+    void fetch("/scores")
+      .then((response) => (response.ok ? (response.json() as Promise<Array<ScoreEntry>>) : []))
+      .then(setScores, () => setScores([]))
+  }, [])
 
   // The browser asks before a reload or a swipe back would lose a take.
   useEffect(() => {
@@ -90,24 +98,51 @@ function Recorder() {
     return () => removeEventListener("beforeunload", ask)
   }, [atRisk])
 
+  const pick = (file: File) => {
+    setFailure(null)
+    void load(file).then(setLoaded, () =>
+      setFailure(`${file.name} could not be read as a score. Choose a Guitar Pro, MusicXML or alphaTex file.`),
+    )
+  }
+
+  const confirmDrop = () => atRisk !== "unsaved" || confirm("The last take is not saved yet. Drop it?")
+
+  const chooseListed = async (entry: ScoreEntry) => {
+    if (atRisk === "recording" || !confirmDrop()) return
+    setFailure(null)
+    const response = await fetch(`/scores/${entry.id}`).catch(() => null)
+    if (response === null || !response.ok) return setFailure(`${entry.name} could not be read from the computer.`)
+    pick(new File([await response.blob()], entry.name))
+  }
+
   return (
     <main>
       <h1>Record a take</h1>
+      {scores.length > 0 && (
+        <section className="scores">
+          <h2>Scores on the computer</h2>
+          <ul>
+            {scores.map((entry) => (
+              <li key={entry.id}>
+                <button type="button" disabled={atRisk === "recording"} onClick={() => void chooseListed(entry)}>
+                  {entry.label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <label>
-        Score file
+        Or choose a score file from this device
         <input
           type="file"
-          accept=".gp,.gp3,.gp4,.gp5,.gpx,.xml,.musicxml,.mxl,.tex,.atex"
+          accept={SCORE_ACCEPT}
           disabled={atRisk === "recording"}
           onChange={(event) => {
             const file = event.target.files?.[0]
             if (file === undefined) return
-            if (atRisk === "unsaved" && !confirm("The last take is not saved yet. Drop it?"))
-              return void (event.target.value = "")
-            setFailure(null)
-            void load(file).then(setLoaded, () =>
-              setFailure(`${file.name} could not be read as a score. Choose a Guitar Pro, MusicXML or alphaTex file.`),
-            )
+            if (!confirmDrop()) return void (event.target.value = "")
+            pick(file)
           }}
         />
       </label>
@@ -133,6 +168,11 @@ function Recording({ loaded, onAtRisk }: { loaded: Loaded; onAtRisk: (atRisk: At
   useEffect(() => {
     void navigator.mediaDevices?.enumerateDevices().then((all) => setMics(micsFrom(all)))
   }, [running])
+
+  // Bring a chosen score into view once its first part is drawn, so a phone does not stop at the score list above it.
+  useEffect(() => {
+    if (state.drawn) keyRoot.current?.scrollIntoView({ block: "start" })
+  }, [state.drawn])
 
   const bars: BarSpan = state.selection
     ? barsOfBeatSpan(state.selection)
@@ -357,6 +397,7 @@ const STYLE = `
   body { margin: 0; font-family: system-ui; font-size: 16px; }
   main { max-width: 1100px; margin: 0 auto; padding: 12px; }
   h1 { font-size: 20px; margin: 0 0 12px; }
+  h2 { font-size: 16px; margin: 0 0 8px; }
   input, select, button, textarea, a[download] { font: inherit; min-height: 44px; }
   input[type="number"] { width: 5em; }
   input, select { max-width: 100%; }
@@ -373,6 +414,9 @@ const STYLE = `
   footer { position: sticky; bottom: 0; background: Canvas; border-top: 1px solid #8888; padding: 8px 0; z-index: 1001; }
   footer p { margin: 0 0 8px; min-height: 1.4em; }
   button.main { flex: 1; min-height: 56px; font-weight: 600; }
+  .scores { margin-bottom: 12px; }
+  .scores ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 200px; overflow-y: auto; }
+  .scores button { box-sizing: border-box; width: 100%; text-align: left; overflow-wrap: anywhere; }
 `
 document.head.append(Object.assign(document.createElement("style"), { textContent: STYLE }))
 createRoot(document.getElementById("root")!).render(<Recorder />)

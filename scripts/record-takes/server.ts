@@ -8,16 +8,29 @@ import { join } from "node:path"
 import { Effect } from "effect"
 import { CAPTURE_WORKLET_PATH, captureWorkletSource } from "../../src/click/capture-worklet.ts"
 import { readTakeUpload } from "../../src/click/take-upload.ts"
+import { listScores } from "./scores.ts"
 
 const alphaTabDist = join(import.meta.dir, "../../node_modules/@coderline/alphatab/dist")
 const javascript = { "content-type": "text/javascript" }
 const PAGE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Record a take</title><div id="root"></div><script type="module" src="/page.js"></script>`
 
-export async function serveRecorder({ port, takesDir }: { port: number; takesDir: string }) {
+export async function serveRecorder({
+  port,
+  takesDir,
+  scoreDirs = [],
+}: {
+  port: number
+  takesDir: string
+  /** Extra score folders to list after the kit's own test exercises. */
+  scoreDirs?: ReadonlyArray<string>
+}) {
   const built = await Bun.build({ entrypoints: [join(import.meta.dir, "page.tsx")], target: "browser" })
   if (!built.success) throw new AggregateError(built.logs, "the recorder page did not build")
   const script = await built.outputs[0]!.text()
+  const sources = await listScores(scoreDirs)
+  const scores = sources.map((source) => source.entry)
+  const sourcesById = new Map(sources.map((source) => [source.entry.id, source]))
 
   return Bun.serve({
     port,
@@ -25,6 +38,14 @@ export async function serveRecorder({ port, takesDir }: { port: number; takesDir
     fetch: (request) => {
       const { pathname } = new URL(request.url)
       if (pathname === "/takes" && request.method === "POST") return save(request, takesDir)
+      if (pathname === "/scores") return Response.json(scores)
+      const listed = /^\/scores\/([^/]+)$/.exec(pathname)
+      if (listed !== null) {
+        const source = sourcesById.get(listed[1] ?? "")
+        return source === undefined
+          ? new Response("No such score.", { status: 404 })
+          : new Response(Bun.file(source.path))
+      }
       // The worklet is a file the Vite plugin serves in an app; the recorder serves the same text.
       if (pathname === CAPTURE_WORKLET_PATH) return new Response(captureWorkletSource(), { headers: javascript })
       if (pathname.startsWith("/alphatab/"))

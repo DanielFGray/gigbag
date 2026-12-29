@@ -87,16 +87,18 @@ The app needs the `alphaTabAssets()` Vite plugin, which serves the capture workl
 
 ## Recording takes
 
-`bun run record` serves a page for recording the real-take test set ([score practice](docs/design/score-practice.md)): load a score file, select bars, record, and the audio (WAV), its details (JSON) and a copy of the score are written to `~/music/gigbag-takes` (or `GIGBAG_TAKES`). Open it at http://localhost:4391.
+`bun run record` serves a page for recording the real-take test set ([score practice](docs/design/score-practice.md)): choose a score, select bars, record, and the audio (WAV), its details (JSON) and a copy of the score are written to `~/music/gigbag-takes` (or `GIGBAG_TAKES`). Open it at http://localhost:4391. `bun run record --help` lists its flags.
+
+The page lists the kit's own test exercises (`test/fixtures/soundfont/*.atex` and `test/fixtures/pitch/*.atex`) first, as buttons to tap. `bun run record --scores <dir>` adds another folder of scores to that list (for example a Guitar Pro library; subfolders are read too), and the flag can be repeated. A file picker below the list still chooses a score from the device itself.
 
 To record on a phone, both the phone and the computer must be on the same [tailnet](https://tailscale.com/kb/1136/tailnet):
 
-1. On the computer, run `bun run record --tailnet`. It prints an `https://` address: browsers open the mic only over HTTPS.
+1. On the computer, run `bun run record --tailnet` (add `--scores <dir>` to offer a folder of scores). It prints an `https://` address: browsers open the mic only over HTTPS.
 2. Open that address on the phone and allow the microphone.
-3. Choose a score file, tap the first bar and then the last, and press Record. Play through the phone's speaker, not headphones: the latency is measured from the count-in clicks the mic hears. Keep the screen on until you press Stop.
+3. Tap a score in the list (or choose a file from the phone), tap the first bar and then the last, and press Record. Play through the phone's speaker, not headphones: the latency is measured from the count-in clicks the mic hears. Keep the screen on until you press Stop.
 4. Write the verdict, then press "Stop and save". The status says whether the take reached the computer; if not, press "Upload again" or download the two files.
 
-Stop the recorder with Ctrl-C, which also takes the address down. `bun run e2e:record` tests the page at phone width with touch and a fake mic.
+Stop the recorder with Ctrl-C, which also takes the address down. `bun run e2e:record` tests the page at phone width with touch and a fake mic, including choosing a listed score.
 
 ## License
 
