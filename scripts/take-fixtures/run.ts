@@ -66,12 +66,11 @@ mkdirSync(FIXTURES, { recursive: true })
 
 try {
   for (const take of takes) {
-    const report = await grade(take)
+    const { report, problems } = await grade(take)
     if (report === null) {
       failures.push(`${take.name}: the pipeline graded neither attempt`)
       continue
     }
-    const problems = checkReport(take, report)
     for (const problem of problems) failures.push(`${take.name}: ${problem}`)
     writeFileSync(join(FIXTURES, `${take.name}.report.json`), `${JSON.stringify(report, null, 2)}\n`)
     writeFileSync(
@@ -95,12 +94,21 @@ for (const failure of failures) console.error(`FAIL ${failure}`)
 if (failures.length === 0) console.log("ok")
 process.exit(failures.length === 0 ? 0 : 1)
 
-/** The take's report, graded by `ScorePractice` in Chromium. Retries once on a null result. */
-async function grade(take: TakeModel): Promise<ScoreTakeReport<Envelope> | null> {
-  const first = await attempt(take)
-  if (first !== null) return first
-  failures.push(`${take.name}: first attempt failed, retrying`)
-  return attempt(take)
+/** The take's report, graded by `ScorePractice` in Chromium. Retries once when the pipeline grades nothing or the checks fail. */
+async function grade(
+  take: TakeModel,
+): Promise<{ report: ScoreTakeReport<Envelope> | null; problems: ReadonlyArray<string> }> {
+  let report = await attempt(take)
+  let problems = report === null ? [] : checkReport(take, report)
+  if (report === null || problems.length > 0) {
+    failures.push(`${take.name}: ${report === null ? "first attempt failed, retrying" : "checks failed, retrying"}`)
+    const second = await attempt(take)
+    if (second !== null) {
+      report = second
+      problems = checkReport(take, second)
+    }
+  }
+  return { report, problems }
 }
 
 async function attempt(take: TakeModel): Promise<ScoreTakeReport<Envelope> | null> {
@@ -138,7 +146,7 @@ async function attempt(take: TakeModel): Promise<ScoreTakeReport<Envelope> | nul
       const ms = (frames: number) => (frames / clock.sampleRate) * 1000
       console.log(
         `  latency ${clock.measuredMs?.toFixed(1) ?? "none"} ms (browser estimate ${clock.reportedMs?.toFixed(1)}), ` +
-          `capture ${ms(clock.audioStartFrame - clock.firstClickFrame).toFixed(0)} ms before the first click, ` +
+          `capture starts ${ms(clock.audioStartFrame - clock.firstClickFrame).toFixed(0)} ms from the first click, ` +
           `run starts ${ms(clock.startFrame - clock.firstClickFrame).toFixed(0)} ms after it`,
       )
     }
