@@ -1,13 +1,7 @@
-import { useRef, useState } from "react"
-import { Effect, Fiber, Stream } from "effect"
+import { useState } from "react"
 import { createRoot } from "react-dom/client"
 import { NotationEditor, type PadPlacement } from "../../src/editor/notation-editor.tsx"
 import { openScore, saveScore, type OpenScore } from "../../src/editor/score-io.ts"
-import type { EditorTake } from "../../src/editor/take-store.ts"
-import type { BarSpan } from "../../src/charts/score-bars.ts"
-import { scoreClicks } from "../../src/charts/score-onsets.ts"
-import { clickTrack } from "../../src/click/engine.ts"
-import { TakeRecorder } from "../../src/click/recording.ts"
 
 /** A riff and a groove to start on, eight bars each so that the page scrolls on a phone. */
 const SAMPLE = String.raw`\tempo 100
@@ -17,9 +11,6 @@ r.1 | r.1 | r.1 | r.1
 \track "Drums" \instrument percussion \articulation defaults \ts 4 4
 (kickhit hihatclosed).8 hihatclosed.8 (snarehit hihatclosed).8 hihatclosed.8 (kickhit hihatclosed).8 hihatclosed.8 (snarehit hihatclosed).8 hihatclosed.8 |
 r.4 r.4 r.4 r.4 | r.1 | r.1 | r.1 | r.1 | r.1 | r.1`
-
-/** The bars the playground records over: the first two the sample leaves empty. */
-const TAKE_BARS: BarSpan = { first: 4, last: 5 }
 
 interface Loaded extends OpenScore {
   readonly name: string
@@ -42,6 +33,7 @@ const CSS = `
   [data-part=frame] { flex: 1; outline: none; background: #fff; border: 1px solid #d8d4cc; border-radius: 8px }
   [data-part=frame]:focus-visible { box-shadow: 0 0 0 3px #2f5d5055 }
   [data-part=column] { background: #2f5d5014; border-radius: 6px }
+  [data-part=bar-selection] { background: #2f5d5012; border-radius: 6px; outline: 1px solid #2f5d5044 }
   [data-part=cursor] { border: 2px solid #c2410c; border-radius: 4px; box-sizing: border-box; background: #c2410c18 }
   [data-part=target] { border: 2px dashed #2f5d50; border-radius: 4px; box-sizing: border-box; background: #2f5d5030 }
   [data-part=pad] { display: flex; flex-direction: column; gap: 6px; padding: 6px; box-sizing: border-box; border: 1px solid #b8b2a7; border-radius: 10px; box-shadow: 0 4px 16px #0002 }
@@ -76,35 +68,6 @@ function Page() {
   const [problem, setProblem] = useState<string | null>(null)
   /** The edits by where the pad was, which is what an app would count. */
   const [edits, setEdits] = useState<Record<PadPlacement, number>>({ note: 0, dock: 0 })
-  const [recorded, setRecorded] = useState<EditorTake | null>(null)
-  /** Clicks heard so far in the take being recorded, the count-in's included; null when not recording. */
-  const [click, setClick] = useState<number | null>(null)
-  const stopRef = useRef<(() => Promise<void>) | null>(null)
-
-  const record = (bars: BarSpan) => {
-    if (stopRef.current !== null) return
-    const clicks = scoreClicks(loaded.score, { track, bars, speed: 1 })
-    if (clicks === undefined) return setProblem("These bars never play.")
-    const recorder = new TakeRecorder()
-    const fiber = Effect.runFork(
-      Stream.runForEach(clickTrack({ clicks, listen: true }), (event) =>
-        Effect.sync(() => {
-          const { beat } = recorder.hear(event)
-          setClick(beat === null ? 0 : beat + 1)
-        }),
-      ),
-    )
-    setClick(0)
-    setProblem(null)
-    stopRef.current = async () => {
-      stopRef.current = null
-      await Effect.runPromise(Fiber.interrupt(fiber))
-      setClick(null)
-      const take = recorder.finish(clicks)
-      if (take === null) setProblem(recorder.take.failure ?? "Nothing was recorded. Wait for the count-in.")
-      else setRecorded({ recorded: take, track, bars })
-    }
-  }
 
   const open = async (file: File) => {
     try {
@@ -145,23 +108,15 @@ function Page() {
             </option>
           ))}
         </select>
-        <button
-          type="button"
-          data-part="review-button"
-          onClick={() => (stopRef.current ? void stopRef.current() : record(TAKE_BARS))}
-        >
-          {click !== null ? "Stop recording" : `Record bars ${TAKE_BARS.first + 1}–${TAKE_BARS.last + 1}`}
-        </button>
         <button type="button" onClick={save}>
           Save {loaded.format === "gp7" ? ".gp" : ".alphatex"}
         </button>
       </header>
-      {click === null ? null : <p role="status">{`Recording, click ${click}`}</p>}
       {problem === null ? null : <p role="alert">{problem}</p>}
       <NotationEditor
         score={loaded.score}
         track={track}
-        takes={{ storeKey: `playground:${loaded.name}`, recorded, onRecordAgain: record }}
+        takes={{ storeKey: `playground:${loaded.name}` }}
         onEdit={({ placement }) => setEdits((count) => ({ ...count, [placement]: count[placement] + 1 }))}
       />
       <footer data-testid="edits">{`Edits: ${edits.note} by the note, ${edits.dock} docked`}</footer>

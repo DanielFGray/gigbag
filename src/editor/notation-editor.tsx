@@ -12,10 +12,13 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react"
-import { Effect, Fiber, Option } from "effect"
+import { Effect, Fiber, Option, Stream } from "effect"
 import { StaveProfile, type model, type Settings } from "@coderline/alphatab"
 import type { BarSpan } from "../charts/score-bars.ts"
+import { scoreClicks } from "../charts/score-onsets.ts"
 import type { TranscribeOptions } from "../charts/take-pitch.ts"
+import { clickTrack } from "../click/engine.ts"
+import { TakeRecorder } from "../click/recording.ts"
 import { partProps, type Parts } from "../player/parts.ts"
 import { EntryPad, type EntryPadSlot, type PadPlacement } from "./entry-pad.tsx"
 import { entryStaff, EntrySession, type EntryAction, type Slot } from "./entry-session.ts"
@@ -46,6 +49,7 @@ export type NotationEditorSlot =
   | "frame"
   | "score"
   | "column"
+  | "bar-selection"
   | "cursor"
   | "target"
   | "status"
@@ -69,7 +73,7 @@ export interface TakeOptions {
   readonly storeKey: string
   /** A take just recorded: a new object opens its review. */
   readonly recorded?: EditorTake | null
-  /** Records `bars` again; the app then passes the new take as `recorded`. Without it no button offers to. */
+  /** Records `bars` again; the app then passes the new take as `recorded`. Without it the editor records them itself. */
   readonly onRecordAgain?: (bars: BarSpan) => void
   /** Where the pitch worker and its files are served, when not where `gigbag.js/vite` puts them. */
   readonly transcribe?: TranscribeOptions
@@ -191,6 +195,24 @@ function useKeptTake(takes: TakeOptions | undefined, track: number) {
     if (!fresh) return () => void Effect.runFork(Fiber.interrupt(fiber))
   }, [storeKey, given])
 
+  const save = (take: EditorTake) => {
+    if (storeKey === undefined) return
+    const fresh = newTake(take)
+    owners.set(take, storeKey)
+    hold(storeKey, fresh)
+    setProblem(null)
+    Effect.runFork(
+      keepTake(storeKey, fresh).pipe(
+        Effect.asVoid,
+        Effect.tapError(() =>
+          Effect.sync(() =>
+            setProblem("This browser could not keep the take's audio, so it is lost when the page closes."),
+          ),
+        ),
+        Effect.tapError((error) => Effect.logWarning("The take store", error)),
+      ),
+    )
+  }
   const remove = (take: KeptTake) => {
     hold(storeKey, null)
     setProblem(null)
@@ -222,6 +244,7 @@ function useKeptTake(takes: TakeOptions | undefined, track: number) {
   return {
     take: held?.key === storeKey && held?.take?.track === track ? held.take : null,
     problem,
+    save,
     remove,
     updateReview,
   }
@@ -264,6 +287,11 @@ function NotationEditorBody({
   const [hint, setHint] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const [box, setBox] = useState<SlotBox | null>(null)
+  const [barSelection, setBarSelection] = useState<BarSpan | null>(null)
+  const [barBoxes, setBarBoxes] = useState<ReadonlyArray<{ readonly bar: number; readonly box: SlotBox["bar"] }>>([])
+  const [click, setClick] = useState<number | null>(null)
+  const [recordProblem, setRecordProblem] = useState<string | null>(null)
+  const recordingRef = useRef<{ readonly stop: (keep: boolean) => Promise<void> } | null>(null)
   const [target, setTarget] = useState<{ readonly slot: Slot; readonly box: SlotBox } | null>(null)
   const [spot, setSpot] = useState<{ left: number; top: number } | null>(null)
   const surface = useScoreSurface({
@@ -282,11 +310,55 @@ function NotationEditorBody({
     },
   })
 
-  const { take, problem, remove, updateReview } = kept
+  const { take, problem, save, remove, updateReview } = kept
   /** The id of the take whose review is closed. */
   const [closed, setClosed] = useState<string | null>(null)
-  const reviewable = take !== null && entryStaff(score, track)!.isStringed
-  const onRecordAgain = takes?.onRecordAgain
+  const staff = entryStaff(score, track)!
+  const canRecord = takes !== undefined && staff.isStringed
+  const reviewable = take !== null && staff.isStringed
+
+  const lastBar = score.masterBars.length - 1
+  const selectedBars: BarSpan | null =
+    barSelection === null
+      ? null
+      : {
+          first: Math.min(barSelection.first, lastBar),
+          last: Math.min(Math.max(barSelection.first, barSelection.last), lastBar),
+        }
+
+  const record = (bars: BarSpan) => {
+    if (recordingRef.current !== null) return
+    const clicks = scoreClicks(score, { track, bars, speed: 1 })
+    if (clicks === undefined) return setRecordProblem("These bars never play.")
+    const recorder = new TakeRecorder()
+    const fiber = Effect.runFork(
+      Stream.runForEach(clickTrack({ clicks, listen: true }), (event) =>
+        Effect.sync(() => {
+          const { beat } = recorder.hear(event)
+          setClick(beat === null ? 0 : beat + 1)
+        }),
+      ),
+    )
+    setClick(0)
+    setRecordProblem(null)
+    recordingRef.current = {
+      stop: async (keep) => {
+        recordingRef.current = null
+        await Effect.runPromise(Fiber.interrupt(fiber))
+        if (!keep) return
+        setClick(null)
+        const recorded = recorder.finish(clicks)
+        if (recorded === null) setRecordProblem(recorder.take.failure ?? "Nothing was recorded. Wait for the count-in.")
+        else {
+          setClosed(null)
+          save({ recorded, track, bars })
+        }
+      },
+    }
+  }
+  useEffect(() => () => void recordingRef.current?.stop(false), [])
+
+  const onRecordAgain = takes?.onRecordAgain ?? (canRecord ? record : undefined)
 
   const act = (action: EntryAction) => {
     const before = session.position()
@@ -299,9 +371,21 @@ function NotationEditorBody({
   }
 
   const { cursor } = session
+  const selFirst = selectedBars?.first ?? null
+  const selLast = selectedBars?.last ?? null
   useEffect(() => {
     setBox(surface.boxOf(cursor))
-  }, [surface.renders, cursor, actions])
+    if (selFirst === null || selLast === null) {
+      setBarBoxes([])
+      return
+    }
+    const next: Array<{ readonly bar: number; readonly box: SlotBox["bar"] }> = []
+    for (let bar = selFirst; bar <= selLast; bar++) {
+      const drawn = surface.boxOf({ bar, beat: 0, row: 1 })
+      if (drawn !== null) next.push({ bar, box: drawn.bar })
+    }
+    setBarBoxes(next)
+  }, [surface.renders, cursor, actions, selFirst, selLast])
 
   const floating = placement === "note" && open && box !== null
   // Beside the note where the pad fits, else under its bar. Measured, as the app styles the pad.
@@ -453,6 +537,12 @@ function NotationEditorBody({
     />
   )
 
+  const recordBars: BarSpan = selectedBars ?? { first: cursor.bar, last: cursor.bar }
+  const barRangeLabel =
+    recordBars.first === recordBars.last
+      ? `bar ${recordBars.first + 1}`
+      : `bars ${recordBars.first + 1}–${recordBars.last + 1}`
+
   return (
     <div {...partProps(parts, "root")}>
       <div {...partProps(parts, "toolbar")} role="toolbar" aria-label="Score tools">
@@ -462,6 +552,54 @@ function NotationEditorBody({
         {tool("Delete the bar", { type: "deleteBar" }, "− Bar")}
         {tool("Copy the bar", { type: "copyBar" }, "Copy bar")}
         {tool("Paste the bar", { type: "pasteBar" }, "Paste bar", !position.canPaste)}
+        {canRecord ? (
+          <>
+            <button
+              {...partProps(parts, "button")}
+              type="button"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() =>
+                setBarSelection({
+                  first: cursor.bar,
+                  last: selectedBars === null ? cursor.bar : Math.max(cursor.bar, selectedBars.last),
+                })
+              }
+            >
+              Start bar
+            </button>
+            <button
+              {...partProps(parts, "button")}
+              type="button"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() =>
+                setBarSelection({
+                  first: selectedBars === null ? cursor.bar : Math.min(selectedBars.first, cursor.bar),
+                  last: cursor.bar,
+                })
+              }
+            >
+              End bar
+            </button>
+            {selectedBars === null ? null : (
+              <button
+                {...partProps(parts, "button")}
+                type="button"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => setBarSelection(null)}
+              >
+                Clear bars
+              </button>
+            )}
+            <button
+              {...partProps(parts, "button")}
+              type="button"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => (recordingRef.current ? void recordingRef.current.stop(true) : record(recordBars))}
+            >
+              {click !== null ? "Stop recording" : `Record ${barRangeLabel}`}
+            </button>
+          </>
+        ) : null}
         {reviewable && closed === take.id ? (
           <button {...partProps(parts, "button")} type="button" onClick={() => setClosed(null)}>
             Review take
@@ -471,6 +609,16 @@ function NotationEditorBody({
       <p {...partProps(parts, "status")} aria-live="polite">
         {describe(position, session.drums)}
       </p>
+      {click === null ? null : (
+        <p {...partProps(parts, "hint")} role="status">
+          {`Recording, click ${click}`}
+        </p>
+      )}
+      {recordProblem === null ? null : (
+        <p {...partProps(parts, "hint")} role="alert">
+          {recordProblem}
+        </p>
+      )}
       {hint === null ? null : (
         <p {...partProps(parts, "hint")} role="status">
           {hint}
@@ -525,6 +673,9 @@ function NotationEditorBody({
       >
         {/* alphaTab's own layers have a z-index of 1000, which must stay under the pad. */}
         <div {...partProps(parts, "score")} ref={host} style={{ isolation: "isolate" }} />
+        {barBoxes.map(({ bar, box: rect }) => (
+          <div key={bar} {...partProps(parts, "bar-selection")} aria-hidden style={{ ...placed(rect), zIndex: 0 }} />
+        ))}
         {box === null ? null : (
           <>
             <div {...partProps(parts, "column")} aria-hidden style={{ ...placed(box.column), zIndex: 0 }} />
