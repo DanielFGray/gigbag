@@ -5,6 +5,7 @@ import {
   chartChords,
   exportChords,
   importPasted,
+  isChordLine,
   isChordName,
   isTabLine,
   renderLyrics,
@@ -110,6 +111,19 @@ describe("importPasted", () => {
 
   test("escapes ChordPro syntax in lyrics", () => {
     expect(importPasted("G\nHello [world]", "G")).toContain("Hello (world)")
+  })
+
+  test("reads the author's `7M` names as chords", () => {
+    // The spelling Guitar Pro files carry for a major seventh: the M after the number.
+    for (const name of ["F7M", "B7M", "F7M(9)", "F#7M/E", "F7maj"]) {
+      expect(isChordLine(name), name).toBe(true)
+    }
+    // A chord-only row stays a chord-only line, and a row over lyrics is paired with them.
+    expect(importPasted("| F7M     | B7M     |", "G")).toBe("{key: G}\n[|]  [F7M]        [|]  [B7M]        [|]")
+    expect(renderLyrics(importPasted("F7M B7M\naaa baa", "G")).flat()).toEqual([
+      expect.objectContaining({ kind: "pair", chord: "F7M", lyric: "aaa " }),
+      expect.objectContaining({ kind: "pair", chord: "B7M", lyric: "baa" }),
+    ])
   })
 })
 
