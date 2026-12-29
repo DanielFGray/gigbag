@@ -19,20 +19,22 @@ const FIXTURE_DIRS = [
 ]
 
 export async function listScores(extraDirs: ReadonlyArray<string> = []): Promise<ReadonlyArray<ScoreSource>> {
-  const sources: Array<ScoreSource> = []
+  // By path: folders that overlap list a file once, under the first folder that reaches it.
+  const sources = new Map<string, ScoreSource>()
   for (const dir of [...FIXTURE_DIRS, ...extraDirs.map((folder) => resolve(folder))]) {
     const info = await stat(dir).catch(() => null)
     if (info?.isDirectory() !== true) throw new Error(`Scores folder not found: ${dir}`)
     const root = basename(dir)
     for (const rel of await scoreFilesIn(dir)) {
       const path = join(dir, rel)
+      if (sources.has(path)) continue
       // The id stands for the file's location, so a list from before a restart never points at another file.
       const id = createHash("sha256").update(path).digest("hex")
       const entry: ScoreEntry = { id, name: basename(rel), label: `${root}/${rel}` }
-      sources.push({ entry, path })
+      sources.set(path, { entry, path })
     }
   }
-  return sources
+  return [...sources.values()]
 }
 
 /** Relative paths of the score files under `dir`, sorted by folder name and then file name. */

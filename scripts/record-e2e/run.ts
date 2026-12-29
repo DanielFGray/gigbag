@@ -43,7 +43,7 @@ try {
     join(library, "Album", "Library Exercise.tex"),
     '\\title "Library Exercise"\n\\tempo 120 . 3.3.4 4.3.4 5.3.4 6.3.4 | 1.3.4 2.3.4 3.3.4 4.3.4',
   )
-  const server = await serveRecorder({ port: 0, takesDir, scoreDirs: [library] })
+  const server = await serveRecorder({ port: 0, takesDir, scoreDirs: [library, join(library, "Album")] })
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium",
     args: [
@@ -105,7 +105,6 @@ try {
       listedSidecar.score.sha256 === createHash("sha256").update(fixture).digest("hex"),
       "the listed sidecar has the wrong score sha256",
     )
-    expect(typeof listedSidecar.score.title === "string", "the listed sidecar has no score title")
     expect(
       readFileSync(join(takesDir, listedScore!)).equals(fixture),
       "the listed take's score differs from the fixture",
@@ -115,14 +114,15 @@ try {
 
     const list = (await (await fetch(`${base}/scores`)).json()) as Array<{ id: string; label: string }>
     const idOf = (label: string) => list.find((entry) => entry.label === label)!.id
+    // The kit's pitch exercises are listed unasked, and a folder named twice over lists each file once.
+    const labels = list.map((entry) => entry.label)
+    expect(labels.includes("pitch/guitar.atex"), "the pitch exercises are not listed")
+    const copies = labels.filter((label) => label.endsWith("Library Exercise.tex"))
+    expect(copies.join() === libraryLabel, `an overlapping root listed ${copies.join(", ")}`)
 
     // A late listed answer must not replace a newer listed choice.
-    const choiceHeld = new Promise<Route>((resolve) => {
-      void page.route(`**/scores/${idOf(listed)}`, (route) => resolve(route))
-    })
     await listedButton.scrollIntoViewIfNeeded()
-    await listedButton.tap()
-    const slowChoice = await choiceHeld
+    const slowChoice = await hold(page, `**/scores/${idOf(listed)}`, "the first listed tap", () => listedButton.tap())
     await libraryScore.scrollIntoViewIfNeeded()
     await libraryScore.tap()
     await shows(page, "passage", "Bars 1–2")
@@ -138,12 +138,10 @@ try {
     await page.unroute(`**/scores/${idOf(listed)}`)
 
     // A late answer while recording must neither replace the score nor lose the take.
-    const recordingHeld = new Promise<Route>((resolve) => {
-      void page.route(`**/scores/${idOf(listed)}`, (route) => resolve(route))
-    })
     await listedButton.scrollIntoViewIfNeeded()
-    await listedButton.tap()
-    const slowDuringRecording = await recordingHeld
+    const slowDuringRecording = await hold(page, `**/scores/${idOf(listed)}`, "the listed tap before Record", () =>
+      listedButton.tap(),
+    )
     await page.tap("button.main")
     await shows(page, "status", "Speaker-to-mic delay")
     await page.waitForFunction(() => (document.querySelector("input[type=file]") as HTMLInputElement).disabled)
@@ -162,6 +160,7 @@ try {
     expect(recorded.length === 1, `the recording left ${readdirSync(takesDir).join(", ")}`)
     const recordedSidecar = JSON.parse(readFileSync(join(takesDir, recorded[0]!), "utf8"))
     expect(recordedSidecar.score.file === "Library Exercise.tex", `the recorded score is ${recordedSidecar.score.file}`)
+    expect(recordedSidecar.score.title === "Library Exercise", `the recorded title is ${recordedSidecar.score.title}`)
     await page.unroute(`**/scores/${idOf(listed)}`)
     rmSync(takesDir, { recursive: true, force: true })
 
@@ -246,16 +245,14 @@ try {
     await shows(page, "status", "Not saved on the computer. The server could not be reached.")
     await shot(page, "4-not-saved")
     // Choosing another score would drop the take, so it asks first, from the list or the device.
-    const askedListed = new Promise<string>((resolve) =>
-      page.once("dialog", (dialog) => void dialog.dismiss().then(() => resolve(dialog.message()))),
+    const askedListed = await dismissed(page, "a listed score over an unsaved take", () =>
+      page.getByRole("button", { name: listed, exact: true }).tap(),
     )
-    await page.getByRole("button", { name: listed, exact: true }).tap()
-    expect((await askedListed).includes("not saved"), "a listed score dropped an unsaved take without asking")
-    const asked = new Promise<string>((resolve) =>
-      page.once("dialog", (dialog) => void dialog.dismiss().then(() => resolve(dialog.message()))),
+    expect(askedListed.includes("not saved"), "a listed score dropped an unsaved take without asking")
+    const asked = await dismissed(page, "a device file over an unsaved take", () =>
+      page.setInputFiles("input[type=file]", other),
     )
-    await page.setInputFiles("input[type=file]", other)
-    expect((await asked).includes("not saved"), "another score dropped an unsaved take without asking")
+    expect(asked.includes("not saved"), "another score dropped an unsaved take without asking")
     // One file of the two saved: the take is still at risk, so Record asks first.
     await save(page, "Download audio", ".wav")
     let warned = ""
@@ -349,6 +346,36 @@ async function drawn(page: Page, marker: string) {
     (marker) => [...document.querySelectorAll("svg text")].some((text) => text.textContent === marker),
     marker,
   )
+}
+
+/** Does `act` and keeps the request it makes to `url` unanswered; fails if it makes none. */
+async function hold(page: Page, url: string, what: string, act: () => Promise<void>): Promise<Route> {
+  const held = Promise.withResolvers<Route>()
+  await page.route(url, held.resolve)
+  await Promise.all([
+    page.waitForRequest(url).catch((cause) => {
+      throw new Error(`${what} requested nothing from ${url}`, { cause })
+    }),
+    act(),
+  ])
+  return held.promise
+}
+
+/** Does `act`, dismisses the question it raises and returns its words; fails if none is raised. */
+async function dismissed(page: Page, what: string, act: () => Promise<void>): Promise<string> {
+  const [message] = await Promise.all([
+    page.waitForEvent("dialog").then(
+      async (dialog) => {
+        await dialog.dismiss()
+        return dialog.message()
+      },
+      (cause) => {
+        throw new Error(`${what} raised no question`, { cause })
+      },
+    ),
+    act(),
+  ])
+  return message
 }
 
 /** The aria-pressed value of a listed score button. */
