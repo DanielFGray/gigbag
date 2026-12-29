@@ -38,7 +38,7 @@ const CSS = `
   [data-part=toolbar] { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 4px }
   button, select { font: inherit; border: 1px solid #d8d4cc; border-radius: 6px; background: #fff; color: inherit; cursor: pointer }
   [data-part=button] { min-height: 36px; padding: 0 10px; font-size: 13px }
-  button:disabled { opacity: 0.4 }
+  button:disabled, button[aria-disabled=true] { opacity: 0.4 }
   [data-part=frame] { flex: 1; outline: none; background: #fff; border: 1px solid #d8d4cc; border-radius: 8px }
   [data-part=frame]:focus-visible { box-shadow: 0 0 0 3px #2f5d5055 }
   [data-part=column] { background: #2f5d5014; border-radius: 6px }

@@ -24,13 +24,24 @@ export const ReviewState = Schema.Struct({
   heard: Schema.NullOr(Schema.Array(PitchNote)),
 })
 export type ReviewState = typeof ReviewState.Type
-export const NEW_REVIEW: ReviewState = { adjustments: NO_ADJUSTMENTS, selectedMs: null, heard: null }
 
-const KeptTake = Schema.Struct({ ...EditorTake.fields, review: Schema.optionalKey(ReviewState) })
+const KeptTake = Schema.Struct({
+  ...EditorTake.fields,
+  /** Tells this take from any other kept under the same key, in this tab or another. */
+  id: Schema.String,
+  review: ReviewState,
+})
 export type KeptTake = typeof KeptTake.Type
 
 /** A recorded take and the bars of the score it was played for. */
 export type EditorTake = typeof EditorTake.Type
+
+/** A take just recorded, with an id of its own and nothing heard or corrected yet. */
+export const newTake = (take: EditorTake): KeptTake => ({
+  ...take,
+  id: crypto.randomUUID(),
+  review: { adjustments: NO_ADJUSTMENTS, selectedMs: null, heard: null },
+})
 
 /** Why the take could not be kept, read or removed. */
 export class TakeStoreError extends Schema.TaggedError<TakeStoreError, { readonly brand: unique symbol }>()(
@@ -83,5 +94,33 @@ export const keptTake = Effect.fn("keptTake")(function* (key: string) {
   )
 })
 
-/** Removes the take kept under `key`. */
-export const dropTake = (key: string) => transact("readwrite", (store) => store.delete(key))
+/**
+ * Changes the record under `key` where it still holds the take `id`, in one transaction, as another tab may have
+ * deleted that take or recorded over it. Gives whether it did.
+ */
+const changeKept = Effect.fnUntraced(function* (
+  key: string,
+  id: string,
+  change: (cursor: IDBCursorWithValue, take: KeptTake) => void,
+) {
+  let changed = false
+  yield* transact("readwrite", (store) => {
+    const request = store.openCursor(key)
+    request.onsuccess = () => {
+      const cursor = request.result
+      const take = Schema.decodeUnknownOption(KeptTake)(cursor?.value)
+      if (cursor === null || Option.isNone(take) || take.value.id !== id) return
+      change(cursor, take.value)
+      changed = true
+    }
+    return request
+  })
+  return changed
+})
+
+/** Keeps a change to the review of the take `id`, and gives whether that take is still the one kept under `key`. */
+export const keepReview = (key: string, id: string, change: Partial<ReviewState>) =>
+  changeKept(key, id, (cursor, take) => cursor.update({ ...take, review: { ...take.review, ...change } }))
+
+/** Removes the take `id` from under `key`; a take recorded over it stays. */
+export const dropTake = (key: string, id: string) => changeKept(key, id, (cursor) => cursor.delete())

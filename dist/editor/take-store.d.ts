@@ -63,7 +63,6 @@ export declare const ReviewState: Schema.Struct<{
     }>>>;
 }>;
 export type ReviewState = typeof ReviewState.Type;
-export declare const NEW_REVIEW: ReviewState;
 declare const KeptTake: Schema.Struct<{
     /** What `TakeRecorder.finish` gave. */
     readonly recorded: Schema.Struct<{
@@ -95,7 +94,9 @@ declare const KeptTake: Schema.Struct<{
         readonly first: Schema.Finite;
         readonly last: Schema.Finite;
     }>;
-    readonly review: Schema.optionalKey<Schema.Struct<{
+    /** Tells this take from any other kept under the same key, in this tab or another. */
+    readonly id: Schema.String;
+    readonly review: Schema.Struct<{
         readonly adjustments: Schema.Struct<{
             readonly shift: Schema.Finite;
             readonly grids: Schema.$Array<Schema.Struct<{
@@ -119,11 +120,13 @@ declare const KeptTake: Schema.Struct<{
             readonly amplitude: Schema.Finite;
             readonly contourCents: Schema.$Array<Schema.Finite>;
         }>>>;
-    }>>;
+    }>;
 }>;
 export type KeptTake = typeof KeptTake.Type;
 /** A recorded take and the bars of the score it was played for. */
 export type EditorTake = typeof EditorTake.Type;
+/** A take just recorded, with an id of its own and nothing heard or corrected yet. */
+export declare const newTake: (take: EditorTake) => KeptTake;
 declare const TakeStoreError_base: Schema.Class<TakeStoreError, Schema.TaggedStruct<"TakeStoreError", {
     readonly cause: Schema.Defect;
 }>, import("effect/Cause").YieldableError & {
@@ -163,7 +166,8 @@ export declare const keptTake: (key: string) => Effect.Effect<Option.Option<{
         readonly first: number;
         readonly last: number;
     };
-    readonly review?: {
+    readonly id: string;
+    readonly review: {
         readonly adjustments: {
             readonly shift: number;
             readonly grids: readonly {
@@ -187,8 +191,10 @@ export declare const keptTake: (key: string) => Effect.Effect<Option.Option<{
             readonly amplitude: number;
             readonly contourCents: readonly number[];
         }[] | null;
-    } | undefined;
+    };
 }>, TakeStoreError, never>;
-/** Removes the take kept under `key`. */
-export declare const dropTake: (key: string) => Effect.Effect<undefined, TakeStoreError, never>;
+/** Keeps a change to the review of the take `id`, and gives whether that take is still the one kept under `key`. */
+export declare const keepReview: (key: string, id: string, change: Partial<ReviewState>) => Effect.Effect<boolean, TakeStoreError, never>;
+/** Removes the take `id` from under `key`; a take recorded over it stays. */
+export declare const dropTake: (key: string, id: string) => Effect.Effect<boolean, TakeStoreError, never>;
 export {};

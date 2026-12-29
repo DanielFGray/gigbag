@@ -16,7 +16,7 @@ import { partProps, type Parts } from "../player/parts.ts"
 import { type BarCopy, copyBar } from "./commands.ts"
 import { placed } from "./placed.ts"
 import { rowsOf } from "./rows.ts"
-import { type KeptTake, NEW_REVIEW, type ReviewState } from "./take-store.ts"
+import type { KeptTake, ReviewState } from "./take-store.ts"
 import { type Rect, useScoreSurface } from "./use-score-surface.ts"
 
 export type TakeReviewSlot =
@@ -73,7 +73,7 @@ export function TakeReview(props: TakeReviewProps) {
   const transcribe = useRef(props.transcribe)
   transcribe.current = props.transcribe
   /** The pitches heard in the take, or why they could not be. */
-  const { heard, adjustments, selectedMs } = take.review ?? NEW_REVIEW
+  const { heard, adjustments, selectedMs } = take.review
   const [failed, setFailed] = useState(false)
   const onReview = useRef(props.onReview)
   onReview.current = props.onReview
@@ -403,26 +403,35 @@ function NoteFixes({
     event.preventDefault()
     act(new FormData(event.currentTarget))
   }
-  const button = (name: string, props: { onClick?: () => void; disabled?: boolean; submits?: boolean }) => (
-    <button
-      {...partProps(parts, "review-button")}
-      type={props.submits ? "submit" : "button"}
-      disabled={props.disabled}
-      onClick={props.onClick}
-    >
+  const submitButton = (name: string) => (
+    <button {...partProps(parts, "review-button")} type="submit">
       {name}
     </button>
   )
+  // `aria-disabled`, as `disabled` would drop the keyboard's focus on reaching the first or last note.
+  const step = (name: string, to: number) => {
+    const past = to < 0 || to >= draft.notes.length
+    return (
+      <button
+        {...partProps(parts, "review-button")}
+        type="button"
+        aria-disabled={past}
+        onClick={past ? undefined : () => onSelect(to)}
+      >
+        {name}
+      </button>
+    )
+  }
 
   return (
     <div {...partProps(parts, "review-note")}>
       <div {...partProps(parts, "review-bar")}>
-        {button("Previous note", { onClick: () => onSelect(index - 1), disabled: index === 0 })}
+        {step("Previous note", index - 1)}
         <span>
           Note {index + 1} of {draft.notes.length}, bar {firstBar + at!.bar + 1}
           {note.chord === null ? "" : `, ${note.chord}`}
         </span>
-        {button("Next note", { onClick: () => onSelect(index + 1), disabled: index === draft.notes.length - 1 })}
+        {step("Next note", index + 1)}
       </div>
       <form
         {...partProps(parts, "review-bar")}
@@ -437,7 +446,7 @@ function NoteFixes({
             size={8}
           />
         </label>
-        {button("Rename chord", { submits: true })}
+        {submitButton("Rename chord")}
       </form>
       <form
         {...partProps(parts, "review-bar")}
@@ -472,7 +481,7 @@ function NoteFixes({
             </label>
           ))}
         </div>
-        {button("Set shape", { submits: true })}
+        {submitButton("Set shape")}
       </form>
       {beat === undefined || beat.grids.length < 2 ? null : (
         <label {...partProps(parts, "review-bar")}>

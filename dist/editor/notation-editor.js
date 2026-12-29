@@ -14,7 +14,7 @@ import { barWarning, describe, hintFor } from "./entry-words.js";
 import { placed } from "./placed.js";
 import { actionForKey } from "./tab-keys.js";
 import { TakeReview } from "./take-review.js";
-import { dropTake, NEW_REVIEW, keepTake, keptTake, } from "./take-store.js";
+import { dropTake, keepReview, keepTake, keptTake, newTake, } from "./take-store.js";
 import { useScoreSurface } from "./use-score-surface.js";
 /** A press this far from where it started is a drag, not a tap. */
 const DRAG_SLOP = 8;
@@ -54,14 +54,6 @@ function scoreKey(score) {
     keys.set(score, ++lastKey);
     return lastKey;
 }
-const ids = new WeakMap();
-let lastId = 0;
-/** A number for each take object, to key its review by. */
-function takeId(take) {
-    const id = ids.get(take.recorded) ?? ++lastId;
-    ids.set(take.recorded, id);
-    return id;
-}
 /** The key each take the app passes was first kept under, including takes since deleted or replaced. */
 const owners = new WeakMap();
 /**
@@ -85,12 +77,12 @@ function useKeptTake(takes, track) {
         if (storeKey === undefined)
             return hold(undefined, null);
         // Read here and not in the dependencies: deleting must not start a read that could overtake the delete.
-        const fresh = given && !owners.has(given) ? given : null;
+        const fresh = given && !owners.has(given) ? newTake(given) : null;
         if (!fresh && heldRef.current?.key === storeKey)
             return;
         setProblem(null);
-        if (fresh) {
-            owners.set(fresh, storeKey);
+        if (given && fresh) {
+            owners.set(given, storeKey);
             hold(storeKey, fresh);
         }
         const work = fresh
@@ -100,18 +92,21 @@ function useKeptTake(takes, track) {
         if (!fresh)
             return () => void Effect.runFork(Fiber.interrupt(fiber));
     }, [storeKey, given]);
-    const remove = () => {
+    const remove = (take) => {
         hold(storeKey, null);
+        setProblem(null);
         if (storeKey !== undefined)
-            Effect.runFork(dropTake(storeKey).pipe(Effect.tapError(() => Effect.sync(() => setProblem("The browser could not delete the take's audio.")))));
+            Effect.runFork(dropTake(storeKey, take.id).pipe(Effect.tapError(() => Effect.sync(() => setProblem("The browser could not delete the take's audio.")))));
     };
     const updateReview = (take, change) => {
         const current = heldRef.current?.take;
-        if (current?.recorded !== take.recorded || storeKey === undefined || heldRef.current?.key !== storeKey)
+        if (current?.id !== take.id || storeKey === undefined || heldRef.current?.key !== storeKey)
             return;
-        const next = { ...current, review: { ...(current.review ?? NEW_REVIEW), ...change } };
-        hold(storeKey, next);
-        Effect.runFork(keepTake(storeKey, next).pipe(Effect.tapError(() => Effect.sync(() => setProblem("This browser could not keep the take's corrections.")))));
+        hold(storeKey, { ...current, review: { ...current.review, ...change } });
+        Effect.runFork(keepReview(storeKey, take.id, change).pipe(Effect.tap((kept) => Effect.sync(() => {
+            if (!kept)
+                setProblem("This take is not kept in this browser, so its corrections are lost when the page closes. It may have been deleted or recorded again in another tab.");
+        })), Effect.tapError(() => Effect.sync(() => setProblem("This browser could not keep the take's corrections.")))));
     };
     return {
         take: held?.key === storeKey && held?.take?.track === track ? held.take : null,
@@ -152,7 +147,7 @@ function NotationEditorBody({ score, track = 0, takes, onEdit, configure, label 
         },
     });
     const { take, problem, remove, updateReview } = kept;
-    /** The take whose review is closed. */
+    /** The id of the take whose review is closed. */
     const [closed, setClosed] = useState(null);
     const reviewable = take !== null && entryStaff(score, track).isStringed;
     const onRecordAgain = takes?.onRecordAgain;
@@ -294,9 +289,9 @@ function NotationEditorBody({ score, track = 0, takes, onEdit, configure, label 
             setOpen(true);
             frame.current?.focus({ preventScroll: true });
         }, onClose: () => setOpen(false), style: style, padRef: pad, parts: parts }));
-    return (_jsxs("div", { ...partProps(parts, "root"), children: [_jsxs("div", { ...partProps(parts, "toolbar"), role: "toolbar", "aria-label": "Score tools", children: [tool("Undo", { type: "undo" }, "Undo"), tool("Redo", { type: "redo" }, "Redo"), tool("Add a bar", { type: "insertBar" }, "+ Bar"), tool("Delete the bar", { type: "deleteBar" }, "− Bar"), tool("Copy the bar", { type: "copyBar" }, "Copy bar"), tool("Paste the bar", { type: "pasteBar" }, "Paste bar", !position.canPaste), reviewable && closed === take.recorded ? (_jsx("button", { ...partProps(parts, "button"), type: "button", onClick: () => setClosed(null), children: "Review take" })) : null] }), _jsx("p", { ...partProps(parts, "status"), "aria-live": "polite", children: describe(position, session.drums) }), hint === null ? null : (_jsx("p", { ...partProps(parts, "hint"), role: "status", children: hint })), offLength.length === 0 ? null : (_jsx("ul", { ...partProps(parts, "warnings"), children: offLength.map((length) => (_jsx("li", { children: barWarning(length) }, length.bar))) })), problem === null ? null : (_jsx("p", { ...partProps(parts, "hint"), role: "alert", children: problem })), reviewable && closed !== take.recorded ? (_jsx(TakeReview
+    return (_jsxs("div", { ...partProps(parts, "root"), children: [_jsxs("div", { ...partProps(parts, "toolbar"), role: "toolbar", "aria-label": "Score tools", children: [tool("Undo", { type: "undo" }, "Undo"), tool("Redo", { type: "redo" }, "Redo"), tool("Add a bar", { type: "insertBar" }, "+ Bar"), tool("Delete the bar", { type: "deleteBar" }, "− Bar"), tool("Copy the bar", { type: "copyBar" }, "Copy bar"), tool("Paste the bar", { type: "pasteBar" }, "Paste bar", !position.canPaste), reviewable && closed === take.id ? (_jsx("button", { ...partProps(parts, "button"), type: "button", onClick: () => setClosed(null), children: "Review take" })) : null] }), _jsx("p", { ...partProps(parts, "status"), "aria-live": "polite", children: describe(position, session.drums) }), hint === null ? null : (_jsx("p", { ...partProps(parts, "hint"), role: "status", children: hint })), offLength.length === 0 ? null : (_jsx("ul", { ...partProps(parts, "warnings"), children: offLength.map((length) => (_jsx("li", { children: barWarning(length) }, length.bar))) })), problem === null ? null : (_jsx("p", { ...partProps(parts, "hint"), role: "alert", children: problem })), reviewable && closed !== take.id ? (_jsx(TakeReview
             // Another take starts the review again.
-            , { take: take, onReview: (change) => updateReview(take, change), staff: entryStaff(score, track), ...(takes?.transcribe ? { transcribe: takes.transcribe } : {}), onAccept: (bar, copy) => act({ type: "writeBar", bar, copy }), onRecordAgain: onRecordAgain && (() => onRecordAgain(take.bars)), onClose: () => setClosed(take.recorded), onDelete: remove, configure: configure, parts: parts }, takeId(take))) : null, _jsxs("div", { ...partProps(parts, "frame"), ref: frame, tabIndex: 0, role: "application", "aria-label": label, style: { position: "relative" }, onPointerDownCapture: pointerDown, onPointerMoveCapture: pointerMove, onPointerUpCapture: pointerUp, onPointerCancelCapture: cancel, onKeyDown: (event) => {
+            , { take: take, onReview: (change) => updateReview(take, change), staff: entryStaff(score, track), ...(takes?.transcribe ? { transcribe: takes.transcribe } : {}), onAccept: (bar, copy) => act({ type: "writeBar", bar, copy }), onRecordAgain: onRecordAgain && (() => onRecordAgain(take.bars)), onClose: () => setClosed(take.id), onDelete: () => remove(take), configure: configure, parts: parts }, take.id)) : null, _jsxs("div", { ...partProps(parts, "frame"), ref: frame, tabIndex: 0, role: "application", "aria-label": label, style: { position: "relative" }, onPointerDownCapture: pointerDown, onPointerMoveCapture: pointerMove, onPointerUpCapture: pointerUp, onPointerCancelCapture: cancel, onKeyDown: (event) => {
                     const action = actionForKey(event.nativeEvent, event.timeStamp);
                     if (action === null)
                         return;

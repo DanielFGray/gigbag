@@ -28,9 +28,10 @@ import {
   type EditorTake,
   type KeptTake,
   type ReviewState,
-  NEW_REVIEW,
+  keepReview,
   keepTake,
   keptTake,
+  newTake,
 } from "./take-store.ts"
 import { useScoreSurface, type SlotBox } from "./use-score-surface.ts"
 
@@ -141,15 +142,6 @@ function scoreKey(score: model.Score): number {
   return lastKey
 }
 
-const ids = new WeakMap<EditorTake["recorded"], number>()
-let lastId = 0
-/** A number for each take object, to key its review by. */
-function takeId(take: EditorTake): number {
-  const id = ids.get(take.recorded) ?? ++lastId
-  ids.set(take.recorded, id)
-  return id
-}
-
 /** The key each take the app passes was first kept under, including takes since deleted or replaced. */
 const owners = new WeakMap<EditorTake, string>()
 
@@ -175,11 +167,11 @@ function useKeptTake(takes: TakeOptions | undefined, track: number) {
   useEffect(() => {
     if (storeKey === undefined) return hold(undefined, null)
     // Read here and not in the dependencies: deleting must not start a read that could overtake the delete.
-    const fresh = given && !owners.has(given) ? given : null
+    const fresh = given && !owners.has(given) ? newTake(given) : null
     if (!fresh && heldRef.current?.key === storeKey) return
     setProblem(null)
-    if (fresh) {
-      owners.set(fresh, storeKey)
+    if (given && fresh) {
+      owners.set(given, storeKey)
       hold(storeKey, fresh)
     }
     const work = fresh
@@ -199,22 +191,30 @@ function useKeptTake(takes: TakeOptions | undefined, track: number) {
     if (!fresh) return () => void Effect.runFork(Fiber.interrupt(fiber))
   }, [storeKey, given])
 
-  const remove = () => {
+  const remove = (take: KeptTake) => {
     hold(storeKey, null)
+    setProblem(null)
     if (storeKey !== undefined)
       Effect.runFork(
-        dropTake(storeKey).pipe(
+        dropTake(storeKey, take.id).pipe(
           Effect.tapError(() => Effect.sync(() => setProblem("The browser could not delete the take's audio."))),
         ),
       )
   }
   const updateReview = (take: KeptTake, change: Partial<ReviewState>) => {
     const current = heldRef.current?.take
-    if (current?.recorded !== take.recorded || storeKey === undefined || heldRef.current?.key !== storeKey) return
-    const next = { ...current, review: { ...(current.review ?? NEW_REVIEW), ...change } }
-    hold(storeKey, next)
+    if (current?.id !== take.id || storeKey === undefined || heldRef.current?.key !== storeKey) return
+    hold(storeKey, { ...current, review: { ...current.review, ...change } })
     Effect.runFork(
-      keepTake(storeKey, next).pipe(
+      keepReview(storeKey, take.id, change).pipe(
+        Effect.tap((kept) =>
+          Effect.sync(() => {
+            if (!kept)
+              setProblem(
+                "This take is not kept in this browser, so its corrections are lost when the page closes. It may have been deleted or recorded again in another tab.",
+              )
+          }),
+        ),
         Effect.tapError(() => Effect.sync(() => setProblem("This browser could not keep the take's corrections."))),
       ),
     )
@@ -283,8 +283,8 @@ function NotationEditorBody({
   })
 
   const { take, problem, remove, updateReview } = kept
-  /** The take whose review is closed. */
-  const [closed, setClosed] = useState<EditorTake["recorded"] | null>(null)
+  /** The id of the take whose review is closed. */
+  const [closed, setClosed] = useState<string | null>(null)
   const reviewable = take !== null && entryStaff(score, track)!.isStringed
   const onRecordAgain = takes?.onRecordAgain
 
@@ -462,7 +462,7 @@ function NotationEditorBody({
         {tool("Delete the bar", { type: "deleteBar" }, "− Bar")}
         {tool("Copy the bar", { type: "copyBar" }, "Copy bar")}
         {tool("Paste the bar", { type: "pasteBar" }, "Paste bar", !position.canPaste)}
-        {reviewable && closed === take.recorded ? (
+        {reviewable && closed === take.id ? (
           <button {...partProps(parts, "button")} type="button" onClick={() => setClosed(null)}>
             Review take
           </button>
@@ -488,18 +488,18 @@ function NotationEditorBody({
           {problem}
         </p>
       )}
-      {reviewable && closed !== take.recorded ? (
+      {reviewable && closed !== take.id ? (
         <TakeReview
           // Another take starts the review again.
-          key={takeId(take)}
+          key={take.id}
           take={take}
           onReview={(change) => updateReview(take, change)}
           staff={entryStaff(score, track)!}
           {...(takes?.transcribe ? { transcribe: takes.transcribe } : {})}
           onAccept={(bar, copy) => act({ type: "writeBar", bar, copy })}
           onRecordAgain={onRecordAgain && (() => onRecordAgain(take.bars))}
-          onClose={() => setClosed(take.recorded)}
-          onDelete={remove}
+          onClose={() => setClosed(take.id)}
+          onDelete={() => remove(take)}
           configure={configure}
           parts={parts}
         />

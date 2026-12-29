@@ -293,11 +293,10 @@ try {
   await browser.close()
   server.stop()
   await rm(dir, { recursive: true })
-}
-if (failures.length > 0) {
+  // Here, so that a step that times out does not hide the checks that failed before it.
   for (const failure of failures) console.error(`FAIL ${failure}`)
-  process.exit(1)
 }
+if (failures.length > 0) process.exit(1)
 console.log("ok")
 
 /** The file the Save button downloads, read back. */
@@ -325,6 +324,33 @@ function syntheticTake(): Float32Array {
       mix(signal, pluck(SAMPLE_RATE, 110, beat * 3 + into * 3), at + Math.round(into * framesPerBeat), 0.6)
   }
   return signal
+}
+
+/** The takes the browser keeps: each one's audio size and how many notes were fixed by hand. */
+function storedTakes(page: Page): Promise<Array<{ audio: number; fixes: number }>> {
+  return page.evaluate(
+    () =>
+      new Promise((resolve, reject) => {
+        const open = indexedDB.open("gigbag")
+        open.onerror = () => reject(open.error)
+        open.onsuccess = () => {
+          const all = open.result.transaction("takes").objectStore("takes").getAll()
+          all.onsuccess = () => {
+            open.result.close()
+            const takes = all.result as Array<{
+              recorded: { audio: Blob }
+              review?: { adjustments: { fixes: Map<number, unknown> } }
+            }>
+            resolve(
+              takes.map((take) => ({
+                audio: take.recorded.audio.size,
+                fixes: take.review?.adjustments.fixes.size ?? 0,
+              })),
+            )
+          }
+        }
+      }),
+  )
 }
 
 /** Records bars 5–6 and reviews the take, on a phone. */
@@ -380,7 +406,7 @@ async function reviewTake() {
   await flag.first().tap()
   check("unsure beat marked", (await review.locator("[data-part=unsure]").count()) > 0, true)
   check("the flag goes to its note", (await which())!.startsWith("Note 1 of"), false)
-  await button("Previous note").and(page.locator(":enabled")).waitFor()
+  await button("Previous note").and(page.locator(":not([aria-disabled=true])")).waitFor()
   while (!(await which())!.startsWith("Note 1 of")) await button("Previous note").tap()
 
   // Playing the audio marks the note it has reached, and the mark moves on.
@@ -484,36 +510,66 @@ async function reviewTake() {
   )
   await accept()
   check("shift and grid retained on reload", await bar5(), corrected)
-  await button("Next note").focus()
-  await page.keyboard.press("Enter")
-  check(
-    "next note keeps keyboard focus",
-    await button("Next note").evaluate((element) => document.activeElement === element),
-    true,
-  )
-  const kept = await page.evaluate(
-    () =>
-      new Promise<Array<number>>((resolve, reject) => {
-        const open = indexedDB.open("gigbag")
-        open.onerror = () => reject(open.error)
-        open.onsuccess = () => {
-          const all = open.result.transaction("takes").objectStore("takes").getAll()
-          all.onsuccess = () =>
-            resolve((all.result as Array<{ recorded: { audio: Blob } }>).map((take) => take.recorded.audio.size))
-        }
-      }),
-  )
-  check("takes kept with audio", [kept.length, kept[0]! > 100_000], [1, true])
+  // From the first note to the last and back by keyboard: the buttons keep the focus at both ends.
+  for (const [name, end] of [
+    ["Next note", notes],
+    ["Previous note", 1],
+  ] as const) {
+    await button(name).focus()
+    for (let press = 0; press < notes; press++) await page.keyboard.press("Enter")
+    check(`${name} reaches the end`, (await which())!.startsWith(`Note ${end} of`), true)
+    check(
+      `${name} keeps keyboard focus at the end`,
+      await button(name).evaluate((element) => document.activeElement === element),
+      true,
+    )
+  }
+  const [kept, ...more] = await storedTakes(page)
+  check("takes kept with audio", [kept!.audio > 100_000, kept!.fixes, more.length], [true, 1, 0])
+
+  // The same take open in a second tab, which does not see what the first one does to it.
+  const other = await context.newPage()
+  other.on("pageerror", (error) => failures.push(`page error in the second tab: ${error.message}`))
+  other.on("dialog", (dialog) => void dialog.accept())
+  const otherReview = other.getByRole("region", { name: "Take review" })
+  const otherButton = (name: string) => otherReview.getByRole("button", { name, exact: true })
+  const openOther = async () => {
+    await other.goto(`http://localhost:${server.port}`)
+    // Its pitches were read in the first tab, so there is nothing long to wait for.
+    await otherReview.locator("[data-part=review-score] svg").first().waitFor({ timeout: 15_000 })
+  }
+  const notKept = other.getByRole("alert").filter({ hasText: "This take is not kept in this browser" })
+  await openOther()
+  await page.bringToFront()
 
   // Recording again replaces the take, and deleting it leaves nothing.
   await button("Record again").tap()
   await record(16)
   await review.locator("[data-part=review-score] svg").first().waitFor({ timeout: 90_000 })
   check("still no fix on the new take", await review.getByText(", Db13").count(), 0)
+  // The second tab still shows the take that was replaced: nothing done there reaches the new one.
+  await other.bringToFront()
+  await otherButton("Next note").tap()
+  await notKept.waitFor({ timeout: 10_000 }).catch(() => failures.push("no word that the replaced take is not kept"))
+  await otherButton("Delete take").tap()
+  await otherReview.waitFor({ state: "detached" })
+  check(
+    "the new take after a stale tab's correction and delete",
+    (await storedTakes(other)).map((take) => take.fixes),
+    [0],
+  )
+  await openOther()
+  await page.bringToFront()
   await button("Close review").tap()
   await page.getByRole("button", { name: "Review take" }).tap()
   await button("Delete take").tap()
   await review.waitFor({ state: "detached" })
+  await other.bringToFront()
+  await otherButton("Next note").tap()
+  await notKept.waitFor({ timeout: 10_000 }).catch(() => failures.push("no word that the deleted take is not kept"))
+  check("takes after a stale tab's correction of a deleted one", await storedTakes(other), [])
+  await other.close()
+  await page.bringToFront()
   await page.reload()
   await page.locator("[data-part=cursor]").waitFor({ timeout: 20_000 })
   check("review after deleting", await review.count(), 0)

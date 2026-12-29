@@ -2,7 +2,7 @@ import { model, type Settings } from "@coderline/alphatab";
 import { type TranscribeOptions } from "../charts/take-pitch.ts";
 import { type Parts } from "../player/parts.ts";
 import { type BarCopy } from "./commands.ts";
-import { type KeptTake, type ReviewState } from "./take-store.ts";
+import type { KeptTake, ReviewState } from "./take-store.ts";
 export type TakeReviewSlot = "review" | "review-bar" | "review-button" | "review-status" | "review-flags" | "review-audio" | "review-draft" | "review-score" | "review-note" | "playing" | "selected" | "unsure";
 export interface TakeReviewProps {
     readonly take: KeptTake;

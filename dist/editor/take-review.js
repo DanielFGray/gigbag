@@ -15,7 +15,6 @@ import { partProps } from "../player/parts.js";
 import { copyBar } from "./commands.js";
 import { placed } from "./placed.js";
 import { rowsOf } from "./rows.js";
-import { NEW_REVIEW } from "./take-store.js";
 import { useScoreSurface } from "./use-score-surface.js";
 const GRID_NAMES = {
     "16ths": "16ths",
@@ -34,7 +33,7 @@ export function TakeReview(props) {
     const transcribe = useRef(props.transcribe);
     transcribe.current = props.transcribe;
     /** The pitches heard in the take, or why they could not be. */
-    const { heard, adjustments, selectedMs } = take.review ?? NEW_REVIEW;
+    const { heard, adjustments, selectedMs } = take.review;
     const [failed, setFailed] = useState(false);
     const onReview = useRef(props.onReview);
     onReview.current = props.onReview;
@@ -176,15 +175,20 @@ function NoteFixes({ draft, index, firstBar, parts, onSelect, onFix, onGrid, }) 
         event.preventDefault();
         act(new FormData(event.currentTarget));
     };
-    const button = (name, props) => (_jsx("button", { ...partProps(parts, "review-button"), type: props.submits ? "submit" : "button", disabled: props.disabled, onClick: props.onClick, children: name }));
-    return (_jsxs("div", { ...partProps(parts, "review-note"), children: [_jsxs("div", { ...partProps(parts, "review-bar"), children: [button("Previous note", { onClick: () => onSelect(index - 1), disabled: index === 0 }), _jsxs("span", { children: ["Note ", index + 1, " of ", draft.notes.length, ", bar ", firstBar + at.bar + 1, note.chord === null ? "" : `, ${note.chord}`] }), button("Next note", { onClick: () => onSelect(index + 1), disabled: index === draft.notes.length - 1 })] }), _jsxs("form", { ...partProps(parts, "review-bar"), onSubmit: submit((form) => onFix({ chord: text(form, "chord").trim() || null })), children: [_jsxs("label", { children: ["Chord", " ", _jsx("input", { name: "chord", defaultValue: note.chord ?? "", size: 8 }, JSON.stringify([note.onsetMs, note.chord]))] }), button("Rename chord", { submits: true })] }), _jsxs("form", { ...partProps(parts, "review-bar"), "aria-label": "Shape", onSubmit: submit((form) => onFix({
+    const submitButton = (name) => (_jsx("button", { ...partProps(parts, "review-button"), type: "submit", children: name }));
+    // `aria-disabled`, as `disabled` would drop the keyboard's focus on reaching the first or last note.
+    const step = (name, to) => {
+        const past = to < 0 || to >= draft.notes.length;
+        return (_jsx("button", { ...partProps(parts, "review-button"), type: "button", "aria-disabled": past, onClick: past ? undefined : () => onSelect(to), children: name }));
+    };
+    return (_jsxs("div", { ...partProps(parts, "review-note"), children: [_jsxs("div", { ...partProps(parts, "review-bar"), children: [step("Previous note", index - 1), _jsxs("span", { children: ["Note ", index + 1, " of ", draft.notes.length, ", bar ", firstBar + at.bar + 1, note.chord === null ? "" : `, ${note.chord}`] }), step("Next note", index + 1)] }), _jsxs("form", { ...partProps(parts, "review-bar"), onSubmit: submit((form) => onFix({ chord: text(form, "chord").trim() || null })), children: [_jsxs("label", { children: ["Chord", " ", _jsx("input", { name: "chord", defaultValue: note.chord ?? "", size: 8 }, JSON.stringify([note.onsetMs, note.chord]))] }), submitButton("Rename chord")] }), _jsxs("form", { ...partProps(parts, "review-bar"), "aria-label": "Shape", onSubmit: submit((form) => onFix({
                     shape: strings
                         .flatMap(({ string }) => {
                         const fret = text(form, `string-${string}`);
                         return fret === "" ? [] : [{ string, fret: Number(fret) }];
                     })
                         .toReversed(),
-                })), children: [_jsx("div", { style: { display: "grid", gridTemplateColumns: "repeat(3, auto)", gap: 8 }, children: strings.map(({ pitch, string }) => (_jsxs("label", { children: [model.Tuning.getTextForTuning(pitch, false), " ", _jsx("input", { name: `string-${string}`, "aria-label": `Fret on the ${model.Tuning.getTextForTuning(pitch, true)} string`, type: "number", min: 0, max: 24, step: 1, defaultValue: note.shape.find((p) => p.string === string)?.fret ?? "", style: { width: "3.5em" } }, JSON.stringify([note.onsetMs, note.shape]))] }, string))) }), button("Set shape", { submits: true })] }), beat === undefined || beat.grids.length < 2 ? null : (_jsxs("label", { ...partProps(parts, "review-bar"), children: ["Grid of beat ", beat.beat + 1, " ", _jsx("select", { "aria-label": `Grid of beat ${beat.beat + 1}`, value: beat.grid, onChange: (event) => {
+                })), children: [_jsx("div", { style: { display: "grid", gridTemplateColumns: "repeat(3, auto)", gap: 8 }, children: strings.map(({ pitch, string }) => (_jsxs("label", { children: [model.Tuning.getTextForTuning(pitch, false), " ", _jsx("input", { name: `string-${string}`, "aria-label": `Fret on the ${model.Tuning.getTextForTuning(pitch, true)} string`, type: "number", min: 0, max: 24, step: 1, defaultValue: note.shape.find((p) => p.string === string)?.fret ?? "", style: { width: "3.5em" } }, JSON.stringify([note.onsetMs, note.shape]))] }, string))) }), submitButton("Set shape")] }), beat === undefined || beat.grids.length < 2 ? null : (_jsxs("label", { ...partProps(parts, "review-bar"), children: ["Grid of beat ", beat.beat + 1, " ", _jsx("select", { "aria-label": `Grid of beat ${beat.beat + 1}`, value: beat.grid, onChange: (event) => {
                             const grid = beat.grids.find((each) => each === event.target.value);
                             if (grid)
                                 onGrid(beat.bar, beat.beat, grid);
