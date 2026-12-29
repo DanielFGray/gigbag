@@ -69,7 +69,7 @@ test("the soundfont receives successive string attacks for every strum", () => {
   let index = 0
   for (const onset of onsets) {
     const strum = attacks.slice(index, index + onset.pitches.length)
-    expect(strum.map((event) => event.noteKey)).toEqual(onset.pitches)
+    expect(strum.map((event) => event.noteKey)).toEqual([...onset.pitches])
     expect(strum.map((event) => event.tick)).toEqual(
       onset.pitches.map((_, string) => Math.round((1030 + onset.atMs + string * 8) * 1.44)),
     )
