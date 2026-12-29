@@ -176,8 +176,9 @@ export function isLiteralEnd(directiveName) {
 /**
  * Turns pasted chords-over-lyrics text into the stored chart text (ChordPro).
  * Each chord goes into the lyric line under it at the column it was typed at.
- * The lyrics are kept exactly, except that `[ ] { }` become parentheses because
- * ChordPro reads them as chord and directive syntax. Header lines (`[Chorus]`,
+ * The lyrics are kept exactly, except for what the chart parser reads as syntax:
+ * `[ ] { }` become parentheses, `#` (a comment to the end of the line) becomes
+ * `♯`, and a backslash (an escape) becomes `∖`. Header lines (`[Chorus]`,
  * `Verse 1:`) start sections.
  *
  * A run of ASCII tab lines becomes a tab section, kept exactly, with a chord
@@ -385,7 +386,9 @@ export function exportChords(source, shownKey) {
         if (text) {
             if (chordsOnly && !chords)
                 out.push("");
-            out.push(text);
+            // Words the importer would take for a chord row were typed in brackets, as `[A]` is,
+            // which it kept as `(A)`: written in brackets again, they stay words.
+            out.push(isChordLine(text) ? text.replaceAll("(", "[").replaceAll(")", "]") : text);
         }
         else if (items.length === 0)
             out.push("");
@@ -477,8 +480,10 @@ export function isChordLine(line) {
     const tokens = line.trim().split(/\s+/);
     return line.trim() !== "" && tokens.every((token) => CHORD_TOKEN.test(token));
 }
+/** What stands in the stored chart for each character the chart parser reads as syntax. */
+const LYRIC_STAND_INS = { "[": "(", "]": ")", "{": "(", "}": ")", "#": "♯", "\\": "∖" };
 function escapeLyrics(text) {
-    return text.replace(/[[\]{}]/g, (c) => ({ "[": "(", "]": ")", "{": "(", "}": ")" })[c]);
+    return text.replace(/[[\]{}#\\]/g, (c) => LYRIC_STAND_INS[c]);
 }
 const CHORD_TOKEN = /^(\(?[A-G][#b]?(m|maj|min|dim|aug|sus|add|M)?[0-9]*(sus[24]?|add[0-9]+|[#b][0-9]+)*(\/[A-G][#b]?)?\)?|\||\|\||-|\/|N\.?C\.?|\(?x\d+\)?)$/;
 /**

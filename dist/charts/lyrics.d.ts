@@ -87,8 +87,9 @@ export declare function isLiteralEnd(directiveName: string): boolean;
 /**
  * Turns pasted chords-over-lyrics text into the stored chart text (ChordPro).
  * Each chord goes into the lyric line under it at the column it was typed at.
- * The lyrics are kept exactly, except that `[ ] { }` become parentheses because
- * ChordPro reads them as chord and directive syntax. Header lines (`[Chorus]`,
+ * The lyrics are kept exactly, except for what the chart parser reads as syntax:
+ * `[ ] { }` become parentheses, `#` (a comment to the end of the line) becomes
+ * `♯`, and a backslash (an escape) becomes `∖`. Header lines (`[Chorus]`,
  * `Verse 1:`) start sections.
  *
  * A run of ASCII tab lines becomes a tab section, kept exactly, with a chord
