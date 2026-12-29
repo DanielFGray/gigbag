@@ -1,13 +1,13 @@
 /**
- * The page `bun run record` serves for recording the real-take test set, on this machine or a phone. Load a score
- * file, choose a track, tap the first and last bar (a mouse can also drag; no selection: the whole score) and set
- * the speed. Record plays the score's click (`scoreClicks`: its meters and tempo map) and records the mic on the
- * click's own clock; Stop uploads the audio, the Sidecar below and the score file to the serving computer
- * (`uploadTake`), and offers the audio and sidecar as downloads.
+ * The page `bun run record` serves for recording the real-take test set, on this machine or a phone. Choose a
+ * score from the computer's list or a file on the device, choose a track, tap the first and last bar (a mouse can
+ * also drag; no selection: the whole score) and set the speed. Record plays the score's click (`scoreClicks`: its
+ * meters and tempo map) and records the mic on the click's own clock; Stop uploads the audio, the Sidecar below and
+ * the score file to the serving computer (`uploadTake`), and offers the audio and sidecar as downloads.
  */
 import { importer, Settings, type model } from "@coderline/alphatab"
 import { Effect, Fiber, Stream } from "effect"
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { type BarSpan, barsLabel, barsOfBeatSpan } from "../../src/charts/score-bars.ts"
 import { scoreClicks } from "../../src/charts/score-onsets.ts"
@@ -23,6 +23,7 @@ import { SpeedInput } from "../../src/player/speed-input.tsx"
 import { TrackSelect } from "../../src/player/track-select.tsx"
 import { useScorePlayer } from "../../src/player/use-score-player.ts"
 import { ZoomControl } from "../../src/player/zoom-control.tsx"
+import { SCORE_ACCEPT, type ScoreEntry } from "./score-files.ts"
 
 /** What a take's JSON file holds. */
 type Sidecar = Omit<RecordedTake, "audio" | "sampleRate" | "audioStartFrame"> & {
@@ -42,7 +43,15 @@ type Sidecar = Omit<RecordedTake, "audio" | "sampleRate" | "audioStartFrame"> & 
   readonly userAgent: string
 }
 
-type Loaded = { readonly file: File; readonly sha256: string; readonly score: model.Score }
+type Loaded = {
+  readonly file: File
+  readonly sha256: string
+  readonly score: model.Score
+  /** The listed entry it came from, or null when it was chosen from the device. */
+  readonly listed: ScoreEntry | null
+  /** Which of the player's choices this is: each one starts the score afresh. */
+  readonly choice: number
+}
 
 /** A take in progress. */
 type Running = {
@@ -81,6 +90,27 @@ function Recorder() {
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [atRisk, setAtRisk] = useState<AtRisk>(null)
+  const [scores, setScores] = useState<ReadonlyArray<ScoreEntry>>([])
+  const [scoresError, setScoresError] = useState<string | null>(null)
+  const atRiskRef = useRef<AtRisk>(null)
+  const choice = useRef(0)
+
+  useEffect(() => {
+    let cancelled = false
+    void fetch("/scores")
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`The server answered ${response.status}.`)
+        const list = (await response.json()) as Array<ScoreEntry>
+        if (!cancelled) setScores(list)
+      })
+      .catch(() => {
+        if (!cancelled)
+          setScoresError("The computer's score list could not be loaded. Choose a score file from this device.")
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   // The browser asks before a reload or a swipe back would lose a take.
   useEffect(() => {
@@ -90,29 +120,87 @@ function Recorder() {
     return () => removeEventListener("beforeunload", ask)
   }, [atRisk])
 
+  // The ref lets an answer that arrives later see what is at risk by then.
+  const reportAtRisk = useCallback((risk: AtRisk) => {
+    atRiskRef.current = risk
+    setAtRisk(risk)
+  }, [])
+
+  // Loads a chosen file, then applies it only if it is still the latest choice and nothing would be lost.
+  const apply = async (file: File, listed: ScoreEntry | null, token: number) => {
+    let next: Omit<Loaded, "choice">
+    try {
+      next = await load(file, listed)
+    } catch {
+      if (token !== choice.current) return
+      setFailure(`${file.name} could not be read as a score. Choose a Guitar Pro, MusicXML or alphaTex file.`)
+      return
+    }
+    if (token !== choice.current) return
+    const risk = atRiskRef.current
+    if (risk === "recording") return
+    if (risk === "unsaved" && !confirm("The last take is not saved yet. Drop it?")) return
+    setFailure(null)
+    setLoaded({ ...next, choice: token })
+  }
+
+  const chooseListed = async (entry: ScoreEntry) => {
+    if (atRiskRef.current === "recording") return
+    const token = ++choice.current
+    setFailure(null)
+    const response = await fetch(`/scores/${entry.id}`).catch(() => null)
+    if (token !== choice.current) return
+    if (response === null || !response.ok) return setFailure(`${entry.name} could not be read from the computer.`)
+    const blob = await response.blob().catch(() => null)
+    if (token !== choice.current) return
+    if (blob === null) return setFailure(`${entry.name} could not be read from the computer.`)
+    void apply(new File([blob], entry.name), entry, token)
+  }
+
   return (
     <main>
       <h1>Record a take</h1>
+      {scoresError !== null && (
+        <p role="alert" data-test="scores-error">
+          {scoresError}
+        </p>
+      )}
+      {scores.length > 0 && (
+        <section className="scores">
+          <h2>Scores on the computer</h2>
+          <ul>
+            {scores.map((entry) => (
+              <li key={entry.id}>
+                <button
+                  type="button"
+                  aria-pressed={loaded?.listed?.id === entry.id}
+                  disabled={atRisk === "recording"}
+                  onClick={() => void chooseListed(entry)}
+                >
+                  {entry.label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <label>
-        Score file
+        Or choose a score file from this device
         <input
           type="file"
-          accept=".gp,.gp3,.gp4,.gp5,.gpx,.xml,.musicxml,.mxl,.tex,.atex"
+          accept={SCORE_ACCEPT}
           disabled={atRisk === "recording"}
           onChange={(event) => {
-            const file = event.target.files?.[0]
+            const input = event.currentTarget
+            const file = input.files?.[0]
             if (file === undefined) return
-            if (atRisk === "unsaved" && !confirm("The last take is not saved yet. Drop it?"))
-              return void (event.target.value = "")
-            setFailure(null)
-            void load(file).then(setLoaded, () =>
-              setFailure(`${file.name} could not be read as a score. Choose a Guitar Pro, MusicXML or alphaTex file.`),
-            )
+            input.value = ""
+            void apply(file, null, ++choice.current)
           }}
         />
       </label>
       {failure !== null && <p role="alert">{failure}</p>}
-      {loaded !== null && <Recording key={loaded.sha256} loaded={loaded} onAtRisk={setAtRisk} />}
+      {loaded !== null && <Recording key={loaded.choice} loaded={loaded} onAtRisk={reportAtRisk} />}
     </main>
   )
 }
@@ -133,6 +221,11 @@ function Recording({ loaded, onAtRisk }: { loaded: Loaded; onAtRisk: (atRisk: At
   useEffect(() => {
     void navigator.mediaDevices?.enumerateDevices().then((all) => setMics(micsFrom(all)))
   }, [running])
+
+  // Bring a chosen score into view once its first part is drawn, so a phone does not stop at the score list above it.
+  useEffect(() => {
+    if (state.drawn) keyRoot.current?.scrollIntoView({ block: "start" })
+  }, [state.drawn])
 
   const bars: BarSpan = state.selection
     ? barsOfBeatSpan(state.selection)
@@ -229,6 +322,9 @@ function Recording({ loaded, onAtRisk }: { loaded: Loaded; onAtRisk: (atRisk: At
 
   return (
     <div ref={keyRoot}>
+      <p className="chosen" data-test="chosen">
+        Score: {loaded.listed?.label ?? loaded.file.name}
+      </p>
       <div className="row">
         {state.tracks.length > 1 && (
           <TrackSelect
@@ -338,11 +434,11 @@ function finishedLine({ take: { stem, summary }, upload }: Held): string {
   }
 }
 
-async function load(file: File): Promise<Loaded> {
+async function load(file: File, listed: ScoreEntry | null): Promise<Omit<Loaded, "choice">> {
   const bytes = new Uint8Array(await file.arrayBuffer())
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))
   const sha256 = [...digest].map((b) => b.toString(16).padStart(2, "0")).join("")
-  return { file, sha256, score: importer.ScoreLoader.loadScoreFromBytes(bytes, new Settings()) }
+  return { file, sha256, score: importer.ScoreLoader.loadScoreFromBytes(bytes, new Settings()), listed }
 }
 
 const slug = (name: string) =>
@@ -357,6 +453,7 @@ const STYLE = `
   body { margin: 0; font-family: system-ui; font-size: 16px; }
   main { max-width: 1100px; margin: 0 auto; padding: 12px; }
   h1 { font-size: 20px; margin: 0 0 12px; }
+  h2 { font-size: 16px; margin: 0 0 8px; }
   input, select, button, textarea, a[download] { font: inherit; min-height: 44px; }
   input[type="number"] { width: 5em; }
   input, select { max-width: 100%; }
@@ -373,6 +470,11 @@ const STYLE = `
   footer { position: sticky; bottom: 0; background: Canvas; border-top: 1px solid #8888; padding: 8px 0; z-index: 1001; }
   footer p { margin: 0 0 8px; min-height: 1.4em; }
   button.main { flex: 1; min-height: 56px; font-weight: 600; }
+  .scores { margin-bottom: 12px; }
+  .scores ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 200px; overflow-y: auto; }
+  .scores button { box-sizing: border-box; width: 100%; text-align: left; overflow-wrap: anywhere; }
+  .scores button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px #4c7dff; background: #4c7dff1f; font-weight: 600; }
+  p.chosen { margin: 0 0 8px; overflow-wrap: anywhere; }
 `
 document.head.append(Object.assign(document.createElement("style"), { textContent: STYLE }))
 createRoot(document.getElementById("root")!).render(<Recorder />)

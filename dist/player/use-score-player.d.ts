@@ -17,7 +17,10 @@ export interface UseScorePlayerOptions extends ScorePlayerOptions {
     readonly configure?: (settings: Settings) => void;
 }
 export interface UseScorePlayer {
-    /** Attach to the element alphaTab draws into. The API exists after the first commit. */
+    /**
+     * Attach to the element alphaTab draws into. The API exists after the first commit. The hook isolates it
+     * (`isolation: isolate`), so alphaTab's layers at z-index 1000 stay under the app's panels.
+     */
     readonly host: RefObject<HTMLDivElement | null>;
     /**
      * Attach to the element that holds the score and the app's controls, so a shortcut works with focus on any of
