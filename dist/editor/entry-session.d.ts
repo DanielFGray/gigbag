@@ -7,6 +7,7 @@
  * string, or a drum piece (`rows.ts`). Row 1 is the top one.
  */
 import { model } from "@coderline/alphatab";
+import { type BarCopy } from "./commands.ts";
 import { type Row } from "./rows.ts";
 import { type Technique } from "./tab-techniques.ts";
 export interface EntryCursor {
@@ -62,6 +63,12 @@ export type EntryAction = {
     readonly type: "copyBar";
 } | {
     readonly type: "pasteBar";
+}
+/** Writes a copied bar over the bar at `bar`, as accepting a bar of a take does. */
+ | {
+    readonly type: "writeBar";
+    readonly bar: number;
+    readonly copy: BarCopy;
 } | {
     readonly type: "delete";
 } | {

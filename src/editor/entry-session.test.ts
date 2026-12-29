@@ -9,6 +9,7 @@ import {
   EntrySession,
   type EntryAction,
 } from "./entry-session.ts"
+import { copyBar } from "./commands.ts"
 import { openScore, saveScore } from "./score-io.ts"
 import { TECHNIQUE_NAMES, type Technique } from "./tab-techniques.ts"
 
@@ -556,5 +557,89 @@ describe("bars and dynamics", () => {
     play(session, { type: "dynamics", dynamics: model.DynamicValue.PP })
     const beat = read(session.tex()).tracks[0]!.staves[0]!.bars[0]!.voices[0]!.beats[0]!
     expect(beat.dynamics).toBe(model.DynamicValue.PP)
+  })
+})
+
+describe("writing a copied bar", () => {
+  /** A draft of two bars whose chord is tied over the bar line. */
+  const draft = read(String.raw`\staff {tabs} \tuning e4 b3 g3 d3 a2 e2 \ts 4 4
+    r.2 r.4 (0.5 2.4).4{ch "A5"} | (0.5{t} 2.4{t}).4 r.4 r.2`)
+  const accept = (bar: number, drafted: number): EntryAction => ({
+    type: "writeBar",
+    bar,
+    copy: copyBar(tabStaff(draft, 0)!.bars[drafted]!),
+  })
+  const empty = String.raw`\staff {tabs} \tuning e4 b3 g3 d3 a2 e2 \ts 4 4 r.1 | r.1 | r.1`
+  const chordsOf = (session: EntrySession) =>
+    tabStaff(session.score, 0)!.bars.flatMap((bar) =>
+      bar.voices[0]!.beats.flatMap((beat) => (beat.chord ? [beat.chord.name] : [])),
+    )
+
+  test("replaces the bar with its chord names, and undo gives the score back", () => {
+    const session = open(empty)
+    const before = session.tex()
+
+    expect(session.apply(accept(1, 0))).toBe(true)
+    expect(bars(session)).toEqual(["1:r", "2:r 4:r 4:0/5+2/4", "1:r"])
+    expect(chordsOf(session)).toEqual(["A5"])
+    expect(session.cursor.bar).toBe(1)
+
+    session.apply({ type: "undo" })
+    expect(session.tex()).toBe(before)
+  })
+
+  test.each([
+    ["in order", [0, 1]],
+    ["the later bar first", [1, 0]],
+  ])("ties over the bar line when the bars are written %s", (_, order) => {
+    const session = open(empty)
+
+    for (const bar of order) session.apply(accept(bar, bar))
+
+    expect(bars(session).slice(0, 2)).toEqual(["2:r 4:r 4:0/5+2/4", "4:-/4+-/5 4:r 2:r"])
+  })
+
+  test("strikes a tied note where the bar before does not hold it", () => {
+    const session = open(String.raw`\staff {tabs} \tuning e4 b3 g3 d3 a2 e2 \ts 4 4 5.5.1 | r.1`)
+
+    session.apply(accept(1, 1))
+
+    expect(bars(session)[1]).toBe("4:0/5+2/4 4:r 2:r")
+  })
+
+  test.each([
+    ["ends without the note", 1],
+    ["holds the note and does not tie it on", 0],
+  ])("breaks the tie into the next bar when the bar written over it %s", (_, drafted) => {
+    const other = read(String.raw`\staff {tabs} \tuning e4 b3 g3 d3 a2 e2 \ts 4 4 r.2 r.4 (0.5 2.4).4 | 7.5.4 r.4 r.2`)
+    const session = open(empty)
+    play(session, accept(0, 0), accept(1, 1))
+
+    session.apply({ type: "writeBar", bar: 0, copy: copyBar(tabStaff(other, 0)!.bars[drafted]!) })
+
+    expect(bars(session)[1]).toBe("4:0/5+2/4 4:r 2:r")
+  })
+
+  test("keeps the track's instrument changes and brings none of the copy's", () => {
+    const session = open(
+      String.raw`\track "G" \instrument acousticguitarsteel \staff {tabs} \tuning e4 b3 g3 d3 a2 e2 \ts 4 4 r.1 | r.2 r.2{instrument 30}`,
+    )
+    const instruments = () =>
+      tabStaff(read(session.tex()), 0)!.bars.map((bar) =>
+        bar.voices[0]!.beats.flatMap((beat) =>
+          beat.automations.filter((a) => a.type === model.AutomationType.Instrument).map((a) => a.value),
+        ),
+      )
+
+    // The draft's first bar, which carries its default instrument, goes into the later bar.
+    play(session, accept(1, 0), accept(0, 1))
+
+    expect(instruments()).toEqual([[25], [30]])
+  })
+
+  test("refuses a bar of another time signature", () => {
+    const session = open(String.raw`\staff {tabs} \tuning e4 b3 g3 d3 a2 e2 \ts 3 4 r.2{d}`)
+
+    expect(() => session.apply(accept(0, 0))).toThrow("time signature")
   })
 })

@@ -1,33 +1,35 @@
-import { Iterable } from "effect"
-import { type Clicks, type CountIn, playOrder } from "./clicks.ts"
+import { Iterable, Schema } from "effect"
+import { type Clicks, CountIn, playOrder } from "./clicks.ts"
 import type { ClickEvent } from "./engine.ts"
 import type { SessionPlan } from "./session.ts"
 import { NEW_TAKE, type Take, takeStep } from "./take.ts"
 
 /**
  * A take with its audio: the mic's blocks on the click's own clock, and what a grader needs to line them up with
- * the written notes. Frames are AudioContext frames.
+ * the written notes. Frames are AudioContext frames. A schema, so that an app which stores a take reads back every
+ * field of it.
  */
-export interface RecordedTake {
+export const RecordedTake = Schema.Struct({
   /** 16-bit mono WAV; a dropout is silence, so a sample's place in the file is its place on the clock. */
-  readonly audio: Blob
-  readonly sampleRate: number
+  audio: Schema.instanceOf(Blob),
+  sampleRate: Schema.Finite,
   /** The frame of the audio's first sample. */
-  readonly audioStartFrame: number
-  readonly click: {
+  audioStartFrame: Schema.Finite,
+  click: Schema.Struct({
     /** The count-in: its clicks are the first `countIn.beats` of `clickFrames`. */
-    readonly countIn: CountIn
+    countIn: CountIn,
     /** The frame of the run's first beat, which `scoreOnsets` counts from. */
-    readonly startFrame: number
+    startFrame: Schema.Finite,
     /** The frame of every click that sounded, the count-in's first being 0. */
-    readonly clickFrames: ReadonlyArray<number>
-  }
-  readonly latency: { readonly measuredMs: number | null; readonly reportedMs: number | null }
-  readonly device: string | null
-  readonly dropouts: number
+    clickFrames: Schema.Array(Schema.Finite),
+  }),
+  latency: Schema.Struct({ measuredMs: Schema.NullOr(Schema.Finite), reportedMs: Schema.NullOr(Schema.Finite) }),
+  device: Schema.NullOr(Schema.String),
+  dropouts: Schema.Finite,
   /** The kit's own note starts for this take (Note events). */
-  readonly notesMs: ReadonlyArray<number>
-}
+  notesMs: Schema.Array(Schema.Finite),
+})
+export type RecordedTake = typeof RecordedTake.Type
 
 /** Gathers one run of `clickTrack` with `listen` into a `RecordedTake`. One recorder per run. */
 export class TakeRecorder {

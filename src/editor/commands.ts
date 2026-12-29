@@ -332,6 +332,66 @@ export function pasteBar(staff: model.Staff, index: number, copy: BarCopy): Scor
   }
 }
 
+/**
+ * The command that replaces the first voice of the bar at `index` of `staff`
+ * with a copied bar's, as accepting a bar of a take's draft does. The bar keeps
+ * its time signature, which must be the copy's, its other voices, and its
+ * automations (the track's instrument and mix changes): none of the copy's come
+ * with it. Chord names do. A note tied from the bar before is struck where that
+ * bar no longer ends on it. The score's next bar begins on a tie only where the
+ * copied score ties into its own next bar and the written bar ends on the note.
+ */
+export function writeBar(staff: model.Staff, index: number, copy: BarCopy): ScoreCommand {
+  return {
+    label: "write bar",
+    apply(score) {
+      if (staff.track.score !== score) throw new Error("the staff is not in the score")
+      checkIndex("bar", index, score.masterBars.length - 1)
+      const { numerator, denominator } = copy.timeSignature
+      const master = score.masterBars[index]!
+      if (master.timeSignatureNumerator !== numerator || master.timeSignatureDenominator !== denominator)
+        throw new Error("the bar has another time signature")
+      const read = model.JsonConverter.jsObjectToScore(copy.score, new Settings())
+      const from = read.tracks[copy.track]!.staves[copy.staff]!
+      const bar = staff.bars[index]!
+      const voice = bar.voices[0]!
+      const source = from.bars[copy.bar]!.voices[0]!
+      for (const beat of source.beats) {
+        const chord = beat.chordId === null ? undefined : from.chords?.get(beat.chordId)
+        if (chord) beat.chordId = adoptChord(staff, chord)
+        beat.automations = []
+      }
+      for (const { automations, playbackStart } of voice.beats) {
+        if (automations.length === 0) continue
+        const at = source.beats.findLast((beat) => beat.playbackStart <= playbackStart) ?? source.beats[0]!
+        at.automations = [...at.automations, ...automations]
+      }
+      voice.beats = source.beats
+
+      const before = staff.bars[index - 1]?.voices[0]!.beats.at(-1)?.notes ?? []
+      for (const note of voice.beats[0]!.notes) {
+        if (note.isTieDestination && !before.some((n) => n.string === note.string && n.fret === note.fret))
+          note.isTieDestination = false
+      }
+      const tied = from.bars[copy.bar + 1]?.voices[0]!.beats[0]!.notes.filter((n) => n.isTieDestination) ?? []
+      const next = staff.bars[index + 1]?.voices[0]!.beats[0]!.notes ?? []
+      const holds = (notes: ReadonlyArray<model.Note>, { string, fret }: model.Note) =>
+        notes.some((n) => n.string === string && n.fret === fret)
+      for (const note of next) note.isTieDestination = holds(tied, note)
+    },
+  }
+}
+
+/** The id of the staff's chord of this name, adding `chord` to the staff when it has none. */
+function adoptChord(staff: model.Staff, chord: model.Chord): string {
+  const known = [...(staff.chords ?? [])].find(([, held]) => held.name === chord.name)
+  if (known) return known[0]
+  let id = chord.name
+  for (let n = 2; staff.hasChord(id); n++) id = `${chord.name} ${n}`
+  staff.addChord(id, chord)
+  return id
+}
+
 /** How long a beat is: its note value, dots and tuplet. A beat is one of these. */
 export type Rhythm = Pick<model.Beat, "duration" | "dots" | "tupletNumerator" | "tupletDenominator">
 

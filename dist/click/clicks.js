@@ -1,5 +1,12 @@
-import { Iterable } from "effect";
+import { Iterable, Schema } from "effect";
 import { countInBeats } from "./click.js";
+export const CountIn = Schema.Struct({
+    beats: Schema.Finite,
+    beatsPerBar: Schema.Finite,
+    /** The accented clicks of a bar, counted from 0. */
+    accents: Schema.Array(Schema.Finite),
+    secondsPerBeat: Schema.Finite,
+});
 /**
  * A click at one tempo until stopped: `bpm` clicks a minute, `beatsPerBar` to
  * a bar, the first of each accented, after a count-in of

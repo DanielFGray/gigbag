@@ -57,7 +57,17 @@ const saved = saveScore(score, format, file.name)
 
 The editor changes `score` in place. `openScore` and `saveScore` (`gigbag.js/editor/score-io`) keep alphaTex as alphaTex and write any other file alphaTab reads as Guitar Pro 7. `onEdit` says where the pad was at each change, for an app that wants to count it; the kit sends nothing anywhere. The app styles the parts (`data-part`); the pad and overlays set only the layout they need.
 
-`bun run playground` serves a page that opens a file, edits it and saves it, at http://localhost:4392; `bun run playground --tailnet` also serves it over HTTPS to the tailnet, for a phone. `bun run e2e:playground` edits it in Chromium with real touches.
+### Reviewing a take
+
+Given `takes`, the editor shows a recorded take of a part with strings for review: the draft of its bars as tab beside a player for its audio, the playing note highlighted and unsure beats flagged. The player moves the take by a 16th, reads a beat on another grid, renames a chord or fixes a shape, and accepts it bar by bar; Undo takes an accepted bar back.
+
+```tsx
+<NotationEditor score={score} track={0} takes={{ storeKey: scoreId, recorded, onRecordAgain: record }} />
+```
+
+The app records the take (`clickTrack` and `TakeRecorder`) and passes it as `recorded`, with the track and bars it was played for. The editor keeps the take and its audio in this browser (IndexedDB) under `storeKey` until it is deleted or replaced, and sends neither anywhere. The pitches are read in the pitch worker, which `alphaTabAssets()` serves.
+
+`bun run playground` serves a page that opens a file, edits it and saves it, at http://localhost:4392; `bun run playground --tailnet` also serves it over HTTPS to the tailnet, for a phone. It records bars 5 and 6 of its sample for review. `bun run e2e:playground` edits it in Chromium with real touches, and records and reviews a take through a fake mic.
 
 ## Score practice
 

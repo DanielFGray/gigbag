@@ -1,8 +1,12 @@
 import { type model, type Settings } from "@coderline/alphatab";
+import type { BarSpan } from "../charts/score-bars.ts";
+import type { TranscribeOptions } from "../charts/take-pitch.ts";
 import { type Parts } from "../player/parts.ts";
 import { type EntryPadSlot, type PadPlacement } from "./entry-pad.tsx";
-export type { PadPlacement };
-export type NotationEditorSlot = EntryPadSlot | "root" | "toolbar" | "button" | "frame" | "score" | "column" | "cursor" | "target" | "status" | "warnings" | "hint";
+import { type TakeReviewSlot } from "./take-review.tsx";
+import { type EditorTake } from "./take-store.ts";
+export type { EditorTake, PadPlacement };
+export type NotationEditorSlot = EntryPadSlot | TakeReviewSlot | "root" | "toolbar" | "button" | "frame" | "score" | "column" | "cursor" | "target" | "status" | "warnings" | "hint";
 /** One change to the score, as the app hears of it. */
 export interface ScoreEdit {
     /** Where the pad was when the change was made. */
@@ -10,11 +14,30 @@ export interface ScoreEdit {
     /** The score, changed in place. */
     readonly score: model.Score;
 }
+/** Review of recorded takes in the editor. */
+export interface TakeOptions {
+    /**
+     * The key the take under review is kept under in this browser (IndexedDB), one per score: its audio stays there
+     * until it is deleted or the next take replaces it, and is shown again after a reload.
+     */
+    readonly storeKey: string;
+    /** A take just recorded: a new object opens its review. */
+    readonly recorded?: EditorTake | null;
+    /** Records `bars` again; the app then passes the new take as `recorded`. Without it no button offers to. */
+    readonly onRecordAgain?: (bars: BarSpan) => void;
+    /** Where the pitch worker and its files are served, when not where `gigbag.js/vite` puts them. */
+    readonly transcribe?: TranscribeOptions;
+}
 export interface NotationEditorProps {
     /** The score to edit, in place. Another object, or another track, starts the editor again. */
     score: model.Score;
     /** The track to edit, as an index into the score's tracks. Only that track is drawn. */
     track?: number;
+    /**
+     * Shows a recorded take of a part with strings for review: its draft beside its audio, to correct and accept
+     * into the score bar by bar. Undo takes an accepted bar back.
+     */
+    takes?: TakeOptions;
     /** Called after each change, undo and redo included. */
     onEdit?: (edit: ScoreEdit) => void;
     /** Where the pad starts; its dock button moves it. */

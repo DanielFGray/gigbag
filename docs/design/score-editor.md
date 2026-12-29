@@ -83,6 +83,7 @@ Both draw with `use-score-surface.ts`, which finds the slot under a point with `
 - A drum piece's row comes from the kit, and from the staff itself for any other articulation a file uses, so every piece the staff plays has a row. Each row has its own name, from a table in `rows.ts`.
 - The session edits the first voice only. A hit in a second voice is drawn but reads as not hit, and its piece's button writes another hit in the first voice. Many Guitar Pro drum parts keep the feet in the second voice.
 - A pasted bar goes after the cursor's bar, so it overwrites nothing. The copy is the score in alphaTab's plain form, and each paste reads new objects from it.
+- A bar written over another (`writeBar`, as accepting a bar of a recorded take does) replaces the first voice only, keeps the bar's time signature and refuses a copy in another one, and keeps the bar's automations (instrument and mix changes) and none of the copy's. A tie into the bar stays where the bar before ends on the note; a tie out of it is there only where the copy has one and both sides hold the note.
 
 ## Cost
 

@@ -7,7 +7,7 @@
  * string, or a drum piece (`rows.ts`). Row 1 is the top one.
  */
 import { exporter, importer, Settings } from "@coderline/alphatab";
-import { addHit, appendBar, clearNotes, copyBar, insertBar, insertRest, moveNote, pasteBar, removeBar, removeBeat, removeNote, setDots, setDuration, setDynamics, setTuplet, writeFret, } from "./commands.js";
+import { addHit, appendBar, clearNotes, copyBar, insertBar, insertRest, moveNote, pasteBar, removeBar, removeBeat, removeNote, setDots, setDuration, setDynamics, setTuplet, writeBar, writeFret, } from "./commands.js";
 import { ScoreEditor } from "./editor.js";
 import { isOnRow, rowsOf } from "./rows.js";
 import { TECHNIQUE_NAMES, TECHNIQUES } from "./tab-techniques.js";
@@ -132,6 +132,8 @@ export class EntrySession {
                 const after = { ...cursor, bar: cursor.bar + 1, beat: 0 };
                 return this.edit(pasteBar(this.staff, cursor.bar + 1, this.copied), after);
             }
+            case "writeBar":
+                return this.edit(writeBar(this.staff, action.bar, action.copy), { ...cursor, bar: action.bar, beat: 0 });
             case "delete":
                 return this.remove();
             case "insertBeat":

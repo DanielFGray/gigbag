@@ -1,13 +1,18 @@
 /**
  * Edits the playground's sample in Chromium at phone width with real touches: a tap opens the pad under the bar, a
  * fret and a drum piece are written, a note is dragged to another string, the pad is docked, the page still scrolls
- * by a swipe, and the saved file holds the edits. Run with `bun run e2e:playground`; it needs /usr/bin/chromium, or
+ * by a swipe, and the saved file holds the edits. Then it records a take through Chromium's fake microphone and
+ * reviews it: the draft beside the audio, the playing note, each correction, accepting a bar and undoing it, and the
+ * take still there after a reload. Run with `bun run e2e:playground`; it needs /usr/bin/chromium, or
  * CHROMIUM=<path>. SHOTS=<dir> saves screenshots.
  */
-import { readFile } from "node:fs/promises"
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { chromium, type Locator, type Page } from "playwright-core"
+import { mix, mixClick, noise, pluck, SAMPLE_RATE } from "../../src/click/synth.ts"
 import { openScore, saveScore, type OpenScore } from "../../src/editor/score-io.ts"
+import { toWav } from "../click-e2e/wav.ts"
 import { servePlayground } from "../playground/server.ts"
 
 const failures: Array<string> = []
@@ -16,7 +21,18 @@ const check = (what: string, got: unknown, expected: unknown) => {
     failures.push(`${what}: ${JSON.stringify(got)}, expected ${JSON.stringify(expected)}`)
 }
 const server = await servePlayground(0)
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium" })
+const dir = await mkdtemp(join(tmpdir(), "gigbag-playground-"))
+const microphone = join(dir, "take.wav")
+await writeFile(microphone, toWav(syntheticTake(), SAMPLE_RATE))
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium",
+  args: [
+    "--use-fake-ui-for-media-stream",
+    "--use-fake-device-for-media-stream",
+    `--use-file-for-fake-audio-capture=${microphone}`,
+    "--autoplay-policy=no-user-gesture-required",
+  ],
+})
 const shots = process.env.SHOTS
 try {
   const context = await browser.newContext({
@@ -83,8 +99,16 @@ try {
   await statusIs("Bar 1, beat 1 of 7 · string 4 (D3) · eighth · fret 7")
   check("scroll after a drag", await scrolled(), 0)
 
-  // A tap opens the pad again, and its dock button puts it under the score.
-  await page.locator("[data-part=cursor]").waitFor()
+  // A tap opens the pad again, and its dock button puts it under the score. The cursor moves only once alphaTab has
+  // drawn the dragged note, and a tap before that would land on the string the note left.
+  await page.waitForFunction(
+    (before) => {
+      const box = document.querySelector("[data-part=cursor]")?.getBoundingClientRect()
+      return box !== undefined && box.y + box.height / 2 < before
+    },
+    from.y - spacing,
+    { timeout: 5000 },
+  )
   const at = await centre(page.locator("[data-part=cursor]"))
   await page.touchscreen.tap(at.x, at.y)
   await press("Dock the pad")
@@ -264,14 +288,15 @@ try {
       ],
     ],
   )
+  await reviewTake()
 } finally {
   await browser.close()
-  void server.stop()
-}
-if (failures.length > 0) {
+  server.stop()
+  await rm(dir, { recursive: true })
+  // Here, so that a step that times out does not hide the checks that failed before it.
   for (const failure of failures) console.error(`FAIL ${failure}`)
-  process.exit(1)
 }
+if (failures.length > 0) process.exit(1)
 console.log("ok")
 
 /** The file the Save button downloads, read back. */
@@ -281,4 +306,273 @@ async function saved(page: Page): Promise<OpenScore> {
     page.getByRole("button", { name: /^Save/ }).tap(),
   ])
   return openScore(download.suggestedFilename(), await readFile(await download.path()))
+}
+
+/**
+ * A fake microphone: the click at 100 BPM as speakers put it into the mic, and from the end of the count-in a plucked
+ * A2 on each click, with a triplet on the second beat and, on the fifth, a second note too far from a 16th and from a
+ * triplet to be sure of either.
+ */
+function syntheticTake(): Float32Array {
+  const framesPerBeat = 0.6 * SAMPLE_RATE
+  const signal = noise(24 * SAMPLE_RATE, 0.001, 11)
+  for (let beat = 0; beat * framesPerBeat < signal.length; beat++) {
+    const at = Math.round(beat * framesPerBeat)
+    mixClick(signal, at, 0.5)
+    if (beat < 8) continue
+    for (const into of beat === 9 ? [0, 1 / 3, 2 / 3] : beat === 12 ? [0, 0.355] : [0])
+      mix(signal, pluck(SAMPLE_RATE, 110, beat * 3 + into * 3), at + Math.round(into * framesPerBeat), 0.6)
+  }
+  return signal
+}
+
+/** The takes the browser keeps: each one's audio size and how many notes were fixed by hand. */
+function storedTakes(page: Page): Promise<Array<{ audio: number; fixes: number }>> {
+  return page.evaluate(
+    () =>
+      new Promise((resolve, reject) => {
+        const open = indexedDB.open("gigbag")
+        open.onerror = () => reject(open.error)
+        open.onsuccess = () => {
+          const all = open.result.transaction("takes").objectStore("takes").getAll()
+          all.onsuccess = () => {
+            open.result.close()
+            const takes = all.result as Array<{
+              recorded: { audio: Blob }
+              review?: { adjustments: { fixes: Map<number, unknown> } }
+            }>
+            resolve(
+              takes.map((take) => ({
+                audio: take.recorded.audio.size,
+                fixes: take.review?.adjustments.fixes.size ?? 0,
+              })),
+            )
+          }
+        }
+      }),
+  )
+}
+
+/** Records bars 5–6 and reviews the take, on a phone. */
+async function reviewTake() {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 780 },
+    deviceScaleFactor: 2,
+    hasTouch: true,
+    isMobile: true,
+    acceptDownloads: true,
+  })
+  const page = await context.newPage()
+  page.on("pageerror", (error) => failures.push(`page error: ${error.message}`))
+  /** Requests that could carry the take off this machine. */
+  const sent: Array<string> = []
+  page.on("request", (request) => {
+    const url = new URL(request.url())
+    const local = url.protocol === "blob:" || url.protocol === "data:" || url.port === String(server.port)
+    if (!local || request.method() !== "GET") sent.push(`${request.method()} ${request.url()}`)
+  })
+  page.on("dialog", (dialog) => void dialog.accept())
+  await page.goto(`http://localhost:${server.port}`)
+  await page.locator("[data-part=cursor]").waitFor({ timeout: 20_000 })
+
+  const review = page.getByRole("region", { name: "Take review" })
+  const button = (name: string) => review.getByRole("button", { name, exact: true })
+  // Two bars of count-in and the two bars recorded are sixteen clicks.
+  const record = async (stopAt: number) => {
+    await page
+      .getByRole("status")
+      .filter({ hasText: new RegExp(`^Recording, click ${stopAt}$`) })
+      .waitFor({ timeout: 30_000 })
+    await page.getByRole("button", { name: "Stop recording" }).tap()
+  }
+  await page.getByRole("button", { name: "Record bars 5–6" }).tap()
+  await record(16)
+
+  // The draft beside the take's audio.
+  await review.locator("[data-part=review-score] svg").first().waitFor({ timeout: 30_000 })
+  await review.locator("[data-part=selected]").first().waitFor()
+  if (shots) {
+    await page.screenshot({ path: join(shots, "review-phone.png"), fullPage: true })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.screenshot({ path: join(shots, "review-wide.png") })
+    await page.setViewportSize({ width: 390, height: 780 })
+  }
+  const which = () => review.locator("[data-part=review-note] span").first().textContent()
+  const notes = Number(/of (\d+)/.exec((await which())!)![1])
+  check("several notes drafted", notes > 2, true)
+
+  // The unsure beat is listed and marked on the draft, and the list's entry goes to its note.
+  const flag = review.getByRole("button", { name: /^Unsure rhythm: bar [56], beat [1-4]$/ })
+  await flag.first().tap()
+  check("unsure beat marked", (await review.locator("[data-part=unsure]").count()) > 0, true)
+  check("the flag goes to its note", (await which())!.startsWith("Note 1 of"), false)
+  await button("Previous note").and(page.locator(":not([aria-disabled=true])")).waitFor()
+  while (!(await which())!.startsWith("Note 1 of")) await button("Previous note").tap()
+
+  // Playing the audio marks the note it has reached, and the mark moves on.
+  await review.locator("audio").evaluate((audio: HTMLAudioElement) => audio.play())
+  const mark = review.locator("[data-part=playing]").first()
+  await mark.waitFor({ timeout: 20_000 })
+  const firstAt = (await mark.boundingBox())!
+  await page.waitForFunction(
+    ([x, y]) => {
+      const box = document.querySelector("[data-part=playing]")?.getBoundingClientRect()
+      return box !== undefined && (Math.abs(box.x - x!) > 4 || Math.abs(box.y - y!) > 4)
+    },
+    [firstAt.x, firstAt.y],
+    { timeout: 20_000 },
+  )
+  await review.locator("audio").evaluate((audio: HTMLAudioElement) => audio.pause())
+
+  // A shape and a chord name, fixed by hand.
+  const shape = review.getByRole("form", { name: "Shape" })
+  for (const input of await shape.getByRole("spinbutton").all()) await input.fill("")
+  await shape.getByRole("spinbutton", { name: "Fret on the E2 string" }).fill("9")
+  await button("Set shape").tap()
+  await review.getByRole("textbox", { name: "Chord" }).fill("Db13")
+  await button("Rename chord").tap()
+  await review.getByText(", Db13").waitFor()
+  check("fixed shape", await shape.getByRole("spinbutton", { name: "Fret on the E2 string" }).inputValue(), "9")
+
+  // The take moved by a 16th, and back: the fix stays on its note. Then another grid for that note's beat.
+  const accept = () => button("Accept bar 5").tap()
+  const bar5 = async () => {
+    const { score } = await saved(page)
+    return score.tracks[0]!.staves[0]!.bars[4]!.voices[0]!.beats.map((beat) => ({
+      start: beat.playbackStart,
+      tuplet: beat.tupletNumerator,
+      chord: beat.chord?.name ?? null,
+      frets: beat.notes.map((note) => note.fret),
+    }))
+  }
+  await accept()
+  const plain = await bar5()
+  const fixed = plain.find((beat) => beat.chord === "Db13")
+  check("accepted shape and chord", fixed?.frets, [9])
+  // The accepted bar is drawn in the score itself.
+  const inScore = page.locator("[data-part=score] svg text").filter({ hasText: "Db13" }).first()
+  await page.locator("[data-part=frame]").scrollIntoViewIfNeeded()
+  await inScore.waitFor({ timeout: 10_000 }).catch(() => failures.push("the accepted bar is not drawn in the score"))
+  if (shots) await page.screenshot({ path: join(shots, "review-accepted.png") })
+  await page.getByRole("button", { name: "Undo" }).tap()
+  check(
+    "bar 5 after undo",
+    (await bar5()).map((beat) => beat.frets),
+    [[]],
+  )
+
+  // The moved notes are read afresh, and this take has a triplet, so by how much is the draft's unit test's business.
+  await button("16th later").tap()
+  await accept()
+  const later = (await bar5()).find((beat) => beat.chord === "Db13")
+  check("the fix moves later with its note", [later!.start > fixed!.start, later!.frets], [true, [9]])
+  await button("16th earlier").tap()
+  await accept()
+  check("moved back", await bar5(), plain)
+
+  const triplets = async () => (await bar5()).filter((beat) => beat.tuplet === 3).length
+  // The beat the triplet falls on depends on where the fake mic's file had got to, so step to it.
+  const grid = review.getByRole("combobox", { name: /^Grid of beat/ })
+  for (let note = 0; note < 4 && (await grid.inputValue()) !== "beat-3"; note++) await button("Next note").tap()
+  check("the triplet as heard", [await grid.inputValue(), await triplets()], ["beat-3", 3])
+  await grid.selectOption({ label: "16ths" })
+  await accept()
+  check("16ths written", await triplets(), 0)
+  await grid.selectOption({ label: "Triplets" })
+  await accept()
+  check("triplets written again", await triplets(), 3)
+
+  await grid.selectOption({ label: "16ths" })
+  await button("16th later").tap()
+  await accept()
+  const corrected = await bar5()
+  await button("Close review").tap()
+  await page.getByRole("button", { name: "Review take" }).tap()
+  check("reopen has no transcription pending", await review.getByText(/Listening back/).count(), 0)
+  await review.locator("[data-part=review-score] svg").first().waitFor({ timeout: 90_000 })
+  while (!(await which())!.startsWith("Note 1 of")) await button("Previous note").tap()
+  check("chord retained on reopen", (await which())!.includes("Db13"), true)
+
+  await page.getByRole("combobox", { name: "Track" }).selectOption("1")
+  await review.waitFor({ state: "detached" })
+  await page.getByRole("combobox", { name: "Track" }).selectOption("0")
+  await review.locator("[data-part=review-score] svg").first().waitFor({ timeout: 90_000 })
+  check("chord retained across tracks", (await which())!.includes("Db13"), true)
+
+  // The take is kept in this browser: a reload brings its review back.
+  await page.reload()
+  await review.locator("[data-part=review-score] svg").first().waitFor({ timeout: 90_000 })
+  check("chord retained on reload", (await which())!.includes("Db13"), true)
+  check(
+    "shape retained on reload",
+    await shape.getByRole("spinbutton", { name: "Fret on the E2 string" }).inputValue(),
+    "9",
+  )
+  await accept()
+  check("shift and grid retained on reload", await bar5(), corrected)
+  // From the first note to the last and back by keyboard: the buttons keep the focus at both ends.
+  for (const [name, end] of [
+    ["Next note", notes],
+    ["Previous note", 1],
+  ] as const) {
+    await button(name).focus()
+    for (let press = 0; press < notes; press++) await page.keyboard.press("Enter")
+    check(`${name} reaches the end`, (await which())!.startsWith(`Note ${end} of`), true)
+    check(
+      `${name} keeps keyboard focus at the end`,
+      await button(name).evaluate((element) => document.activeElement === element),
+      true,
+    )
+  }
+  const [kept, ...more] = await storedTakes(page)
+  check("takes kept with audio", [kept!.audio > 100_000, kept!.fixes, more.length], [true, 1, 0])
+
+  // The same take open in a second tab, which does not see what the first one does to it.
+  const other = await context.newPage()
+  other.on("pageerror", (error) => failures.push(`page error in the second tab: ${error.message}`))
+  other.on("dialog", (dialog) => void dialog.accept())
+  const otherReview = other.getByRole("region", { name: "Take review" })
+  const otherButton = (name: string) => otherReview.getByRole("button", { name, exact: true })
+  const openOther = async () => {
+    await other.goto(`http://localhost:${server.port}`)
+    // Its pitches were read in the first tab, so there is nothing long to wait for.
+    await otherReview.locator("[data-part=review-score] svg").first().waitFor({ timeout: 15_000 })
+  }
+  const notKept = other.getByRole("alert").filter({ hasText: "This take is not kept in this browser" })
+  await openOther()
+  await page.bringToFront()
+
+  // Recording again replaces the take, and deleting it leaves nothing.
+  await button("Record again").tap()
+  await record(16)
+  await review.locator("[data-part=review-score] svg").first().waitFor({ timeout: 90_000 })
+  check("still no fix on the new take", await review.getByText(", Db13").count(), 0)
+  // The second tab still shows the take that was replaced: nothing done there reaches the new one.
+  await other.bringToFront()
+  await otherButton("Next note").tap()
+  await notKept.waitFor({ timeout: 10_000 }).catch(() => failures.push("no word that the replaced take is not kept"))
+  await otherButton("Delete take").tap()
+  await otherReview.waitFor({ state: "detached" })
+  check(
+    "the new take after a stale tab's correction and delete",
+    (await storedTakes(other)).map((take) => take.fixes),
+    [0],
+  )
+  await openOther()
+  await page.bringToFront()
+  await button("Close review").tap()
+  await page.getByRole("button", { name: "Review take" }).tap()
+  await button("Delete take").tap()
+  await review.waitFor({ state: "detached" })
+  await other.bringToFront()
+  await otherButton("Next note").tap()
+  await notKept.waitFor({ timeout: 10_000 }).catch(() => failures.push("no word that the deleted take is not kept"))
+  check("takes after a stale tab's correction of a deleted one", await storedTakes(other), [])
+  await other.close()
+  await page.bringToFront()
+  await page.reload()
+  await page.locator("[data-part=cursor]").waitFor({ timeout: 20_000 })
+  check("review after deleting", await review.count(), 0)
+  check("requests off this machine or sending data", sent, [])
+  await context.close()
 }

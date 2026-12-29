@@ -5,6 +5,7 @@ import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-run
  * (`score-io.ts`) or an alphaTab exporter.
  */
 import { useEffect, useLayoutEffect, useRef, useState, } from "react";
+import { Effect, Fiber, Option } from "effect";
 import { StaveProfile } from "@coderline/alphatab";
 import { partProps } from "../player/parts.js";
 import { EntryPad } from "./entry-pad.js";
@@ -12,6 +13,8 @@ import { entryStaff, EntrySession } from "./entry-session.js";
 import { barWarning, describe, hintFor } from "./entry-words.js";
 import { placed } from "./placed.js";
 import { actionForKey } from "./tab-keys.js";
+import { TakeReview } from "./take-review.js";
+import { dropTake, keepReview, keepTake, keptTake, newTake, } from "./take-store.js";
 import { useScoreSurface } from "./use-score-surface.js";
 /** A press this far from where it started is a drag, not a tap. */
 const DRAG_SLOP = 8;
@@ -34,12 +37,13 @@ export function NotationEditor(props) {
     const track = props.track ?? 0;
     // Where the pad is belongs to the person, so it stays as it is through another score or track.
     const [placement, setPlacement] = useState(props.defaultPlacement ?? "note");
+    const kept = useKeptTake(props.takes, track);
     const staff = entryStaff(props.score, track);
     if (staff === null)
         return _jsx("p", { ...partProps(props.parts, "status"), children: "This track has no tab or drum staff." });
     return (_jsx(NotationEditorBody
     // A new score or track is a new session, cursor and history.
-    , { ...props, placement: placement, onPlacement: setPlacement }, `${scoreKey(props.score)}:${track}`));
+    , { ...props, kept: kept, placement: placement, onPlacement: setPlacement }, `${scoreKey(props.score)}:${track}`));
 }
 const keys = new WeakMap();
 let lastKey = 0;
@@ -50,7 +54,68 @@ function scoreKey(score) {
     keys.set(score, ++lastKey);
     return lastKey;
 }
-function NotationEditorBody({ score, track = 0, onEdit, configure, label = "Notation editor", parts, placement, onPlacement, }) {
+/** The key each take the app passes was first kept under, including takes since deleted or replaced. */
+const owners = new WeakMap();
+/**
+ * The take to review on this track: the one the app just recorded, which is then kept in the browser, else the one
+ * kept there before. `problem` says why the browser could not keep or read it.
+ */
+function useKeptTake(takes, track) {
+    const [held, setHeld] = useState(null);
+    const heldRef = useRef(null);
+    const hold = (key, take) => {
+        const next = { key, take };
+        heldRef.current = next;
+        setHeld(next);
+    };
+    const [problem, setProblem] = useState(null);
+    const storeKey = takes?.storeKey;
+    const recorded = takes?.recorded;
+    // A take belongs to the score it was recorded on: under another key it is not the app's new take.
+    const given = recorded && (owners.get(recorded) ?? storeKey) === storeKey ? recorded : null;
+    useEffect(() => {
+        if (storeKey === undefined)
+            return hold(undefined, null);
+        // Read here and not in the dependencies: deleting must not start a read that could overtake the delete.
+        const fresh = given && !owners.has(given) ? newTake(given) : null;
+        if (!fresh && heldRef.current?.key === storeKey)
+            return;
+        setProblem(null);
+        if (given && fresh) {
+            owners.set(given, storeKey);
+            hold(storeKey, fresh);
+        }
+        const work = fresh
+            ? keepTake(storeKey, fresh).pipe(Effect.asVoid, Effect.tapError(() => Effect.sync(() => setProblem("This browser could not keep the take's audio, so it is lost when the page closes."))))
+            : keptTake(storeKey).pipe(Effect.tap((kept) => Effect.sync(() => hold(storeKey, Option.getOrNull(kept)))), Effect.tapError(() => Effect.sync(() => setProblem("A take kept in this browser could not be read."))));
+        const fiber = Effect.runFork(work.pipe(Effect.tapError((error) => Effect.logWarning("The take store", error))));
+        if (!fresh)
+            return () => void Effect.runFork(Fiber.interrupt(fiber));
+    }, [storeKey, given]);
+    const remove = (take) => {
+        hold(storeKey, null);
+        setProblem(null);
+        if (storeKey !== undefined)
+            Effect.runFork(dropTake(storeKey, take.id).pipe(Effect.tapError(() => Effect.sync(() => setProblem("The browser could not delete the take's audio.")))));
+    };
+    const updateReview = (take, change) => {
+        const current = heldRef.current?.take;
+        if (current?.id !== take.id || storeKey === undefined || heldRef.current?.key !== storeKey)
+            return;
+        hold(storeKey, { ...current, review: { ...current.review, ...change } });
+        Effect.runFork(keepReview(storeKey, take.id, change).pipe(Effect.tap((kept) => Effect.sync(() => {
+            if (!kept)
+                setProblem("This take is not kept in this browser, so its corrections are lost when the page closes. It may have been deleted or recorded again in another tab.");
+        })), Effect.tapError(() => Effect.sync(() => setProblem("This browser could not keep the take's corrections.")))));
+    };
+    return {
+        take: held?.key === storeKey && held?.take?.track === track ? held.take : null,
+        problem,
+        remove,
+        updateReview,
+    };
+}
+function NotationEditorBody({ score, track = 0, takes, onEdit, configure, label = "Notation editor", parts, placement, onPlacement, kept, }) {
     const host = useRef(null);
     const frame = useRef(null);
     const pad = useRef(null);
@@ -81,6 +146,11 @@ function NotationEditorBody({ score, track = 0, onEdit, configure, label = "Nota
             configure?.(settings);
         },
     });
+    const { take, problem, remove, updateReview } = kept;
+    /** The id of the take whose review is closed. */
+    const [closed, setClosed] = useState(null);
+    const reviewable = take !== null && entryStaff(score, track).isStringed;
+    const onRecordAgain = takes?.onRecordAgain;
     const act = (action) => {
         const before = session.position();
         const changed = session.apply(action);
@@ -219,7 +289,9 @@ function NotationEditorBody({ score, track = 0, onEdit, configure, label = "Nota
             setOpen(true);
             frame.current?.focus({ preventScroll: true });
         }, onClose: () => setOpen(false), style: style, padRef: pad, parts: parts }));
-    return (_jsxs("div", { ...partProps(parts, "root"), children: [_jsxs("div", { ...partProps(parts, "toolbar"), role: "toolbar", "aria-label": "Score tools", children: [tool("Undo", { type: "undo" }, "Undo"), tool("Redo", { type: "redo" }, "Redo"), tool("Add a bar", { type: "insertBar" }, "+ Bar"), tool("Delete the bar", { type: "deleteBar" }, "− Bar"), tool("Copy the bar", { type: "copyBar" }, "Copy bar"), tool("Paste the bar", { type: "pasteBar" }, "Paste bar", !position.canPaste)] }), _jsx("p", { ...partProps(parts, "status"), "aria-live": "polite", children: describe(position, session.drums) }), hint === null ? null : (_jsx("p", { ...partProps(parts, "hint"), role: "status", children: hint })), offLength.length === 0 ? null : (_jsx("ul", { ...partProps(parts, "warnings"), children: offLength.map((length) => (_jsx("li", { children: barWarning(length) }, length.bar))) })), _jsxs("div", { ...partProps(parts, "frame"), ref: frame, tabIndex: 0, role: "application", "aria-label": label, style: { position: "relative" }, onPointerDownCapture: pointerDown, onPointerMoveCapture: pointerMove, onPointerUpCapture: pointerUp, onPointerCancelCapture: cancel, onKeyDown: (event) => {
+    return (_jsxs("div", { ...partProps(parts, "root"), children: [_jsxs("div", { ...partProps(parts, "toolbar"), role: "toolbar", "aria-label": "Score tools", children: [tool("Undo", { type: "undo" }, "Undo"), tool("Redo", { type: "redo" }, "Redo"), tool("Add a bar", { type: "insertBar" }, "+ Bar"), tool("Delete the bar", { type: "deleteBar" }, "− Bar"), tool("Copy the bar", { type: "copyBar" }, "Copy bar"), tool("Paste the bar", { type: "pasteBar" }, "Paste bar", !position.canPaste), reviewable && closed === take.id ? (_jsx("button", { ...partProps(parts, "button"), type: "button", onClick: () => setClosed(null), children: "Review take" })) : null] }), _jsx("p", { ...partProps(parts, "status"), "aria-live": "polite", children: describe(position, session.drums) }), hint === null ? null : (_jsx("p", { ...partProps(parts, "hint"), role: "status", children: hint })), offLength.length === 0 ? null : (_jsx("ul", { ...partProps(parts, "warnings"), children: offLength.map((length) => (_jsx("li", { children: barWarning(length) }, length.bar))) })), problem === null ? null : (_jsx("p", { ...partProps(parts, "hint"), role: "alert", children: problem })), reviewable && closed !== take.id ? (_jsx(TakeReview
+            // Another take starts the review again.
+            , { take: take, onReview: (change) => updateReview(take, change), staff: entryStaff(score, track), ...(takes?.transcribe ? { transcribe: takes.transcribe } : {}), onAccept: (bar, copy) => act({ type: "writeBar", bar, copy }), onRecordAgain: onRecordAgain && (() => onRecordAgain(take.bars)), onClose: () => setClosed(take.id), onDelete: () => remove(take), configure: configure, parts: parts }, take.id)) : null, _jsxs("div", { ...partProps(parts, "frame"), ref: frame, tabIndex: 0, role: "application", "aria-label": label, style: { position: "relative" }, onPointerDownCapture: pointerDown, onPointerMoveCapture: pointerMove, onPointerUpCapture: pointerUp, onPointerCancelCapture: cancel, onKeyDown: (event) => {
                     const action = actionForKey(event.nativeEvent, event.timeStamp);
                     if (action === null)
                         return;

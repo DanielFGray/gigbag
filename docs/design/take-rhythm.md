@@ -25,7 +25,7 @@ The delay is found with the same costs: of the delays within half a 16th of the 
 
 ## Unsure beats
 
-A beat is unsure when a reading that puts its notes elsewhere costs little more than the chosen one. `readTake` reports these beats in `unsureBeats`, for an app to show. Nothing in the kit shows them yet.
+A beat is unsure when a reading that puts its notes elsewhere costs little more than the chosen one. `readTake` reports these beats in `unsureBeats`; the notation editor's review of a take lists and marks them (see Review).
 
 ## Pitches
 
@@ -78,3 +78,13 @@ Altered chords (7b9, 7#5) are not in the list: their notes get no name, or the n
 - At fast tempos a tuplet and its 16th neighbours are closer than a player's timing. From about 180 BPM a lone triplet among 16ths reads as 16ths, usually with a flag. A longer run is read as triplets.
 - Swung 8ths carry one note a beat of evidence. They read as triplets at medium tempos in a long enough run, and as straight 16ths at fast ones.
 - How loud a note was is not used. Its time decides the grid.
+
+## Review
+
+The notation editor shows a take's draft before any of it reaches the score (editor/take-review). `draftTake` (charts/take-draft) is the one reading behind it: `readTake` over exactly the bars the take was played over (`barCount`), pitches, and tab, loaded as a score of those bars alone.
+
+A correction is a value the draft is read from again, not an edit of the draft: the shift, a grid for a beat (`grids`), and per note a shape or chord name (`TakeFix`). A fix is keyed by the note's recorded time, so it stays on its note when a shift or another grid moves it.
+
+Accepting a bar is one editor command (`writeBar`), so the score's own history undoes it. It replaces the bar's first voice, brings chord names with it, and remakes ties across the bar lines where both sides hold the note.
+
+The take under review is kept in IndexedDB (editor/take-store), one per key the app gives, and nothing sends it anywhere. The stored take includes the heard pitches, selected note and corrections so closing the review, changing tracks or reloading keeps the work. Deleting or replacing the take removes these values with the audio. Each kept take has an id, and a correction or a delete changes the record only while it still holds that take: a tab left open on a take that another tab deleted or recorded over says so, and changes nothing kept. The rhythm reader supports a single tempo per take; the review alerts the player when the selected bars change tempo.
