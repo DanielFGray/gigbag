@@ -2,6 +2,7 @@
  * The scores the recorder offers: gigbag's own test exercises (the .atex files in test/fixtures/soundfont and
  * test/fixtures/pitch), then every extra folder `--scores <dir>` names, read with its subfolders.
  */
+import { createHash } from "node:crypto"
 import { readdir, stat } from "node:fs/promises"
 import { basename, join, resolve } from "node:path"
 import { isScoreFile, type ScoreEntry } from "./score-files.ts"
@@ -24,8 +25,11 @@ export async function listScores(extraDirs: ReadonlyArray<string> = []): Promise
     if (info?.isDirectory() !== true) throw new Error(`Scores folder not found: ${dir}`)
     const root = basename(dir)
     for (const rel of await scoreFilesIn(dir)) {
-      const entry: ScoreEntry = { id: String(sources.length), name: basename(rel), label: `${root}/${rel}` }
-      sources.push({ entry, path: join(dir, rel) })
+      const path = join(dir, rel)
+      // The id stands for the file's location, so a list from before a restart never points at another file.
+      const id = createHash("sha256").update(path).digest("hex")
+      const entry: ScoreEntry = { id, name: basename(rel), label: `${root}/${rel}` }
+      sources.push({ entry, path })
     }
   }
   return sources

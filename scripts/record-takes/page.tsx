@@ -7,7 +7,7 @@
  */
 import { importer, Settings, type model } from "@coderline/alphatab"
 import { Effect, Fiber, Stream } from "effect"
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { type BarSpan, barsLabel, barsOfBeatSpan } from "../../src/charts/score-bars.ts"
 import { scoreClicks } from "../../src/charts/score-onsets.ts"
@@ -43,7 +43,15 @@ type Sidecar = Omit<RecordedTake, "audio" | "sampleRate" | "audioStartFrame"> & 
   readonly userAgent: string
 }
 
-type Loaded = { readonly file: File; readonly sha256: string; readonly score: model.Score }
+type Loaded = {
+  readonly file: File
+  readonly sha256: string
+  readonly score: model.Score
+  /** The listed entry it came from, or null when it was chosen from the device. */
+  readonly listed: ScoreEntry | null
+  /** Which of the player's choices this is: each one starts the score afresh. */
+  readonly choice: number
+}
 
 /** A take in progress. */
 type Running = {
@@ -83,11 +91,25 @@ function Recorder() {
   const [failure, setFailure] = useState<string | null>(null)
   const [atRisk, setAtRisk] = useState<AtRisk>(null)
   const [scores, setScores] = useState<ReadonlyArray<ScoreEntry>>([])
+  const [scoresError, setScoresError] = useState<string | null>(null)
+  const atRiskRef = useRef<AtRisk>(null)
+  const choice = useRef(0)
 
   useEffect(() => {
+    let cancelled = false
     void fetch("/scores")
-      .then((response) => (response.ok ? (response.json() as Promise<Array<ScoreEntry>>) : []))
-      .then(setScores, () => setScores([]))
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`The server answered ${response.status}.`)
+        const list = (await response.json()) as Array<ScoreEntry>
+        if (!cancelled) setScores(list)
+      })
+      .catch(() => {
+        if (!cancelled)
+          setScoresError("The computer's score list could not be loaded. Choose a score file from this device.")
+      })
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   // The browser asks before a reload or a swipe back would lose a take.
@@ -98,33 +120,63 @@ function Recorder() {
     return () => removeEventListener("beforeunload", ask)
   }, [atRisk])
 
-  const pick = (file: File) => {
+  // The ref lets an answer that arrives later see what is at risk by then.
+  const reportAtRisk = useCallback((risk: AtRisk) => {
+    atRiskRef.current = risk
+    setAtRisk(risk)
+  }, [])
+
+  // Loads a chosen file, then applies it only if it is still the latest choice and nothing would be lost.
+  const apply = async (file: File, listed: ScoreEntry | null, token: number) => {
+    let next: Omit<Loaded, "choice">
+    try {
+      next = await load(file, listed)
+    } catch {
+      if (token !== choice.current) return
+      setFailure(`${file.name} could not be read as a score. Choose a Guitar Pro, MusicXML or alphaTex file.`)
+      return
+    }
+    if (token !== choice.current) return
+    const risk = atRiskRef.current
+    if (risk === "recording") return
+    if (risk === "unsaved" && !confirm("The last take is not saved yet. Drop it?")) return
     setFailure(null)
-    void load(file).then(setLoaded, () =>
-      setFailure(`${file.name} could not be read as a score. Choose a Guitar Pro, MusicXML or alphaTex file.`),
-    )
+    setLoaded({ ...next, choice: token })
   }
 
-  const confirmDrop = () => atRisk !== "unsaved" || confirm("The last take is not saved yet. Drop it?")
-
   const chooseListed = async (entry: ScoreEntry) => {
-    if (atRisk === "recording" || !confirmDrop()) return
+    if (atRiskRef.current === "recording") return
+    const token = ++choice.current
     setFailure(null)
     const response = await fetch(`/scores/${entry.id}`).catch(() => null)
+    if (token !== choice.current) return
     if (response === null || !response.ok) return setFailure(`${entry.name} could not be read from the computer.`)
-    pick(new File([await response.blob()], entry.name))
+    const blob = await response.blob().catch(() => null)
+    if (token !== choice.current) return
+    if (blob === null) return setFailure(`${entry.name} could not be read from the computer.`)
+    void apply(new File([blob], entry.name), entry, token)
   }
 
   return (
     <main>
       <h1>Record a take</h1>
+      {scoresError !== null && (
+        <p role="alert" data-test="scores-error">
+          {scoresError}
+        </p>
+      )}
       {scores.length > 0 && (
         <section className="scores">
           <h2>Scores on the computer</h2>
           <ul>
             {scores.map((entry) => (
               <li key={entry.id}>
-                <button type="button" disabled={atRisk === "recording"} onClick={() => void chooseListed(entry)}>
+                <button
+                  type="button"
+                  aria-pressed={loaded?.listed?.id === entry.id}
+                  disabled={atRisk === "recording"}
+                  onClick={() => void chooseListed(entry)}
+                >
                   {entry.label}
                 </button>
               </li>
@@ -139,15 +191,16 @@ function Recorder() {
           accept={SCORE_ACCEPT}
           disabled={atRisk === "recording"}
           onChange={(event) => {
-            const file = event.target.files?.[0]
+            const input = event.currentTarget
+            const file = input.files?.[0]
             if (file === undefined) return
-            if (!confirmDrop()) return void (event.target.value = "")
-            pick(file)
+            input.value = ""
+            void apply(file, null, ++choice.current)
           }}
         />
       </label>
       {failure !== null && <p role="alert">{failure}</p>}
-      {loaded !== null && <Recording key={loaded.sha256} loaded={loaded} onAtRisk={setAtRisk} />}
+      {loaded !== null && <Recording key={loaded.choice} loaded={loaded} onAtRisk={reportAtRisk} />}
     </main>
   )
 }
@@ -269,6 +322,9 @@ function Recording({ loaded, onAtRisk }: { loaded: Loaded; onAtRisk: (atRisk: At
 
   return (
     <div ref={keyRoot}>
+      <p className="chosen" data-test="chosen">
+        Score: {loaded.listed?.label ?? loaded.file.name}
+      </p>
       <div className="row">
         {state.tracks.length > 1 && (
           <TrackSelect
@@ -378,11 +434,11 @@ function finishedLine({ take: { stem, summary }, upload }: Held): string {
   }
 }
 
-async function load(file: File): Promise<Loaded> {
+async function load(file: File, listed: ScoreEntry | null): Promise<Omit<Loaded, "choice">> {
   const bytes = new Uint8Array(await file.arrayBuffer())
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))
   const sha256 = [...digest].map((b) => b.toString(16).padStart(2, "0")).join("")
-  return { file, sha256, score: importer.ScoreLoader.loadScoreFromBytes(bytes, new Settings()) }
+  return { file, sha256, score: importer.ScoreLoader.loadScoreFromBytes(bytes, new Settings()), listed }
 }
 
 const slug = (name: string) =>
@@ -417,6 +473,8 @@ const STYLE = `
   .scores { margin-bottom: 12px; }
   .scores ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 200px; overflow-y: auto; }
   .scores button { box-sizing: border-box; width: 100%; text-align: left; overflow-wrap: anywhere; }
+  .scores button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px #4c7dff; background: #4c7dff1f; font-weight: 600; }
+  p.chosen { margin: 0 0 8px; overflow-wrap: anywhere; }
 `
 document.head.append(Object.assign(document.createElement("style"), { textContent: STYLE }))
 createRoot(document.getElementById("root")!).render(<Recorder />)

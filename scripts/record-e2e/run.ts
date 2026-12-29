@@ -19,7 +19,8 @@ const PHONE = { width: 390, height: 780 }
 /** At 120 BPM a beat is 0.5 s, the longest latency the count-in looks for: whenever the fake mic starts, it is found. */
 const BPM = 120
 // Sixteen bars, so the score is taller than the screen; each bar's fret number names it.
-const TEX = `\\tempo ${BPM} . ${Array.from({ length: 16 }, (_, bar) =>
+const TEX = `\\title "Phone Test"
+\\tempo ${BPM} . ${Array.from({ length: 16 }, (_, bar) =>
   Array(4)
     .fill(`${bar + 1}.3.4`)
     .join(" "),
@@ -35,12 +36,12 @@ try {
   const score = join(dir, "Phone Test.atex")
   writeFileSync(score, TEX)
   const other = join(dir, "other.atex")
-  writeFileSync(other, "3.3.1")
+  writeFileSync(other, '\\title "Another Exercise"\n\\tempo 100 . 3.3.1')
   const library = join(dir, "My Scores")
   mkdirSync(join(library, "Album"), { recursive: true })
   writeFileSync(
     join(library, "Album", "Library Exercise.tex"),
-    "\\tempo 90 . 3.3.4 4.3.4 5.3.4 6.3.4 | 1.3.4 2.3.4 3.3.4 4.3.4",
+    '\\title "Library Exercise"\n\\tempo 120 . 3.3.4 4.3.4 5.3.4 6.3.4 | 1.3.4 2.3.4 3.3.4 4.3.4',
   )
   const server = await serveRecorder({ port: 0, takesDir, scoreDirs: [library] })
   const browser = await chromium.launch({
@@ -55,20 +56,30 @@ try {
     const context = await browser.newContext({ viewport: PHONE, hasTouch: true, isMobile: true, acceptDownloads: true })
     const page = await context.newPage()
     page.on("pageerror", (error) => failures.push(`page error: ${error.message}`))
-    await page.goto(`http://localhost:${server.port}`)
+    const base = `http://localhost:${server.port}`
+    await page.goto(base)
 
     // The page lists the kit's exercises and the extra --scores folder. A listed exercise records without the picker.
     const listed = "soundfont/straight-16ths.atex"
-    const libraryScore = page.getByRole("button", { name: "My Scores/Album/Library Exercise.tex", exact: true })
+    const libraryLabel = "My Scores/Album/Library Exercise.tex"
+    const libraryScore = page.getByRole("button", { name: libraryLabel, exact: true })
+    await libraryScore.waitFor({ state: "attached" })
     expect((await libraryScore.count()) === 1, "the --scores folder is not listed")
     await libraryScore.scrollIntoViewIfNeeded()
     expect(await libraryScore.isVisible(), "the --scores entry is not shown")
     await libraryScore.tap()
-    await shows(page, "passage", "♩ = 90")
-    await drawn(page)
-    await page.getByRole("button", { name: listed, exact: true }).tap()
-    await shows(page, "passage", "♩ = 120")
-    await drawn(page)
+    await shows(page, "passage", "Bars 1–2")
+    await drawn(page, "Library Exercise")
+    expect((await text(page, "chosen")).includes(libraryLabel), "the chosen score is not named")
+    expect((await pressed(page, libraryLabel)) === "true", "the chosen listed score is not marked")
+    const listedButton = page.getByRole("button", { name: listed, exact: true })
+    await listedButton.scrollIntoViewIfNeeded()
+    await listedButton.tap()
+    await shows(page, "passage", "Bar 1")
+    await drawn(page, "0")
+    expect((await text(page, "chosen")).includes(listed), "the chosen listed score is not named")
+    expect((await pressed(page, listed)) === "true", "the chosen listed score is not marked")
+    expect((await pressed(page, libraryLabel)) === "false", "another listed score stayed marked as chosen")
     const chosenFile = await page.evaluate(
       () => (document.querySelector("input[type=file]") as HTMLInputElement).files?.length ?? 0,
     )
@@ -102,8 +113,75 @@ try {
     expect(readFileSync(join(takesDir, listedWav!)).length > 44, "the listed take has no audio samples")
     rmSync(takesDir, { recursive: true, force: true })
 
+    const list = (await (await fetch(`${base}/scores`)).json()) as Array<{ id: string; label: string }>
+    const idOf = (label: string) => list.find((entry) => entry.label === label)!.id
+
+    // A late listed answer must not replace a newer listed choice.
+    const choiceHeld = new Promise<Route>((resolve) => {
+      void page.route(`**/scores/${idOf(listed)}`, (route) => resolve(route))
+    })
+    await listedButton.scrollIntoViewIfNeeded()
+    await listedButton.tap()
+    const slowChoice = await choiceHeld
+    await libraryScore.scrollIntoViewIfNeeded()
+    await libraryScore.tap()
+    await shows(page, "passage", "Bars 1–2")
+    await drawn(page, "Library Exercise")
+    const choiceFinished = page.waitForEvent("requestfinished", {
+      predicate: (request) => request.url().endsWith(`/scores/${idOf(listed)}`),
+    })
+    await slowChoice.continue()
+    await choiceFinished
+    await frames(page)
+    expect((await text(page, "chosen")).includes(libraryLabel), "a late listed answer replaced the newer choice")
+    expect((await text(page, "passage")).includes("Bars 1–2"), "a late listed answer changed the score")
+    await page.unroute(`**/scores/${idOf(listed)}`)
+
+    // A late answer while recording must neither replace the score nor lose the take.
+    const recordingHeld = new Promise<Route>((resolve) => {
+      void page.route(`**/scores/${idOf(listed)}`, (route) => resolve(route))
+    })
+    await listedButton.scrollIntoViewIfNeeded()
+    await listedButton.tap()
+    const slowDuringRecording = await recordingHeld
+    await page.tap("button.main")
+    await shows(page, "status", "Speaker-to-mic delay")
+    await page.waitForFunction(() => (document.querySelector("input[type=file]") as HTMLInputElement).disabled)
+    const recordingFinished = page.waitForEvent("requestfinished", {
+      predicate: (request) => request.url().endsWith(`/scores/${idOf(listed)}`),
+    })
+    await slowDuringRecording.continue()
+    await recordingFinished
+    await frames(page)
+    expect(await page.isVisible("button:has-text('Stop and save')"), "a late answer stopped the recording")
+    expect((await text(page, "chosen")).includes(libraryLabel), "a late answer replaced the score during recording")
+    expect((await text(page, "passage")).includes("Bars 1–2"), "a late answer changed the score during recording")
+    await page.tap("button.main")
+    await shows(page, "status", "Saved on the computer")
+    const recorded = readdirSync(takesDir).filter((name) => name.endsWith(".json"))
+    expect(recorded.length === 1, `the recording left ${readdirSync(takesDir).join(", ")}`)
+    const recordedSidecar = JSON.parse(readFileSync(join(takesDir, recorded[0]!), "utf8"))
+    expect(recordedSidecar.score.file === "Library Exercise.tex", `the recorded score is ${recordedSidecar.score.file}`)
+    await page.unroute(`**/scores/${idOf(listed)}`)
+    rmSync(takesDir, { recursive: true, force: true })
+
+    // The device picker is cleared after a choice, named by the page, and a listed choice does not name its old file.
     await page.setInputFiles("input[type=file]", score)
     await shows(page, "passage", "Bars 1–16")
+    await drawn(page, "Phone Test")
+    expect((await text(page, "chosen")).includes("Phone Test.atex"), "the chosen device file is not named")
+    await libraryScore.scrollIntoViewIfNeeded()
+    await libraryScore.tap()
+    await shows(page, "passage", "Bars 1–2")
+    await drawn(page, "Library Exercise")
+    expect(
+      await page.evaluate(() => (document.querySelector("input[type=file]") as HTMLInputElement).value === ""),
+      "the file picker kept naming a file after a listed score was chosen",
+    )
+    await page.setInputFiles("input[type=file]", score)
+    await shows(page, "passage", "Bars 1–16")
+    await drawn(page, "Phone Test")
+    expect((await text(page, "chosen")).includes("Phone Test.atex"), "choosing the same file again did not load it")
 
     await tapFret(page, 2)
     await shows(page, "passage", "Bar 2 ")
@@ -167,7 +245,12 @@ try {
     await page.tap("button.main")
     await shows(page, "status", "Not saved on the computer. The server could not be reached.")
     await shot(page, "4-not-saved")
-    // Choosing another score would drop the take, so it asks first.
+    // Choosing another score would drop the take, so it asks first, from the list or the device.
+    const askedListed = new Promise<string>((resolve) =>
+      page.once("dialog", (dialog) => void dialog.dismiss().then(() => resolve(dialog.message()))),
+    )
+    await page.getByRole("button", { name: listed, exact: true }).tap()
+    expect((await askedListed).includes("not saved"), "a listed score dropped an unsaved take without asking")
     const asked = new Promise<string>((resolve) =>
       page.once("dialog", (dialog) => void dialog.dismiss().then(() => resolve(dialog.message()))),
     )
@@ -212,6 +295,44 @@ try {
     await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
     const after = await text(page, "status")
     expect(after.startsWith("Not saved"), `an earlier take's answer changed the status to: ${after}`)
+
+    // GET /scores failing must say so, while keeping the file picker.
+    const failedList = await context.newPage()
+    failedList.on("pageerror", (error) => failures.push(`page error: ${error.message}`))
+    await failedList.route("**/scores", (route) => route.abort())
+    await failedList.goto(base)
+    await shows(failedList, "scores-error", "score list could not be loaded")
+    expect(await failedList.isVisible("input[type=file]"), "the file picker vanished with the score list")
+    await failedList.close()
+
+    // A listed id names the same file after a restart, even when another file is added before it.
+    const stableDir = join(dir, "stable")
+    mkdirSync(stableDir)
+    const bBytes = "\\tempo 90 . 3.3.4 4.3.4"
+    writeFileSync(join(stableDir, "b.atex"), bBytes)
+    const first = await serveRecorder({ port: 0, takesDir, scoreDirs: [stableDir] })
+    const firstScores = (await (await fetch(`http://localhost:${first.port}/scores`)).json()) as Array<{
+      id: string
+      label: string
+    }>
+    const oldB = firstScores.find((entry) => entry.label === "stable/b.atex")!
+    await first.stop(true)
+    writeFileSync(join(stableDir, "a.atex"), "\\tempo 55 . 3.3.4 4.3.4")
+    const second = await serveRecorder({ port: 0, takesDir, scoreDirs: [stableDir] })
+    const secondScores = (await (await fetch(`http://localhost:${second.port}/scores`)).json()) as Array<{
+      id: string
+      label: string
+    }>
+    expect(
+      secondScores.find((entry) => entry.label === "stable/b.atex")?.id === oldB?.id,
+      "a listed score's id changed after another file was added",
+    )
+    const oldAnswer = await fetch(`http://localhost:${second.port}/scores/${oldB.id}`)
+    expect(
+      oldAnswer.ok && (await oldAnswer.text()) === bBytes,
+      "an old listed id did not return its own file after a restart",
+    )
+    await second.stop(true)
   } finally {
     await browser.close()
     void server.stop(true)
@@ -222,9 +343,22 @@ try {
 for (const failure of failures) console.error(`FAIL ${failure}`)
 process.exitCode = failures.length === 0 ? 0 : 1
 
-/** Waits until alphaTab has drawn text from the loaded score. */
-async function drawn(page: Page) {
-  await page.waitForFunction(() => document.querySelector("svg text") !== null)
+/** Waits until alphaTab has drawn a text node unique to the new score, so the previous score's drawing cannot match. */
+async function drawn(page: Page, marker: string) {
+  await page.waitForFunction(
+    (marker) => [...document.querySelectorAll("svg text")].some((text) => text.textContent === marker),
+    marker,
+  )
+}
+
+/** The aria-pressed value of a listed score button. */
+async function pressed(page: Page, name: string): Promise<string | null> {
+  return page.getByRole("button", { name, exact: true }).getAttribute("aria-pressed")
+}
+
+/** Waits for two frames, so the page has read an answer it was expecting and drawn what it made of it. */
+async function frames(page: Page) {
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
 }
 
 /** Waits until the element marked `test` shows `words`; a run that never does ends here, with what it showed. */
