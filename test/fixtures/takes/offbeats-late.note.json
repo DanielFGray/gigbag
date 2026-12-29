@@ -1,0 +1,5 @@
+{
+  "take": "offbeats-late",
+  "score": "line.atex",
+  "intended": "Every offbeat 40 ms late, the on-beats on the click. Drift fits on-beat notes only, so the offbeats should read as late placements with the pulse steady."
+}

@@ -1,0 +1,5 @@
+{
+  "take": "strummed-chords",
+  "score": "chords.atex",
+  "intended": "Eight strummed chords, every strum 30 ms late. A constant shift is the student's pulse: the report should say the pulse dragged ~30 ms, with the strums leaning late and placements near 0."
+}

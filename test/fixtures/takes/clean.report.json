@@ -1,0 +1,795 @@
+{
+  "version": 1,
+  "run": {
+    "track": 0,
+    "speed": 1
+  },
+  "onsets": [
+    {
+      "bar": 0,
+      "atMs": 0,
+      "status": "played",
+      "playedMs": 1.7247892399191187,
+      "driftMs": 11.569170698976297,
+      "placementMs": -9.844381459057178,
+      "grade": "tight"
+    },
+    {
+      "bar": 0,
+      "atMs": 250,
+      "status": "played",
+      "playedMs": 252.9672289173438,
+      "driftMs": 11.591453531020912,
+      "placementMs": -8.624224613677123,
+      "grade": "tight"
+    },
+    {
+      "bar": 0,
+      "atMs": 500,
+      "status": "played",
+      "playedMs": 502.4077811659869,
+      "driftMs": 11.613736363065525,
+      "placementMs": -9.20595519707865,
+      "grade": "tight"
+    },
+    {
+      "bar": 0,
+      "atMs": 750,
+      "status": "played",
+      "playedMs": 753.1026176568521,
+      "driftMs": 11.63601919511014,
+      "placementMs": -8.533401538258051,
+      "grade": "tight"
+    },
+    {
+      "bar": 0,
+      "atMs": 1000,
+      "status": "played",
+      "playedMs": 1002.064682450439,
+      "driftMs": 11.658302027154756,
+      "placementMs": -9.593619576715733,
+      "grade": "tight"
+    },
+    {
+      "bar": 0,
+      "atMs": 1250,
+      "status": "played",
+      "playedMs": 1253.0789791899188,
+      "driftMs": 11.680584859199369,
+      "placementMs": -8.601605669280614,
+      "grade": "tight"
+    },
+    {
+      "bar": 0,
+      "atMs": 1500,
+      "status": "played",
+      "playedMs": 1512.4531994177414,
+      "driftMs": 11.702867691243984,
+      "placementMs": 0.7503317264974321,
+      "grade": "tight"
+    },
+    {
+      "bar": 0,
+      "atMs": 1750,
+      "status": "played",
+      "playedMs": 1762.1515304706554,
+      "driftMs": 11.7251505232886,
+      "placementMs": 0.42637994736681684,
+      "grade": "tight"
+    },
+    {
+      "bar": 1,
+      "atMs": 2000,
+      "status": "played",
+      "playedMs": 2012.2434685094458,
+      "driftMs": 11.747433355333213,
+      "placementMs": 0.49603515411263466,
+      "grade": "tight"
+    },
+    {
+      "bar": 1,
+      "atMs": 2250,
+      "status": "played",
+      "playedMs": 2262.710258602201,
+      "driftMs": 11.769716187377828,
+      "placementMs": 0.9405424148232377,
+      "grade": "tight"
+    },
+    {
+      "bar": 1,
+      "atMs": 2500,
+      "status": "played",
+      "playedMs": 2511.9459301396964,
+      "driftMs": 11.791999019422443,
+      "placementMs": 0.15393112027398637,
+      "grade": "tight"
+    },
+    {
+      "bar": 1,
+      "atMs": 2750,
+      "status": "played",
+      "playedMs": 2762.6844206607057,
+      "driftMs": 11.814281851467056,
+      "placementMs": 0.8701388092385987,
+      "grade": "tight"
+    },
+    {
+      "bar": 1,
+      "atMs": 3000,
+      "status": "played",
+      "playedMs": 3012.407125010068,
+      "driftMs": 11.836564683511671,
+      "placementMs": 0.5705603265561585,
+      "grade": "tight"
+    },
+    {
+      "bar": 1,
+      "atMs": 3250,
+      "status": "played",
+      "playedMs": 3263.1085943130574,
+      "driftMs": 11.858847515556286,
+      "placementMs": 1.2497467975011514,
+      "grade": "tight"
+    },
+    {
+      "bar": 1,
+      "atMs": 3500,
+      "status": "played",
+      "playedMs": 3512.3813798814517,
+      "driftMs": 11.8811303476009,
+      "placementMs": 0.5002495338508215,
+      "grade": "tight"
+    },
+    {
+      "bar": 1,
+      "atMs": 3750,
+      "status": "played",
+      "playedMs": 3762.6978994066667,
+      "driftMs": 11.903413179645515,
+      "placementMs": 0.7944862270211779,
+      "grade": "tight"
+    },
+    {
+      "bar": 2,
+      "atMs": 4000,
+      "status": "played",
+      "playedMs": 4011.8790714888128,
+      "driftMs": 11.92569601169013,
+      "placementMs": -0.04662452287736052,
+      "grade": "tight"
+    },
+    {
+      "bar": 2,
+      "atMs": 4250,
+      "status": "played",
+      "playedMs": 4262.604179493184,
+      "driftMs": 11.947978843734743,
+      "placementMs": 0.6562006494496035,
+      "grade": "tight"
+    },
+    {
+      "bar": 2,
+      "atMs": 4500,
+      "status": "played",
+      "playedMs": 4512.016886198657,
+      "driftMs": 11.970261675779359,
+      "placementMs": 0.046624522877362296,
+      "grade": "tight"
+    },
+    {
+      "bar": 2,
+      "atMs": 4750,
+      "status": "played",
+      "playedMs": 4762.609466799072,
+      "driftMs": 11.992544507823974,
+      "placementMs": 0.6169222912479508,
+      "grade": "tight"
+    },
+    {
+      "bar": 2,
+      "atMs": 5000,
+      "status": "played",
+      "playedMs": 5011.868637183336,
+      "driftMs": 12.014827339868587,
+      "placementMs": -0.14619015653215506,
+      "grade": "tight"
+    },
+    {
+      "bar": 2,
+      "atMs": 5250,
+      "status": "played",
+      "playedMs": 5262.59133508381,
+      "driftMs": 12.037110171913202,
+      "placementMs": 0.5542249118968066,
+      "grade": "tight"
+    },
+    {
+      "bar": 2,
+      "atMs": 5500,
+      "status": "played",
+      "playedMs": 5512.008554101342,
+      "driftMs": 12.059393003957817,
+      "placementMs": -0.050838902615547354,
+      "grade": "tight"
+    },
+    {
+      "bar": 2,
+      "atMs": 5750,
+      "status": "played",
+      "playedMs": 5763.092212867928,
+      "driftMs": 12.08167583600243,
+      "placementMs": 1.0105370319251978,
+      "grade": "tight"
+    },
+    {
+      "bar": 3,
+      "atMs": 6000,
+      "status": "played",
+      "playedMs": 6012.446504634894,
+      "driftMs": 12.103958668047046,
+      "placementMs": 0.3425459668471085,
+      "grade": "tight"
+    },
+    {
+      "bar": 3,
+      "atMs": 6250,
+      "status": "played",
+      "playedMs": 6263.04927780015,
+      "driftMs": 12.12624150009166,
+      "placementMs": 0.9230363000582056,
+      "grade": "tight"
+    },
+    {
+      "bar": 3,
+      "atMs": 6500,
+      "status": "played",
+      "playedMs": 6512.0591500217315,
+      "driftMs": 12.148524332136274,
+      "placementMs": -0.08937431040476262,
+      "grade": "tight"
+    },
+    {
+      "bar": 3,
+      "atMs": 6750,
+      "status": "played",
+      "playedMs": 6762.614706735796,
+      "driftMs": 12.17080716418089,
+      "placementMs": 0.443899571615173,
+      "grade": "tight"
+    },
+    {
+      "bar": 3,
+      "atMs": 7000,
+      "status": "played",
+      "playedMs": 7012.036194692882,
+      "driftMs": 12.193089996225504,
+      "placementMs": -0.1568953033430862,
+      "grade": "tight"
+    },
+    {
+      "bar": 3,
+      "atMs": 7250,
+      "status": "played",
+      "playedMs": 7263.102326168791,
+      "driftMs": 12.215372828270118,
+      "placementMs": 0.886953340520451,
+      "grade": "tight"
+    },
+    {
+      "bar": 3,
+      "atMs": 7500,
+      "status": "played",
+      "playedMs": 7512.424551973694,
+      "driftMs": 12.237655660314733,
+      "placementMs": 0.1868963133794459,
+      "grade": "tight"
+    },
+    {
+      "bar": 3,
+      "atMs": 7750,
+      "status": "played",
+      "playedMs": 7762.165760225231,
+      "driftMs": 12.237655660314733,
+      "placementMs": -0.07189543508396312,
+      "grade": "tight"
+    }
+  ],
+  "pitch": [
+    {
+      "verdict": "right",
+      "sounded": [
+        40
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": 0.24496197549529106,
+      "vibratoCents": 3.2614586820937923,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        43
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.7186059320540987,
+      "vibratoCents": 0.7378760592232628,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        45
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.8238175680636081,
+      "vibratoCents": 1.1668829200421302,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        43
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.6983968186119682,
+      "vibratoCents": 0.8682746182975032,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        47
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.6274734922487349,
+      "vibratoCents": 0.4166045916575255,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        45
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.9564829396822461,
+      "vibratoCents": 1.6277364175260596,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        43
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.4739305927420408,
+      "vibratoCents": 0.3691508908544995,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        40
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.2656922454335131,
+      "vibratoCents": 5.942002263502175,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        45
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.7271824293724194,
+      "vibratoCents": 0.730718940418309,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        47
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.7701798679939031,
+      "vibratoCents": 0.6813536447585355,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        48
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.4140261866001064,
+      "vibratoCents": 0.6296103017456306,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        47
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.36950263074994416,
+      "vibratoCents": 0.463007738899783,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        45
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.5876901753528803,
+      "vibratoCents": 1.2671753448221785,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        43
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.7368677459510309,
+      "vibratoCents": 0.803013298887939,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        45
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.7830006333982453,
+      "vibratoCents": 1.24087329103611,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        47
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.4795392702500105,
+      "vibratoCents": 1.6923722090963458,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        50
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.11696933987461004,
+      "vibratoCents": 0.27772110999511207,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        48
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": 0.07234888517615445,
+      "vibratoCents": 0.8314444547005115,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        47
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.3670889551078934,
+      "vibratoCents": 0.22306899472985192,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        48
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.806167482168263,
+      "vibratoCents": 1.4486196554216302,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        50
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.2550426680315354,
+      "vibratoCents": 0.2725932944976067,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        48
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.004299303268358775,
+      "vibratoCents": 0.7147352781401765,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        47
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.7066740118276016,
+      "vibratoCents": 0.8357353031874222,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        45
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.6158822516402058,
+      "vibratoCents": 0.6288861744965039,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        43
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.6358056346253231,
+      "vibratoCents": 0.6450976370964423,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        45
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.922013301019812,
+      "vibratoCents": 0.633443040854145,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        47
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.7556427903513925,
+      "vibratoCents": 0.8965441926730723,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        48
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.6305589096434971,
+      "vibratoCents": 1.2921045851736266,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        47
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.743476719877852,
+      "vibratoCents": 0.521620410750235,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        45
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.5645175820096899,
+      "vibratoCents": 0.6353450061674804,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        43
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -0.47877074775565615,
+      "vibratoCents": 0.7594728814743658,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        40
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": 0.5004421491740629,
+      "vibratoCents": 2.0915162522113704,
+      "targetReached": null
+    }
+  ],
+  "whole": {
+    "count": 32,
+    "meanMs": -1.3295238664957791,
+    "spreadMs": 3.741395598200639,
+    "bands": {
+      "tight": 1,
+      "ok": 1
+    },
+    "missed": 0,
+    "extra": 0,
+    "notHeard": 0
+  },
+  "bars": [
+    {
+      "bar": 0,
+      "count": 8,
+      "meanMs": -6.653309547525388,
+      "spreadMs": 4.205582304399957,
+      "bands": {
+        "tight": 1,
+        "ok": 1
+      },
+      "missed": 0,
+      "extra": 0,
+      "notHeard": 0,
+      "driftMs": 11.647160611132447
+    },
+    {
+      "bar": 1,
+      "count": 8,
+      "meanMs": 0.6969612979222208,
+      "spreadMs": 0.3151053284352303,
+      "bands": {
+        "tight": 1,
+        "ok": 1
+      },
+      "missed": 0,
+      "extra": 0,
+      "notHeard": 0,
+      "driftMs": 11.825423267489365
+    },
+    {
+      "bar": 2,
+      "count": 8,
+      "meanMs": 0.33010697817148227,
+      "spreadMs": 0.4025049166608072,
+      "bands": {
+        "tight": 1,
+        "ok": 1
+      },
+      "missed": 0,
+      "extra": 0,
+      "notHeard": 0,
+      "driftMs": 12.003685923846282
+    },
+    {
+      "bar": 3,
+      "count": 8,
+      "meanMs": 0.3081458054485715,
+      "spreadMs": 0.39782835468903527,
+      "bands": {
+        "tight": 1,
+        "ok": 1
+      },
+      "missed": 0,
+      "extra": 0,
+      "notHeard": 0,
+      "driftMs": 12.179163226197618
+    }
+  ],
+  "figures": [
+    {
+      "figure": {
+        "place": "offbeat 8th",
+        "tags": [],
+        "cell": "even"
+      },
+      "count": 15,
+      "meanMs": -1.0924109019034272,
+      "spreadMs": 3.7530014396983757,
+      "bands": {
+        "tight": 1,
+        "ok": 1
+      },
+      "missed": 0,
+      "extra": 0,
+      "notHeard": 0
+    },
+    {
+      "figure": {
+        "place": "on the beat",
+        "tags": [],
+        "cell": "even"
+      },
+      "count": 15,
+      "meanMs": -1.0828215536781554,
+      "spreadMs": 3.2743581323759368,
+      "bands": {
+        "tight": 1,
+        "ok": 1
+      },
+      "missed": 0,
+      "extra": 0,
+      "notHeard": 0
+    }
+  ],
+  "notes": [
+    1.7247892399191187,
+    252.9672289173438,
+    502.4077811659869,
+    753.1026176568521,
+    1002.064682450439,
+    1253.0789791899188,
+    1512.4531994177414,
+    1762.1515304706554,
+    2012.2434685094458,
+    2262.710258602201,
+    2511.9459301396964,
+    2762.6844206607057,
+    3012.407125010068,
+    3263.1085943130574,
+    3512.3813798814517,
+    3762.6978994066667,
+    4011.8790714888128,
+    4262.604179493184,
+    4512.016886198657,
+    4762.609466799072,
+    5011.868637183336,
+    5262.59133508381,
+    5512.008554101342,
+    5763.092212867928,
+    6012.446504634894,
+    6263.04927780015,
+    6512.0591500217315,
+    6762.614706735796,
+    7012.036194692882,
+    7263.102326168791,
+    7512.424551973694,
+    7762.165760225231
+  ],
+  "envelope": {
+    "rateHz": 100,
+    "levels": "ypjhbhhggfaggffdcffffZeffihghegfeeededddddcccccccoypjheeeddddddecccccccccdbgieggefededddddddcccccccoypieefdcdeeccddbccdbbbdbahhggfEfddddddddecccccccccoyojfffeeededdddddccccccccdhfichhggddggffZffffeZefpypigeddddddddecccccccccdbeifdfefcddecccecbcdbbbccoypjhhffheegeeefdefddfccfcehhfeefdddecccecbcdbbbccoypjgfeeddedddecccccccccdbgieggefeeeddddddddccccccoypjheeeddddddecccccccccdbeifdgefcddecccecbcdbbbccoypkgggfgegegdfdfdfcecddcddkghiffheefgeefddfddfccdpypidfhdcdeeccdebbcdbbbdbafighiffheefgeefddfddfccdpypkghgfgegegdfdfdfcecddcddkghiffheefgeefddfddfccdpypidfhdcdeeccdebbcdbbbdbahhggffddddddddecccccccccoyojfffeeededdddddcccccccceghfgeedddddddecccccccccoypifdgdcdeeccddcbcdbbbdbafighiffheefgeefddfddfccdpypidfhdcdedcccebbcdbbbdbahhggffddddddddecccccccccoyojfffeeededdddddccccccccdhfichhggddggffZffffeZefpyofXTQNGJHECAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  }
+}
