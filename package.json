@@ -71,7 +71,7 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
-    "@coderline/alphatab": "https://github.com/DanielFGray/alphaTab/releases/download/v1.9.0-dfg.3/coderline-alphatab-1.9.0-dfg.3.tgz",
+    "@coderline/alphatab": "https://github.com/DanielFGray/alphaTab/releases/download/v1.9.0-dfg.5/coderline-alphatab-1.9.0-dfg.5.tgz",
     "@effect/tsgo": "0.67.7",
     "@happy-dom/global-registrator": "21.0.4",
     "@types/bun": "^1.4.4",
