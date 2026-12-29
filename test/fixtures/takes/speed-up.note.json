@@ -1,5 +1,6 @@
 {
   "take": "speed-up",
   "score": "line.atex",
+  "scoreDigest": "b4e412cdbf1db65545850e61a290a88b0a50ca321dd3f7c3136fdf796d7debd4",
   "intended": "The student speeds up steadily, about 1.1% fast: notes arrive ever earlier against the click, to about 90 ms by the last note. A ramp reads as drift: the pulse should slope earlier bar by bar with placements near 0."
 }

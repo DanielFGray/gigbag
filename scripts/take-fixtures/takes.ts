@@ -5,7 +5,7 @@
  * report's note (`*.note.json`) carries the same sentence as `intended`.
  */
 import type { ScoreOnset } from "../../src/charts/score-onsets.ts"
-import type { ScoreName } from "./scores.ts"
+type ScoreName = "line" | "chords"
 
 export type TakeModel = {
   /** The take's name, and the stem of its fixture files. */
@@ -18,12 +18,14 @@ export type TakeModel = {
    * file's click grid, which the session's measured latency removes.
    */
   readonly shiftMs: (onset: Pick<ScoreOnset, "atMs">, bar: number) => number | null
+  /** Time between successive strings in a downstroke; omitted for simultaneous attacks. */
+  readonly stringIntervalMs?: number
   /** The note of the errors put in on purpose, saved beside the report. */
   readonly intended: string
 }
 
 /** An eighth-note run at 120 BPM: onsets on a 500 ms grid are on the beat. */
-const onBeat = (atMs: number) => atMs % 500 === 0
+export const isOnBeat = (atMs: number) => atMs % 500 === 0
 
 export const TAKES: ReadonlyArray<TakeModel> = [
   {
@@ -63,14 +65,14 @@ export const TAKES: ReadonlyArray<TakeModel> = [
   {
     name: "offbeats-early",
     score: "line",
-    shiftMs: ({ atMs }) => (onBeat(atMs) ? 0 : -40),
+    shiftMs: ({ atMs }) => (isOnBeat(atMs) ? 0 : -40),
     intended:
       "Every offbeat 40 ms early, the on-beats on the click. Drift fits on-beat notes only, so the offbeats should read as early placements with the pulse steady.",
   },
   {
     name: "offbeats-late",
     score: "line",
-    shiftMs: ({ atMs }) => (onBeat(atMs) ? 0 : 40),
+    shiftMs: ({ atMs }) => (isOnBeat(atMs) ? 0 : 40),
     intended:
       "Every offbeat 40 ms late, the on-beats on the click. Drift fits on-beat notes only, so the offbeats should read as late placements with the pulse steady.",
   },
@@ -78,7 +80,8 @@ export const TAKES: ReadonlyArray<TakeModel> = [
     name: "strummed-chords",
     score: "chords",
     shiftMs: () => 30,
+    stringIntervalMs: 8,
     intended:
-      "Eight strummed chords, every strum 30 ms late. A constant shift is the student's pulse: the report should say the pulse dragged ~30 ms, with the strums leaning late and placements near 0.",
+      "Eight low-to-high strummed chords, strings 8 ms apart, every strum starts 30 ms late. A constant shift is the student's pulse: the report should say the pulse dragged ~30 ms, with the strums leaning late and placements near 0.",
   },
 ]

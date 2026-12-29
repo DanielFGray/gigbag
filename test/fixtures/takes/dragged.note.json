@@ -1,5 +1,6 @@
 {
   "take": "dragged",
   "score": "line.atex",
+  "scoreDigest": "b4e412cdbf1db65545850e61a290a88b0a50ca321dd3f7c3136fdf796d7debd4",
   "intended": "Every note 40 ms late. A constant shift is the student's pulse, not placement: the report should say the pulse dragged ~40 ms in every bar, with the notes leaning late and placements near 0."
 }

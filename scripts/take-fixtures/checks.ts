@@ -7,7 +7,7 @@
 import { DRIFT_WORTH_MS } from "../../src/charts/take-bars.ts"
 import { SCORE_TAKE_REPORT_VERSION, type ScoreTakeReport } from "../../src/charts/score-report.ts"
 import type { Envelope } from "../../src/click/envelope.ts"
-import type { TakeModel } from "./takes.ts"
+import { isOnBeat, type TakeModel } from "./takes.ts"
 
 /** Room for the pipeline's own jitter around an intended error. */
 const JITTER_MS = 15
@@ -114,8 +114,8 @@ export const checkReport = (take: TakeModel, report: ScoreTakeReport<Envelope>):
     case "offbeats-late": {
       const sign = take.name === "offbeats-early" ? -1 : 1
       check(missed.length === 0, `${missed.length} onsets missed`)
-      const onBeat = played.filter((onset) => onset.atMs % 500 === 0)
-      const offBeat = played.filter((onset) => onset.atMs % 500 !== 0)
+      const onBeat = played.filter((onset) => isOnBeat(onset.atMs))
+      const offBeat = played.filter((onset) => !isOnBeat(onset.atMs))
       check(onBeat.length === 16 && offBeat.length === 16, `${onBeat.length} on-beat, ${offBeat.length} off-beat`)
       check(
         onBeat.every((onset) => Math.abs(offset(onset)) <= JITTER_MS),

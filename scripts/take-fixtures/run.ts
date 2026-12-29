@@ -11,17 +11,15 @@
  * after the checks in checks.ts pass; a take that fails them is retried once.
  *
  * Usage: bun scripts/take-fixtures/run.ts <soundfont.sf2> [take ...]
- * (GeneralUser GS was used for the committed fixtures, as for the soundfont
- * fixture set; see ATTRIBUTIONS.md.) It needs /usr/bin/chromium, or
+ * (GeneralUser GS for the line takes; bundled Sonivox for the chord take.
+ * See ATTRIBUTIONS.md.) It needs /usr/bin/chromium, or
  * CHROMIUM=<path>.
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { midi } from "@coderline/alphatab"
 import { chromium } from "playwright-core"
 import { readPhrase } from "../../src/charts/phrase.ts"
-import { barIndexOf } from "../../src/charts/score-rhythm.ts"
 import { type ScoreOnset, scoreClicks, scoreOnsets, scoreRunBars } from "../../src/charts/score-onsets.ts"
 import type { ScoreTakeReport } from "../../src/charts/score-report.ts"
 import type { Envelope } from "../../src/click/envelope.ts"
@@ -29,15 +27,12 @@ import { mix, mixClick, noise, SAMPLE_RATE } from "../../src/click/synth.ts"
 import { toWav } from "../click-e2e/wav.ts"
 import { readWav, renderMidi } from "../soundfont.ts"
 import { servePage } from "../serve-page.ts"
-import { checkReport } from "./checks.ts"
-import { SCORES } from "./scores.ts"
+import { midiOf, PAD_SECONDS } from "./midi.ts"
+import { FIXTURES, saveTake, scoreNote } from "./save.ts"
 import { TAKES, type TakeModel } from "./takes.ts"
 
-const FIXTURES = join(import.meta.dir, "../../test/fixtures/takes")
 /** Count-in, run, and what the grading waits past the run's end. */
 const TAIL_SECONDS = 2
-/** Silence before the run's first beat in the rendered MIDI, so the first note can be early. */
-const PAD_SECONDS = 1
 /**
  * The file's click grid starts this far into the file. The session pairs the
  * click it scheduled for a count-in beat with the file click it hears in the
@@ -51,38 +46,41 @@ const PAD_SECONDS = 1
 const LEAD_SECONDS = 0.35
 /** Count-in, run, tail, pitch transcription and grading on a slow machine. */
 const TAKE_TIMEOUT_MS = 180_000
-const TICKS_PER_QUARTER = 960
 
 const [soundfont, ...wanted] = process.argv.slice(2)
 if (!soundfont) throw new Error("usage: bun scripts/take-fixtures/run.ts <soundfont.sf2> [take ...]")
 const takes = wanted.length === 0 ? TAKES : TAKES.filter((take) => wanted.includes(take.name))
 if (takes.length === 0) throw new Error(`no takes named: ${wanted.join(", ")}`)
 
+const scores = new Map(
+  [...new Set(TAKES.map((take) => take.score))].map((name) => [
+    name,
+    readFileSync(join(FIXTURES, `${name}.atex`), "utf8"),
+  ]),
+)
+for (const take of TAKES.filter((take) => !takes.includes(take))) {
+  const note = JSON.parse(readFileSync(join(FIXTURES, `${take.name}.note.json`), "utf8"))
+  if (note.scoreDigest !== scoreNote(take, scores.get(take.score)!).scoreDigest)
+    throw new Error(`${take.name}: score changed; include this take in the rebuild`)
+}
 const failures: Array<string> = []
 const server = await servePage(join(import.meta.dir, "page.tsx"), "Take fixtures", 0)
 const origin = `http://localhost:${server.port}`
 const dir = mkdtempSync(join(tmpdir(), "gigbag-take-fixtures-"))
-mkdirSync(FIXTURES, { recursive: true })
 
 try {
   for (const take of takes) {
-    const { report, problems } = await grade(take)
-    if (report === null) {
-      failures.push(`${take.name}: the pipeline graded neither attempt`)
+    const score = scores.get(take.score)!
+    const result = await saveTake(FIXTURES, take, score, () => attempt(take, score))
+    if ("problems" in result) {
+      failures.push(...result.problems.map((problem) => `${take.name}: ${problem}`))
       continue
     }
-    for (const problem of problems) failures.push(`${take.name}: ${problem}`)
-    writeFileSync(join(FIXTURES, `${take.name}.report.json`), `${JSON.stringify(report, null, 2)}\n`)
-    writeFileSync(
-      join(FIXTURES, `${take.name}.note.json`),
-      `${JSON.stringify({ take: take.name, score: `${take.score}.atex`, intended: take.intended }, null, 2)}\n`,
-    )
-    writeFileSync(join(FIXTURES, `${take.score}.atex`), `${SCORES[take.score]}\n`)
+    const { report } = result
     const summary = report.whole
     console.log(
       `${take.name}: ${summary.count} played, ${summary.missed} missed, ${summary.extra} extra, ` +
-        `mean ${summary.meanMs.toFixed(1)} ms, tight ${summary.bands.tight.toFixed(2)}, ok ${summary.bands.ok.toFixed(2)}` +
-        (problems.length === 0 ? "" : ` — CHECK FAILED: ${problems[0]}`),
+        `mean ${summary.meanMs.toFixed(1)} ms, tight ${summary.bands.tight.toFixed(2)}, ok ${summary.bands.ok.toFixed(2)}`,
     )
     console.log(`  bar pulse: ${report.bars.map((bar) => `${bar.bar + 1}:${Math.round(bar.driftMs)}ms`).join(" ")}`)
   }
@@ -94,26 +92,9 @@ for (const failure of failures) console.error(`FAIL ${failure}`)
 if (failures.length === 0) console.log("ok")
 process.exit(failures.length === 0 ? 0 : 1)
 
-/** The take's report, graded by `ScorePractice` in Chromium. Retries once when the pipeline grades nothing or the checks fail. */
-async function grade(
-  take: TakeModel,
-): Promise<{ report: ScoreTakeReport<Envelope> | null; problems: ReadonlyArray<string> }> {
-  let report = await attempt(take)
-  let problems = report === null ? [] : checkReport(take, report)
-  if (report === null || problems.length > 0) {
-    failures.push(`${take.name}: ${report === null ? "first attempt failed, retrying" : "checks failed, retrying"}`)
-    const second = await attempt(take)
-    if (second !== null) {
-      report = second
-      problems = checkReport(take, second)
-    }
-  }
-  return { report, problems }
-}
-
-async function attempt(take: TakeModel): Promise<ScoreTakeReport<Envelope> | null> {
+async function attempt(take: TakeModel, score: string): Promise<ScoreTakeReport<Envelope> | null> {
   const wav = join(dir, `${take.name}.wav`)
-  writeFileSync(wav, toWav(await signalOf(take), SAMPLE_RATE))
+  writeFileSync(wav, toWav(await signalOf(take, score), SAMPLE_RATE))
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium",
     args: [
@@ -125,8 +106,9 @@ async function attempt(take: TakeModel): Promise<ScoreTakeReport<Envelope> | nul
   })
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
-    page.on("pageerror", (error) => failures.push(`${take.name}: page error: ${error.message}`))
-    await page.goto(`${origin}/?score=${take.score}`)
+    const pageErrors: Array<string> = []
+    page.on("pageerror", (error) => pageErrors.push(error.message))
+    await page.goto(`${origin}/?score=${encodeURIComponent(score)}`)
     await page.locator("[data-part=listen]:not([disabled])").click()
     await page
       .waitForFunction(() => (window as unknown as { practice: { done: boolean } }).practice.done === true, null, {
@@ -134,7 +116,7 @@ async function attempt(take: TakeModel): Promise<ScoreTakeReport<Envelope> | nul
       })
       .catch(async () => {
         const notice = (await page.textContent("[data-part=notice]").catch(() => null)) ?? "no notice"
-        failures.push(`${take.name}: the take never finished grading (notice: ${notice})`)
+        throw new Error(`the take never finished grading (notice: ${notice})`)
       })
     const report = await page.evaluate(
       () => (window as unknown as { practice: { report: ScoreTakeReport<Envelope> | null } }).practice.report,
@@ -150,10 +132,13 @@ async function attempt(take: TakeModel): Promise<ScoreTakeReport<Envelope> | nul
           `run starts ${ms(clock.startFrame - clock.firstClickFrame).toFixed(0)} ms after it`,
       )
     }
+    if (pageErrors.length > 0) throw new Error(`page errors: ${pageErrors.join("; ")}`)
     if (report !== null)
       console.log(
         `  ${report.notes.length} notes heard, ${
-          report.pitch === "timing only" ? "timing only" : `${report.pitch.length} pitch results`
+          report.pitch === "timing only"
+            ? "timing only"
+            : `${report.pitch.filter((pitch) => pitch?.verdict === "right").length} right, ${report.pitch.filter((pitch) => pitch?.verdict === "wrong").length} wrong pitch results`
         }`,
       )
     return report
@@ -163,8 +148,8 @@ async function attempt(take: TakeModel): Promise<ScoreTakeReport<Envelope> | nul
 }
 
 /** The take's mic file: the click on the beat grid, the score rendered at the intended times, and a noise floor. */
-async function signalOf(take: TakeModel): Promise<Float32Array> {
-  const read = readPhrase(SCORES[take.score], null)
+async function signalOf(take: TakeModel, score: string): Promise<Float32Array> {
+  const read = readPhrase(score, null)
   if (!("score" in read)) throw new Error(`${take.name}: ${read.problems.map((p) => p.message).join("; ")}`)
   const run = { track: 0, speed: 1 } as const
   const onsets = scoreOnsets(read.score, run)
@@ -187,25 +172,7 @@ async function signalOf(take: TakeModel): Promise<Float32Array> {
 async function renderNotes(onsets: ReadonlyArray<ScoreOnset>, take: TakeModel, bpm: number): Promise<Float32Array> {
   const scratch = mkdtempSync(join(tmpdir(), "gigbag-take-midi-"))
   try {
-    const file = new midi.MidiFile()
-    file.format = midi.MidiFileFormat.SingleTrackMultiChannel
-    file.division = TICKS_PER_QUARTER
-    const tickOf = (ms: number) => Math.round((ms * bpm * TICKS_PER_QUARTER) / 60_000)
-    file.addEvent(new midi.TempoChangeEvent(0, 60_000_000 / bpm))
-    file.addEvent(new midi.ProgramChangeEvent(0, 0, 0, 27))
-    let end = 0
-    for (const onset of onsets) {
-      const shift = take.shiftMs(onset, barIndexOf(onset))
-      if (shift === null) continue
-      // The run starts PAD_SECONDS into the render, so a first note played early is still in it.
-      const at = PAD_SECONDS * 1000 + onset.atMs + shift
-      for (const key of onset.pitches) {
-        file.addEvent(new midi.NoteOnEvent(0, tickOf(at), 0, key, 100))
-        file.addEvent(new midi.NoteOffEvent(0, tickOf(at + onset.durationMs), 0, key, 0))
-      }
-      end = Math.max(end, tickOf(at + onset.durationMs))
-    }
-    file.addEvent(new midi.EndOfTrackEvent(0, end + TICKS_PER_QUARTER))
+    const file = midiOf(onsets, take, bpm)
     const midiPath = join(scratch, "take.mid")
     writeFileSync(midiPath, file.toBinary())
     const wavPath = join(scratch, "take.wav")

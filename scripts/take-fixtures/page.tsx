@@ -2,22 +2,19 @@ import { createRoot } from "react-dom/client"
 import { readPhrase } from "../../src/charts/phrase.ts"
 import { ScorePractice } from "../../src/player/score-practice.tsx"
 import { useScorePlayer } from "../../src/player/use-score-player.ts"
-import { SCORES, type ScoreName } from "./scores.ts"
 
 /**
  * The page the builder grades its takes on (run.ts): one of the fixture
- * scores, by `?score=`, played through `ScorePractice` like the practice e2e.
+ * scores, passed as alphaTex in `?score=`, played through `ScorePractice` like the practice e2e.
  * The report lands in `window.practice`; run.ts reads it from there.
  */
 const seen = { report: null as unknown, clock: null as unknown, done: false }
 Object.assign(window, { practice: seen })
 
-const name = (new URLSearchParams(location.search).get("score") ?? "line") as ScoreName
-const tex = SCORES[name]
-if (tex === undefined) throw new Error(`no fixture score named ${name}`)
+const tex = new URLSearchParams(location.search).get("score")
+if (tex === null) throw new Error("missing fixture score")
 const read = readPhrase(tex, null)
-if (!("score" in read))
-  throw new Error(`the ${name} score did not parse: ${read.problems.map((p) => p.message).join("; ")}`)
+if (!("score" in read)) throw new Error(`score did not parse: ${read.problems.map((p) => p.message).join("; ")}`)
 const { score } = read
 
 function Page() {
