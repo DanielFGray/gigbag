@@ -385,6 +385,27 @@ describe("paste round trip", () => {
   })
 })
 
+describe("pasted text the chart parser would read as syntax", () => {
+  const words = (stored: string) =>
+    renderLyrics(stored)
+      .flat()
+      .map((i) => (i.kind === "pair" ? i.lyric : ""))
+      .join("")
+
+  test("'#' and a trailing backslash in lyrics are drawn, not read as a comment or an escape", () => {
+    const stored = importPasted("G        C\nSong #2 is in C# minor\nand/or \\", "G")
+    expect(words(stored)).toBe("Song ♯2 is in C♯ minorand/or ∖")
+    expect(importPasted(exportChords(stored), "G")).toBe(stored)
+  })
+
+  test("a bracketed word that names a chord stays words through a copy and paste", () => {
+    for (const pasted of ["[A]\nWords", "G\n[A] (x2)\nWords", "[B4]"]) {
+      const stored = importPasted(pasted, "G")
+      expect(importPasted(exportChords(stored), "G")).toBe(stored)
+    }
+  })
+})
+
 describe("round trip from doc edits", () => {
   test("addSection then rename to 'Chorus' keeps anchor text", () => {
     const base = parseDoc("{key: G}\n[G]Amazing grace\n[C]How sweet")
