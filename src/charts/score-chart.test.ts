@@ -52,6 +52,14 @@ describe("chartFromScore", () => {
     })
   })
 
+  const guitar = `
+        \\track "Guitar"
+        \\chord "A" 0 2 2 2 0 x
+        \\chord "B" x 2 4 4 4 x
+        \\chord "C" x 3 5 5 5 x
+        \\chord "D" x 5 7 7 7 x
+  `
+
   it("keeps an alternate ending with no repeat close, with its chords and stacked verse", () => {
     const chart = chartFromScore(
       upload(`
@@ -59,11 +67,7 @@ describe("chartFromScore", () => {
         \\track "Vocals"
         0.3.2{lyrics 0 "one"} 0.3.2{lyrics 1 "two"} | 0.3.1{lyrics 0 "first"} |
         0.3.1{lyrics 1 "second"} | 0.3.1{lyrics 0 "end"} |
-        \\track "Guitar"
-        \\chord "A" 0 2 2 2 0 x
-        \\chord "B" x 2 4 4 4 x
-        \\chord "C" x 3 5 5 5 x
-        \\chord "D" x 5 7 7 7 x
+        ${guitar}
         3.6.1 {ch "A"} | \\ae 1 \\rc 2 3.6.1 {ch "B"} | \\ae 2 3.6.1 {ch "C"} | 3.6.1 {ch "D"} |
       `),
     )
@@ -79,11 +83,7 @@ describe("chartFromScore", () => {
     const chart = chartFromScore(
       upload(`
         .
-        \\track "Guitar"
-        \\chord "A" 0 2 2 2 0 x
-        \\chord "B" x 2 4 4 4 x
-        \\chord "C" x 3 5 5 5 x
-        \\chord "D" x 5 7 7 7 x
+        ${guitar}
         \\ro 3.6.1 {ch "A"} | \\ae 1 \\ae 2 \\rc 3 3.6.1 {ch "B"} |
         \\ae 3 3.6.1 {ch "C"} | 3.6.1 {ch "D"} |
       `),
@@ -95,16 +95,24 @@ describe("chartFromScore", () => {
     const chart = chartFromScore(
       upload(`
         .
-        \\track "Guitar"
-        \\chord "A" 0 2 2 2 0 x
-        \\chord "B" x 2 4 4 4 x
-        \\chord "C" x 3 5 5 5 x
-        \\chord "D" x 5 7 7 7 x
+        ${guitar}
         3.6.1 {ch "A"} | \\jump segno 3.6.1 {ch "B"} | \\jump fine 3.6.1 {ch "C"} |
         \\jump dalsegnoalfine 3.6.1 {ch "D"} |
       `),
     )
     expect(chart?.text).toBe("| A     | B     | C     | D     |\n| B     | C     |")
+  })
+
+  it("keeps the stacked verse through an unmarked continuation of an ending", () => {
+    const chart = chartFromScore(
+      upload(`
+        .
+        \\ro 0.3.2{lyrics 0 "one"} 0.3.2{lyrics 1 "two"} |
+        \\ae 1 \\rc 2 0.3.1{lyrics 0 "first"} |
+        \\ae 2 0.3.1{lyrics 1 "second"} | \\rc 2 0.3.1{lyrics 1 "more"} |
+      `),
+    )
+    expect(chart?.text.split("\n").at(-1)).toBe("one first two second more")
   })
 
   it("gives no syllable to a note tied over, as Guitar Pro does, so a chord lands on the held word", () => {
