@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
-import { QUALITIES } from "./chord-name.ts"
+import { nameChord } from "./chord-name.ts"
 import { addSection, anchorText, parseDoc, renameSection, serializeDoc } from "./doc.ts"
 import {
   chartChords,
@@ -134,11 +134,15 @@ describe("importPasted", () => {
   })
 
   test("reads the names the kit's other spellings use", () => {
-    // The qualities nameChord writes, with the bass name it writes for an inversion.
-    for (const [suffix] of QUALITIES) {
-      expect(isChordLine(`C${suffix}`), `C${suffix}`).toBe(true)
-      expect(isChordLine(`C${suffix}/E`), `C${suffix}/E`).toBe(true)
-    }
+    // Every name nameChord gives three to five notes over a low C.
+    const above = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    const stacks = above.reduce<Array<Array<number>>>(
+      (all, step) => [...all, ...all.filter((notes) => notes.length < 5).map((notes) => [...notes, 48 + step])],
+      [[48]],
+    )
+    const given = new Set(stacks.flatMap((notes) => nameChord(notes) ?? []))
+    for (const name of ["Cm(maj7)", "C6/9", "Am7/C"]) expect(given).toContain(name)
+    for (const name of given) expect(isChordLine(name), name).toBe(true)
     // The symbols and words charts and songbooks use, which spell reads too.
     for (const name of [
       "F+",
@@ -159,11 +163,44 @@ describe("importPasted", () => {
       "F(no3)",
       "(F7M)",
       "(G)",
+      "F-",
+      "Dmi",
+      "Fo7",
+      "Fma7",
+      "FmM7",
+      "FmMaj7",
+      "Fm(M7)",
+      "Fm(7M)",
+      "F(7M)",
+      "Fmmaj7",
+      "F+M7",
+      "F-Δ7",
+      "F7(b9b13)",
+      "F7(b9/b13)",
+      "(F7M(9) C7(9))",
+      // Names whose numbers spell knows no tone for.
+      "C7b6",
+      "Cadd6",
     ]) {
       expect(isChordLine(name), name).toBe(true)
     }
     // The words those same letters make stay lyric text.
-    for (const word of ["Ami", "Go", "Do", "Bo", "Add", "Fade", "Bad", "Dad", "Came"]) {
+    for (const word of [
+      "Ami",
+      "Go",
+      "Do",
+      "Bo",
+      "Add",
+      "Fade",
+      "Bad",
+      "Dad",
+      "Came",
+      "Domino",
+      "Ebb",
+      "Do-o-o",
+      "Go,",
+      "A,",
+    ]) {
       expect(isChordLine(word), word).toBe(false)
     }
   })
@@ -461,10 +498,13 @@ describe("guessKey", () => {
   test("reads a parenthesized extension, which the closing bracket belongs to", () => {
     expect(guessKey("F7M(9) Bb7M(9) C7(9) F7M(9)")).toBe("F")
     expect(guessKey("F7M Bb7M C7 F7M")).toBe("F")
+    expect(guessKey("F6/9 Bb6/9 C7 F6/9")).toBe("F")
   })
 
   test("counts a chord wrapped in parentheses, which the player may leave out", () => {
     expect(guessKey("(F7M) (Bb7M) (C7) (F7M)")).toBe("F")
     expect(guessKey("(G) (G)")).toBe("G")
+    // The brackets may hold a group: without F and its C the key would read as Bb.
+    expect(guessKey("(F Bb C F)")).toBe("F")
   })
 })

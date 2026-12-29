@@ -13,6 +13,7 @@ import { isBarMark } from "./bar-mark.js";
 import { Chord, ChordLyricsPair, ChordProParser, Literal, Tag } from "chordsheetjs";
 import { anchorLine, enclosingSection, inPhrase, parseDoc } from "./doc.js";
 import { readScoreLink } from "./score-link.js";
+import { spell } from "./spelling.js";
 /**
  * The stored chart, drawn in `shownKey`.
  *
@@ -478,21 +479,53 @@ export function isTabLine(line) {
 /** True when every token on the line is a chord or a chart symbol (bar lines, repeats, N.C.). */
 export function isChordLine(line) {
     const tokens = line.trim().split(/\s+/);
-    return line.trim() !== "" && tokens.every((token) => CHORD_TOKEN.test(token));
+    return line.trim() !== "" && tokens.every(isChordToken);
 }
 /** What stands in the stored chart for each character the chart parser reads as syntax. */
 const LYRIC_STAND_INS = { "[": "(", "]": ")", "{": "(", "}": ")", "#": "♯", "\\": "∖" };
 function escapeLyrics(text) {
     return text.replace(/[[\]{}#\\]/g, (c) => LYRIC_STAND_INS[c]);
 }
+/** Bar lines, a held beat, a beat slash, N.C. and repeats (`x2`). */
+const CHART_SYMBOL = /^(?:\|\|?|-|\/|N\.?C\.?|\(?x\d+\)?)$/;
 /**
- * The forms of a chord name and the chart symbols (bar lines, repeats, N.C.,
- * `x2`). The quality letters that also make English words are guarded: a `mi`
- * counts only before a number, a `ma` only after one, and the diminished `o`
- * never, so Ami, Emma (E m ma) and Go stay lyric text while Fmi7 and F7maj
- * do not.
+ * A name in the plain form, with any numbers: also those that name no tone
+ * `spell` knows (C7b6, C7add6). The first group is the root and its triad, which
+ * `spell` always reads. Ami is a word before it is a chord.
  */
-const CHORD_TOKEN = /^(\(?[A-G][#b]?(?:m|maj|Maj|min|mi(?=[0-9])|dim|aug|sus|add|M|-|\+|ø|Δ|°)?(?:[0-9]+(?:(?:M|maj|Maj|ma)[0-9]*)?)?(?:sus[24]?|add[0-9]+|no[0-9]+|omit[0-9]+|[#+b♭♯][0-9]+|[+-][0-9]*|°|ø|Δ)*(?:\((?:(?:maj|Maj|ma|add|no|omit|sus|[#b+♭♯])?[0-9]+)(?:,(?:(?:maj|Maj|ma|add|no|omit|sus|[#b+♭♯])?[0-9]+))*\))?(?:\/(?:[A-G][#b]?|[0-9]+))*\)?|\||\|\||-|\/|N\.?C\.?|\(?x\d+\)?)$/;
+const PLAIN_NAME = /^(?!Ami$)([A-G][#b]?(?:m|mi|maj|min|dim|aug|M)?)(?:sus|add)?[0-9]*(?:sus[24]?|add[0-9]+|[#b][0-9]+)*(?:\/[A-G][#b]?)?$/;
+/** Lower-case letters alone, as words have (Emma, Go), or a trailing mark that no name ends in. */
+const WORD = /^[A-G][a-z]*$|[,/]$/;
+/**
+ * True for a chart symbol or a chord name. `spell` says what a chord name is,
+ * but it also reads some words (Go is G diminished, Emma an E minor), so a word
+ * counts only in the plain form. Its hyphens are left out first: `Do-o-o` is sung.
+ */
+function isChordToken(token) {
+    if (CHART_SYMBOL.test(token))
+        return true;
+    const name = bareName(token);
+    if (PLAIN_NAME.test(name))
+        return true;
+    const letters = name.replaceAll("-", "");
+    if (WORD.test(letters) && !PLAIN_NAME.test(letters))
+        return false;
+    return spell(name) !== null;
+}
+/**
+ * A chord token without the brackets around it or around the group it starts or
+ * ends: `(G` and `C)` of `(G C)`. A bracket that closes one in the name stays: `F7M(9)`.
+ */
+function bareName(token) {
+    const name = token.replace(/^\(+/, "");
+    let unopened = name.split(")").length - name.split("(").length;
+    let end = name.length;
+    while (unopened > 0 && name[end - 1] === ")") {
+        unopened -= 1;
+        end -= 1;
+    }
+    return name.slice(0, end);
+}
 /**
  * True when a song has a chart of chords over lyrics. A score draws no chord
  * names, so the chord controls belong to a lyrics chart and to nothing else.
@@ -518,40 +551,20 @@ const NOTE_INDEX = {
     Bb: 10,
     B: 11,
 };
-/** Collects the chord names written in `text`, from `[G]` brackets and chord lines. */
+/** The root and third of each chord written in `text`, from `[G]` brackets and chord lines. */
 function collectChords(text) {
-    const found = [];
-    const add = (token) => {
-        // A wrapped chord is optional and reads as its bare name: "(F7M)" is F7M. A
-        // trailing ")" that closes a parenthesized extension stays: "F7M(9)".
-        let cleaned = token;
-        while (cleaned.startsWith("(") && cleaned.endsWith(")"))
-            cleaned = cleaned.slice(1, -1);
-        if (!CHORD_TOKEN.test(cleaned) || /^N\.?C\.?$/i.test(cleaned))
-            return;
-        let chord;
-        try {
-            chord = Chord.parse(cleaned);
-        }
-        catch {
-            return;
-        }
-        if (chord === null || chord.root === null)
-            return;
-        const root = chord.root.note;
-        if (!(root in NOTE_INDEX))
-            return;
-        found.push({ root, minor: chord.isMinor() || /dim/i.test(cleaned) });
-    };
-    for (const match of text.matchAll(/\[([^\]]+)\]/g))
-        add(match[1].trim());
-    for (const line of text.split(/\n/)) {
-        if (!isChordLine(line))
-            continue;
-        for (const token of line.trim().split(/\s+/))
-            add(token);
-    }
-    return found;
+    const tokens = [
+        ...[...text.matchAll(/\[([^\]]+)\]/g)].map((match) => match[1].trim()),
+        ...text
+            .split("\n")
+            .filter(isChordLine)
+            .flatMap((line) => line.trim().split(/\s+/)),
+    ];
+    return tokens.filter(isChordToken).flatMap((token) => {
+        const name = bareName(token);
+        const chord = spell(PLAIN_NAME.exec(name)?.[1] ?? name);
+        return chord ? [{ root: chord.root, minor: chord.tones.get(3) === 3 }] : [];
+    });
 }
 /**
  * One name per key, the one with fewer accidentals: Db, not C#, and C#m, not Dbm.
@@ -616,7 +629,7 @@ function pearson(xs, ys) {
  * Oxford University Press.
  */
 export function guessKey(text) {
-    return keyOfChords(collectChords(text).map((chord) => ({ root: NOTE_INDEX[chord.root], minor: chord.minor })));
+    return keyOfChords(collectChords(text));
 }
 /**
  * The key `guessKey` finds for chords given as root pitch classes, named as

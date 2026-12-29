@@ -7,7 +7,7 @@
 import { spell, spellNote, type PitchClass, type Spelling } from "./spelling.ts"
 
 /** Suffixes and how far each is from a plain triad. On a tie the earlier one wins. */
-export const QUALITIES: ReadonlyArray<readonly [suffix: string, cost: number]> = [
+const QUALITIES: ReadonlyArray<readonly [suffix: string, cost: number]> = [
   ["", 0],
   ["m", 0],
   ["5", 0],
