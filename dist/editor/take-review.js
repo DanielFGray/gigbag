@@ -38,6 +38,7 @@ export function TakeReview(props) {
     const [attempt, setAttempt] = useState(0);
     const [adjustments, setAdjustments] = useState(NO_ADJUSTMENTS);
     const [selectedMs, setSelectedMs] = useState(null);
+    /** Where the audio last passed a note's start, so that playing renders once a note. */
     const [seconds, setSeconds] = useState(0);
     const [said, setSaid] = useState(null);
     const [url, setUrl] = useState();
@@ -58,18 +59,22 @@ export function TakeReview(props) {
         return () => void Effect.runFork(Fiber.interrupt(fiber));
     }, [take, attempt]);
     const draft = useMemo(() => heard === null || heard === "failed" ? null : draftTake(take.recorded, heard, staff, take.bars, adjustments), [take, staff, heard, adjustments]);
+    const notes = draft?.notes ?? [];
+    const notesRef = useRef(notes);
+    notesRef.current = notes;
     // `timeupdate` comes a few times a second, too seldom to follow 16ths.
     const follow = () => {
+        cancelAnimationFrame(frame.current);
         const element = audio.current;
         if (!element)
             return;
-        setSeconds(element.currentTime);
+        const reached = element.currentTime + EARLY_SECONDS;
+        setSeconds(notesRef.current.findLast((note) => note.audioSeconds <= reached)?.audioSeconds ?? 0);
         if (!element.paused)
             frame.current = requestAnimationFrame(follow);
     };
     useEffect(() => () => cancelAnimationFrame(frame.current), []);
-    const notes = draft?.notes ?? [];
-    const playing = seconds > 0 ? notes.findLastIndex((note) => note.audioSeconds <= seconds + EARLY_SECONDS) : -1;
+    const playing = seconds > 0 ? notes.findLastIndex((note) => note.audioSeconds <= seconds) : -1;
     const chosen = Math.max(0, notes.findIndex((note) => note.onsetMs === selectedMs));
     const note = notes[chosen];
     const adjust = (next) => {

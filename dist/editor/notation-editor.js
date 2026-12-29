@@ -74,12 +74,12 @@ function useKeptTake(takes, track) {
     const storeKey = takes?.storeKey;
     const recorded = takes?.recorded;
     // A take belongs to the score it was recorded on: under another key it is not the app's new take.
-    const fresh = recorded && recorded.track === track && !deleted.has(recorded) && (owners.get(recorded) ?? storeKey) === storeKey
-        ? recorded
-        : null;
+    const given = recorded && recorded.track === track && (owners.get(recorded) ?? storeKey) === storeKey ? recorded : null;
     useEffect(() => {
         if (storeKey === undefined)
             return setHeld(null);
+        // Read here and not in the dependencies: deleting must not start a read that could overtake the delete.
+        const fresh = given && !deleted.has(given) ? given : null;
         setProblem(null);
         if (fresh) {
             owners.set(fresh, storeKey);
@@ -90,7 +90,7 @@ function useKeptTake(takes, track) {
             : keptTake(storeKey).pipe(Effect.tap((kept) => Effect.sync(() => setHeld(Option.getOrNull(Option.filter(kept, (take) => take.track === track))))), Effect.tapError(() => Effect.sync(() => setProblem("A take kept in this browser could not be read."))));
         const fiber = Effect.runFork(work.pipe(Effect.tapError((error) => Effect.logWarning("The take store", error))));
         return () => void Effect.runFork(Fiber.interrupt(fiber));
-    }, [storeKey, fresh, track]);
+    }, [storeKey, given, track]);
     const remove = () => {
         if (recorded)
             deleted.add(recorded);

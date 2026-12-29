@@ -72,9 +72,14 @@ export function readTake(notesMs, { bpm, meters, expectedDelayMs, shift, barCoun
             outside: 0,
         };
     const beats = beatsOf(bars);
-    // The first bar after the count-in, which `barCount` and `grids` count from.
+    // The bar `grids` count from: the first after the count-in with `barCount`, else the first the take writes when
+    // no grid is told, which is the reading whose `beats` a grid is chosen from.
+    const untold = barCount === undefined && grids.length > 0
+        ? readTake(notesMs, { bpm, meters, expectedDelayMs, shift }).staff?.from
+        : undefined;
     const opening = barIndexOf(bars, 0);
-    const forced = beats.map((beat) => grids.find((g) => g.bar === beat.bar - opening && g.beat === beat.index)?.grid);
+    const counted = untold ?? opening;
+    const forced = beats.map((beat) => grids.find((g) => g.bar === beat.bar - counted && g.beat === beat.index)?.grid);
     const readAt = (delay) => chooseGrids(moved.map((tick, i) => ({ at: tick - delay, gap: i === 0 ? Infinity : tick - moved[i - 1], ms: played[i] })), beats, msPerTick, forced);
     let cheapest = readAt(expected);
     let delay = expected;

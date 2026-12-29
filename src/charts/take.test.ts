@@ -407,4 +407,13 @@ describe("readTake over chosen bars", () => {
     expect(told.beats[1]!.grid).toBe("16ths")
     expect(told.tex).not.toContain("tu 3")
   })
+
+  test("counts the told beat from the first written bar when leading bars are silent", () => {
+    // Bar 1 is silent, and beat 2 of bar 2 is played as three even notes.
+    const triplet = [3000, 3200, 3400]
+
+    const told = readTake(triplet, options({ expectedDelayMs: 0, grids: [{ bar: 0, beat: 1, grid: "16ths" }] }))
+
+    expect(told.beats[1]!.grid).toBe("16ths")
+  })
 })
