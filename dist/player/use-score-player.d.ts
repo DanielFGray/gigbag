@@ -50,5 +50,6 @@ export type PlayerStateWithoutPosition = Omit<ScorePlayerState, "positionMs">;
  *
  * Keys go to the player from `keyRoot`. The host's parent is the default, and it only reaches controls that
  * share that parent: an app whose toolbar sits outside it attaches `keyRoot` to the element holding both.
+ * A press on the score focuses the host, so keys reach it after a mouse click too.
  */
 export declare function useScorePlayer(options: UseScorePlayerOptions): UseScorePlayer;

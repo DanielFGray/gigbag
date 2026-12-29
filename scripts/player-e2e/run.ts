@@ -1,5 +1,6 @@
 /**
- * Plays a score through `useScorePlayer` in Chromium and checks that a position event renders only the seek bar.
+ * Plays a score through `useScorePlayer` in Chromium and checks that a position event renders only the seek bar,
+ * and that a click on the score focuses it so keys reach the player.
  * alphaTab fires `playerPositionChanged` about every 10 ms while it plays; if the hook's state changed with each
  * one, the component that calls the hook and everything under it would render about 100 times a second.
  * happy-dom cannot reach this path: alphaTab builds no API outside a browser, and only real playback fires the events.
@@ -62,6 +63,7 @@ try {
     failures.push(`the host rendered ${renders.toFixed(1)} times a second; position events must not render it`)
   if (seekMoved < PLAY_MS * MIN_SEEK_SHARE)
     failures.push(`the seek bar moved ${seekMoved} ms in ${PLAY_MS} ms of playback`)
+  await clickFocusesScore(page)
 } finally {
   await browser.close()
   void server.stop()
@@ -71,6 +73,25 @@ if (failures.length > 0) {
   process.exit(1)
 }
 console.log("ok")
+
+/**
+ * A click on the drawn score must focus it, so keys reach the player: alphaTab's surface prevents the
+ * default on the mouse press, so the browser never moves focus to the host. Focus the play button by
+ * clicking it first, then click the score and press Space, which pauses when the player has the key.
+ */
+async function clickFocusesScore(page: Page) {
+  await page.click("[data-test=play]")
+  await page.click("[data-test=score]")
+  const focused = await page.evaluate(() => document.activeElement === document.querySelector("[data-test=score]"))
+  if (!focused)
+    failures.push(
+      `after a click on the score, focus stayed on ${await page.evaluate(
+        () => (document.activeElement as HTMLElement)?.dataset?.test ?? document.activeElement?.tagName,
+      )}`,
+    )
+  await page.keyboard.press("Space")
+  await statusReaches(page, "stopped")
+}
 
 async function statusReaches(page: Page, word: string) {
   await page

@@ -21,6 +21,7 @@ function Host() {
       <span data-test="status">{`${state.status} ${state.playing ? "playing" : "stopped"}`}</span>
       <SeekBar position={position} endMs={state.endMs} onSeek={actions.seek} />
       <div
+        data-test="score"
         ref={(element) => {
           // A new ref callback runs on each render: listen once per element.
           if (element && !listened.has(element)) {

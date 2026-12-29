@@ -16,6 +16,7 @@ import { inkFrom, observeInk } from "./ink.js";
  *
  * Keys go to the player from `keyRoot`. The host's parent is the default, and it only reaches controls that
  * share that parent: an app whose toolbar sits outside it attaches `keyRoot` to the element holding both.
+ * A press on the score focuses the host, so keys reach it after a mouse click too.
  */
 export function useScorePlayer(options) {
     const host = useRef(null);
@@ -89,9 +90,15 @@ export function useScorePlayer(options) {
         // when the app names none.
         if (!element.hasAttribute("tabindex"))
             element.tabIndex = 0;
+        // A click on the drawn score does not focus it: alphaTab's surface prevents the default on the mouse
+        // press (seek-to-click), so the browser never moves focus to the host. Take the press as the intent to
+        // use the score, and focus the host on it, without scrolling.
+        const focusOnPress = () => element.focus({ preventScroll: true });
+        element.addEventListener("pointerdown", focusOnPress);
         const stopKeys = listenForKeys(keyRoot.current ?? element.parentElement ?? element, (event) => created.handleKey(event));
         element.addEventListener("click", created.tap);
         return () => {
+            element.removeEventListener("pointerdown", focusOnPress);
             element.removeEventListener("click", created.tap);
             stopKeys();
             stopTheme();
