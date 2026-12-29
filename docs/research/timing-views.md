@@ -1,190 +1,291 @@
-# Prior art: showing a performance's timing against the written notes
+# How other tools show timing against the written notes
 
-Research for `ep-ff780b` (gigbag timing view). gigbag is a kit that hands apps (`giglist`, `dfg.rocks`) a plain JSON report (`TakeResult`) containing per-note `offset`, `drift`, `placement`, `grade`, missed/extra/legato-not-heard states, worst-first `rhythmLabels`, and a 100 Hz loudness `envelope`, drawn beside or on an alphaTab score/tab. Phone width (~390 px) comes first, scaling up to desktop.
+Prior art for gigbag's timing view: what a player sees after a take, drawn from the report and the score. Sources read in December 2026.
 
-## 1. Practice and rhythm apps
+## The short version
+
+- Practice apps give each note a class (early, late, missed, on time) and show it in colour. Melodics is the only one we found that offers the whole set without colour: icons during play, and the words "Early" and "Late" with counts afterwards. Rocksmith+ writes the word "Late" by the note.
+- Tools that show how far off a note was use position on a time axis, or shades of colour. Position is the one that works without colour. The clearest version is a tick per note over a shaded zone that means "good enough".
+- No product we read shows the player's own drift apart from the placement of each note. gigbag's report already separates them, so no source shows how to draw it.
+- A controlled study of live visual feedback found no gain in timing accuracy, and the abstract of a second says the same for timing patterns. A third, on one ornament, did find an effect. This leans towards showing timing after the take, as gigbag does.
+- The next step is the same almost everywhere: loop the passage, slow it down, speed it up again.
+- At a phone width, an offset drawn on the bar's own time scale is too small to see. A 20 ms offset is about 3.6 px in a bar at 120 bpm. A view needs its own millisecond scale, or a mark whose shape carries the direction.
+
+The five candidate directions are at the end.
+
+## How to read this
+
+Terms, as gigbag's [design doc](../design/score-practice.md) defines them:
+
+- Offset: when a note was played minus when it was written. Negative is early.
+- Drift: the player's own pulse against the click, which moves slowly over the take.
+- Placement: offset minus drift. This is what gigbag grades.
+- Rhythm figure: a short written pattern, such as an offbeat eighth, that occurs more than once.
+
+Every claim about a product or paper links to the page that states it, and text in quotation marks is copied from that page. Three kinds of statement are not from a source, and are labelled:
+
+- "Seen in" means we read it off a picture the vendor published, not off text.
+- "Our reading" is a conclusion we drew.
+- "Not documented" means we looked at the vendor's pages listed here and found nothing. The product may still do it. We did not run the apps.
+
+## Comparison
+
+| Source                       | Timing detail shown                           | On the notation or beside it                | Early and late without colour                   |
+| ---------------------------- | --------------------------------------------- | ------------------------------------------- | ----------------------------------------------- |
+| Yousician                    | Not documented; it records an offset per note | On the scrolling notes                      | Not documented                                  |
+| Rocksmith+                   | A "Late" label per note                       | On the note highway                         | The word "Late"                                 |
+| Melodics                     | Class per note, then counts per class         | On a piano-roll grid, then a results screen | Icons in a setting; words on the results screen |
+| Simply Piano                 | None documented, only right or wrong notes    | On the notation                             | Does not apply                                  |
+| Drumeo (Musora)              | None documented                               | Does not apply                              | Does not apply                                  |
+| Soundslice                   | Where written notes fall in a recording       | Waveform with small notes beneath           | Position                                        |
+| Songsterr                    | None documented                               | Does not apply                              | Does not apply                                  |
+| Guitar Pro 8                 | Tempo between sync points                     | Waveform with a bar grid                    | Position, and tempo in figures                  |
+| Ableton Live, Cubase, REAPER | Position of each note or hit against the grid | Chart                                       | Position                                        |
+| Logic Pro                    | Position, and how far audio was stretched     | Chart                                       | Position; the stretch shading is colour only    |
+| Tick rows (Heyen et al.)     | Offset per note, per repetition               | Chart                                       | Position against a shaded zone                  |
+| Beat circle (Benadon)        | Place in the beat and gap to the next onset   | Chart                                       | Angle                                           |
+| Tempo graphs (Sapp)          | Tempo per beat                                | Chart                                       | Does not apply; it shows tempo                  |
+| Performance Worm             | Smoothed tempo and loudness                   | Chart                                       | Does not apply; it shows tempo                  |
+
+## Practice and rhythm apps
 
 ### Yousician
-- **Primary sources:** Yousician support ("Notation views and note colors", "Latency calibration", "Practice mode: loops, tempo slider, Wait to Play"), [yousician.com](https://www.yousician.com).
-- **What it shows:** Per-note hit/miss and early/late judgement in real time. No continuous tempo-drift curve or rhythm-figure breakdown; summary focuses on note accuracy and completion.
-- **Notation vs. chart:** Marks the notation / falling-notes highway directly.
-- **Without colour:** Displays text labels ("Early", "Late") above/on the note alongside green/red colouring. (In Piano's *Enhanced*/*Colored Sheet* view, colour is already spent on finger numbers 1–5 or hand identity, so timing cannot safely depend on colour alone.)
-- **Phone width:** Designed to run on phones and tablets; relies on horizontal scrolling so only a short window of beats is on screen at once.
-- **Next action:** Toggle *Wait to Play*, drag start/end sliders on the progress bar to loop a passage with optional 1-bar lead-in, or lower the tempo slider / enable auto-tempo.
 
-### Rocksmith / Rocksmith+
-- **Primary sources:** Ubisoft Rocksmith+ support ("Noteway Display / Visual Lag Correction", "Riff Repeater — Show Misses").
-- **What it shows:** Per-note hit, miss, and timing alignment against a target strike line on the noteway; no persistent drift plot or rhythm-figure ranking.
-- **Notation vs. chart:** Marks the 3D note highway (tab-derived); not a separate analytical chart beside standard notation.
-- **Without colour:** Spatial arrival relative to the strike line carries early/late; misses are explicit events that can be toggled off in Riff Repeater when negative clutter breaks flow.
-- **Phone width:** Console/PC/tablet-first; a full 6-string highway with lag cues is cramped on narrow portrait screens without aggressive zoom.
-- **Next action:** Enter *Riff Repeater*, select a phrase, slow it down, toggle *Show Misses*, and repeat until clean.
+- Shows: Yousician's public dataset has a `data.timing_offset` for each note, the "Time between played and notated onset", in hundredths of a second, and says a correct note is "highlighted green" ([open data](https://yousician.com/open-data)). So the offset is measured. No official page we found says how the app shows early or late to the player.
+- Where: on the notes. Piano has four notations: "enhanced, falling notes, colored, and sheet" ([notation options](https://support.yousician.com/hc/en-us/articles/208678605-Notation-options-in-piano)).
+- Without colour: not documented. The same page spends colour on fingers, from a green thumb to a red little finger. Our reading: colour that already means "finger" cannot also mean "late".
+- Phone: seen in the [App Store pictures](https://apps.apple.com/us/app/yousician-learn-guitar-more/id959883039), the guitar view is a phone held sideways, with notes scrolling along string lines.
+- Next: "Wait To Play" pauses the song until the right note is played, and a tempo slider, an automatic tempo and a one-bar lead-in for loops sit beside it ([practice modes](https://support.yousician.com/hc/en-us/articles/201558362-Practice-and-Play-modes-in-guitar)). For hard parts the advice is "Move the sliders to loop difficult sections" ([how to practise](https://support.yousician.com/hc/en-us/articles/206912609-The-best-way-to-practice-guitar)).
+
+### Rocksmith+
+
+- Shows: a word on the note highway (the "noteway"). The release notes list a fault in "The "Late" indicator for playing a note too late" ([Fall 3 2023](https://www.ubisoft.com/en-us/game/rocksmith/plus/news-updates/7aZvpnGwD8VUEy6lNz6o8U/fall-3-2023-release-notes)), still open in [February 2024](https://www.ubisoft.com/en-gb/game/rocksmith/plus/news-updates/5Gml65icbRgsPDs0vD7Vf9/february-2024-patch-notes-new-music-and-updates). We found no page that mentions a matching word for early notes, an amount in milliseconds, or a timing summary.
+- Where: on the scrolling notes.
+- Without colour: the indicator is a word, so it does not need colour.
+- Phone: not verified. We found no phone layout to cite.
+- Next: Riff Repeater "allows players to select a passage of music to practice, providing options for looping, changing speed or difficulty" ([phrases tutorial](https://www.ubisoft.com/en-gb/game/rocksmith/plus/rocksmith-workshop/tutorials/phrases-sections-and-tones)). Song speed is a slider in the same tab ([song speed](https://www.ubisoft.com/en-gb/help/rocksmith-plus/gameplay/article/changing-the-song-speed-in-rocksmith/000097810)).
 
 ### Melodics
-- **Primary sources:** Melodics support ("High contrast mode" under Settings → Look and feel; timing feedback and star/score grading articles), [melodics.com](https://melodics.com).
-- **What it shows:** Per-note timing category (Perfect, Early, Late, Missed) on the scrolling piano-roll grid, plus a results screen showing overall timing tendency (rushing vs. dragging) and accuracy breakdown. (Long-term Play Time Graph tracks 30-day practice consistency, not per-take microtiming.)
-- **Notation vs. chart:** Marks notes directly on its piano-roll grid during play; summarizes tendency on a separate post-take results screen.
-- **Without colour:** Standard mode uses colour (green = perfect, orange = early, purple = late, red = missed; blue/yellow for left/right hand in non-timing display). **High Contrast Mode** explicitly replaces those hues with **white notes plus distinct icons** for early, late, perfect, and missed — the clearest commercial example of non-colour timing feedback in practice apps.
-- **Phone width:** Desktop/iPad-first; narrow grids require limiting visible pitch lanes or showing a few beats per view.
-- **Next action:** Replay the step to improve the rushing/dragging tendency, or move through star thresholds (Bronze–Platinum) and Practice mode.
 
-### Simply Piano (JoyTunes)
-- **Primary sources:** Simply Piano app/support (JoyTunes / hellosimply.com) and user-documented MIDI vs. mic behaviour.
-- **What it shows:** Aggregate note accuracy (e.g., correct notes / total) and a separate timing percentage measuring rushing/dragging against the backing track, with early/late tracking per note.
-- **Notation vs. chart:** Waterfall/scrolling blocks or sheet music with inline pass/miss feedback; summary score is shown after the run.
-- **Without colour:** Wait/learning pauses until the right pitch is struck; flow mode evaluates against the moving cursor, though feedback relies heavily on colour and percentages rather than per-note geometric offsets.
-- **Phone width:** Runs on phones and tablets in landscape by scrolling a small horizontal slice of music.
-- **Next action:** Retry the lesson in slower/wait practice, or connect MIDI to eliminate mic latency errors.
+- Shows: a class per note during play. "Green means on time, orange - you're a little early, purple - you're a bit late." ([lessons page](https://melodics.com/lessons)). Seen in the [results screen picture](https://melodics.com/img/content/v2screens/keys-post-49.png): one row each for Perfect, Early, Late, Misplayed and Streak, with a count and a bar, beside a line chart of recent scores.
+- Where: on a piano-roll grid during play ([picture](https://melodics.com/img/content/v2screens/keys-play-49.png)), then on the results screen. It does not use staff notation in either picture.
+- Without colour: High contrast mode "Shows all notes in white with icons, instead of colors for early (orange), late (purple), missed (red), and perfect (green)." ([app settings](https://support.melodics.com/en/articles/6777096-melodics-app-settings)). The page does not describe the icons. The results screen names each class in words.
+- Phone: Melodics has a drum app that is "Only for iPhone" ([App Store](https://apps.apple.com/us/app/melodics-drum-lessons-app/id6504540940)). Seen in its pictures: the play grid, the Early and Late counts and the score history are all drawn on a phone held sideways, while the lesson menu is upright.
+- Next: practice mode, "to loop a section and slow it down", with Auto BPM to speed up again and Wait Mode to pause for the right note ([getting started](https://support.melodics.com/en/articles/6777061-get-started-with-melodics)). Seen in the results picture: Listen back, Try again and Practice are the first three buttons.
+
+Its article on drum timing splits the skill as gigbag does. "Tempo stability" is one part, and "Placement" is another: "where your notes sit relative to the pulse" ([how to improve timing](https://melodics.com/blog/how-to-improve-timing-on-drums)). We found no screen that shows the two apart.
+
+### Simply Piano
+
+- Shows: whether the pitch is right. Blue is a correct note, yellow is correct after a hint, and red "(in moving stages only)" is a wrong note ([the basics](https://piano-help.hellosimply.com/en/articles/7943490-learning-with-simply-piano-the-basics)). That page describes no early, late or timing feedback.
+- Where: seen in the [App Store pictures](https://apps.apple.com/us/app/simply-piano-learn-piano-fast/id1019442026), on the staff at a moving cursor.
+- Without colour: does not apply to timing.
+- Phone: seen in the same pictures, a phone held sideways with a few bars of two staves.
+- Next: the app "guides you to the correct notes by color-coding them and showing a visual keyboard" (the basics, as above).
 
 ### Drumeo (Musora)
-- **Primary sources:** Drumeo metronome/practice guides ([drumeo.com](https://www.drumeo.com)) and Musora/Drumeo Method app docs.
-- **What it shows:** Static or scrolling drum notation paired with structured tempo-ramp workouts and metronome modes (subdivisions, displaced/offbeat clicks, gap clicks/silent bars). Drumeo itself teaches **self-audit** (listening/watching where hits land relative to the click) rather than automated per-note ms grading.
-- **Notation vs. chart:** Notation paired with a metronome/tempo controller; acoustic drummers drop recordings into a DAW to inspect transients against the grid.
-- **Without colour:** Relies on rhythmic notation and metronome placement rather than colour-coded hits.
-- **Phone width:** Phone/tablet app works well because notation scrolls cleanly and tempo controls stay minimal.
-- **Next action:** Adjust click subdivision or gap bars, slow the tempo, and repeat the exercise.
 
-## 2. Notation tools that show a performance
+- Shows: no timing feedback is documented on the [App Store page](https://apps.apple.com/us/app/musora-the-music-lessons-app/id1460388277). It is a lesson and play-along app.
+- Where, and without colour: does not apply.
+- Phone: not checked beyond the listing.
+- Next: "Loop sections to focus on the parts that need the most work" and "Adjust tempo to slow songs down or push your limits" (same page).
+
+## Notation tools
 
 ### Soundslice
-- **Primary sources:** Soundslice Help Center ("Syncpoint Editor", "Guide notes", "Automatic syncpoints", "Performances"), [soundslice.com/help/](https://www.soundslice.com/help/).
-- **What it shows:** Links real audio/video to notation via **syncpoints** (barline-to-timestamp anchors). The Syncpoint Editor displays **guide notes** (notation markers) embedded directly in the audio waveform, revealing tempo fluctuations (*rubato*) as stretched or compressed spacing. It does not automatically grade student ms errors; teacher feedback is timestamped comments on uploaded student performances.
-- **Notation vs. chart:** **Both, bar-aligned.** The score highlights in real time while the waveform strip underneath holds the guide notes.
-- **Without colour:** Position of barline triangles and guide notes on the waveform reads timing directly without colour.
-- **Phone width:** Responsive web player fits phones well for notation + loop controls; the dense waveform Syncpoint Editor is aimed at desktop.
-- **Next action:** Click any note to jump, drag across notation to loop a section, slow playback without pitch shift, or review a teacher's timestamped comment.
+
+- Shows: how a recording lines up with the score. It does not grade a player. A syncpoint ties a moment in the recording to a bar: "each syncpoint corresponds to a bar's downbeat in your notation" ([adding syncpoints](https://www.soundslice.com/help/en/creating/syncing/171/adding-syncpoints/)).
+- Where: beside the score, in an editor. "you'll see small music notes below the waveform. We call these guide notes" ([guide notes](https://www.soundslice.com/help/en/creating/syncing/27/guide-notes/)). The notes come from the score, and can be dragged to match the sound.
+- Without colour: position. Our reading: a guide note that does not sit under its attack in the waveform is early or late by the gap you see.
+- Phone: "you can pinch-zoom using two fingers directly on the waveform" on a touch device ([navigating](https://www.soundslice.com/help/en/creating/syncing/170/navigating/)). We found no picture of the editor on a phone.
+- Next: correct the alignment, not the playing.
 
 ### Songsterr
-- **Primary sources:** Songsterr product/practice docs (interactive tab player, Plus practice features).
-- **What it shows:** Written notation only, synchronized to its synthesized/backing audio. **No active timing or pitch feedback** — it does not listen to the mic or MIDI.
-- **Notation vs. chart:** Notation only, with a moving playback cursor.
-- **Without colour:** Not applicable to timing errors; cursor position is the sole time reference.
-- **Phone width:** Strong mobile UX: horizontal bar scrolling, compact tab, simple loop/speed controls.
-- **Next action:** Select bars to loop, adjust speed, or mute/solo tracks to practise by ear.
+
+- Shows: no timing feedback is documented on its [help](https://www.songsterr.com/help), [Plus](https://www.songsterr.com/plus) or [App Store](https://apps.apple.com/us/app/songsterr-tabs-chords/id399211291) pages.
+- Where, and without colour: does not apply.
+- Phone: seen in the App Store pictures, the tab player is a phone held sideways showing one row of tab, with controls laid over it.
+- Next: "Adjust playback speed without changing pitch." and "Allows you to playback the selected measures over and over again." (Plus page).
 
 ### Guitar Pro 8
-- **Primary sources:** Arobas Music Guitar Pro 8 documentation ("Audio track & sync points", "Speed settings / Progressive speed"), [guitar-pro.com](https://www.guitar-pro.com).
-- **What it shows:** Imported audio waveform placed in a panel below the score. Global shift aligns the first downbeat; **Sync Points** (triangle markers) anchor barlines to waveform transients, letting the score follow human tempo drift. No automated per-note timing grade.
-- **Notation vs. chart:** **Chart below the notation**, bar-aligned.
-- **Without colour:** Triangle sync markers and waveform peaks carry alignment directly without colour.
-- **Phone width:** Desktop tool (mobile Guitar Pro apps are simpler viewers/players without the full sync-point editor).
-- **Next action:** Convert sync points to tempo automation, isolate tracks, loop a 2–4 bar range, and run the **Progressive Speed Trainer** (start %, end %, repetitions, increment %).
 
-## 3. DAW timing views
+- Shows: the tempo of a recording against the score. "A grid overlays the waveform, reflecting your score's bar structure.", and sync points can be dragged, which changes the tempo shown ([audio track](https://www.guitar-pro.com/docs/gp8/audio/backing-track)). It does not grade a player.
+- Where: beside the score. Seen in the picture on that page: a triangle and a bpm figure at each sync point, above the waveform, with dashed lines for the beats.
+- Without colour: position for each beat, and a printed number for the tempo.
+- Phone: not verified. The [mobile app](https://apps.apple.com/us/app/guitar-pro/id400666114) is a separate product, and we did not find the audio track in its listing.
+- Next: "The Progressive Speed option increases the score's playback speed with each repetition." ([speed](https://www.guitar-pro.com/docs/gp8/audio/playback/speed)).
 
-### Ableton Live
-- **Primary sources:** Ableton Reference Manual (MIDI Note Editor grid, Quantize settings, Groove Pool, Audio Clip Warp Markers), [ableton.com](https://www.ableton.com).
-- **What it shows:** Exact visual offset of every MIDI note start or audio transient against an adaptive subdivision grid, plus reusable **Groove** timing/velocity templates (`.agr`) and Warp Markers that expose drift as stretch/compression between anchors.
-- **Notation vs. chart:** Piano roll / waveform timeline against vertical grid lines (no standard notation staff).
-- **Without colour:** **Pure geometry.** Early sits left of the grid line; late sits right of it. Amount of offset is directly proportional to horizontal distance.
-- **Phone width:** Desktop-only; full piano rolls need panning/zooming, though a zoomed 1-bar slice translates well to narrow screens.
-- **Next action:** Apply partial quantize (e.g., 50% Amount), drag warp markers, or apply a Groove Pool template.
+## DAW timing views
+
+A DAW is a program for recording and editing music. All four put notes or audio against a grid, beside any notation, and read early as left of a line and late as right of it. Their next step is to correct the recording instead of playing it again. None of the pages below describes a phone layout, so the phone question stays open for all of them.
+
+### Ableton Live 12
+
+- Shows: each MIDI note as a block over a time ruler. When a note is moved it can also "snap to an offset, which is based on the original placement of the note relative to the grid", which keeps "a groove or loose playing style" ([editing MIDI](https://www.ableton.com/en/live-manual/12/editing-midi/)).
+- Timing as a pattern: "The timing and volume information from any audio or MIDI clip can be extracted to create a new groove." ([grooves](https://www.ableton.com/en/manual/using-grooves/)). Our reading: a player's habit can be treated as one repeating shape, not only as separate errors.
+- Next: quantize (move notes to the grid), in full or "only by a percentage of the set quantization value" (editing MIDI, as above).
 
 ### Logic Pro
-- **Primary sources:** Apple Logic Pro documentation (Piano Roll Quantize, Flex Time, Groove Tracks, Smart Tempo), [support.apple.com](https://support.apple.com).
-- **What it shows:**
-  - **Piano Roll Quantize:** Note offset vs. grid with *Strength*, *Swing*, and *Q-Range*.
-  - **Flex Time:** Thin grey transient markers vs. draggable orange flex markers. Background shading shows **compression (green, sped up)** and **expansion (orange/red, slowed down)** against unmodified (white/default).
-  - **Groove Track:** Locks follower tracks to a master track's microtiming.
-  - **Smart Tempo:** Detects tempo drift across free-form performances and plots a global Tempo Track.
-- **Notation vs. chart:** Separate editors (Piano Roll, Audio Track Editor, Tempo Track).
-- **Without colour:** Transient/flex marker positions and spacing carry direction; green/orange shading adds fast scanning for stretch amount.
-- **Phone width:** Desktop/iPad Pro-class UI; Smart Tempo / Flex overview strips are only legible when showing a few bars.
-- **Next action:** Drag a flex marker, tweak quantize strength, or edit downbeat/beat anchors in Smart Tempo.
 
-### Cubase
-- **Primary sources:** Steinberg Cubase Manual ("Quantize Panel", "Groove display", "AudioWarp Quantize", "Safe Range"), [steinberg.help](https://www.steinberg.help).
-- **What it shows:** A central **grid/groove display** inside the Quantize Panel showing target timing positions derived from a MIDI part or hitpoint-analyzed audio. Key concept: **Safe Range** (a tick window around each grid point where events are left untouched so natural microtiming survives).
-- **Notation vs. chart:** Separate floating panel paired with the sample/MIDI editor.
-- **Without colour:** Vertical tick positions in the grid display show deviation direction and magnitude geometrically.
-- **Phone width:** Desktop-only.
-- **Next action:** Adjust Position %, Velocity/Length transfer, Safe Range, or apply AudioWarp Quantize to snap audio transients.
+- Shows: detected attacks marked on the waveform. "any detected transients are marked in the audio regions", and flex markers stretch the sound between them ([Flex Time overview](https://support.apple.com/guide/logicpro/flex-time-and-pitch-overview-lgcp15968647/mac)).
+- Without colour: attack positions read by place. The amount of stretch does not. In the Logic 9 manual, "Time compression is shown in increasing shades of green" and "Time expansion is shown in increasing shades of orange" ([Logic 9, Flex Time](https://help.apple.com/logicpro/mac/9.1.6/en/logicpro/usermanual/chapter_16_section_5.html)). We did not find the colours stated in the current guide.
+- Next: move a marker, or quantize the track.
+
+### Cubase Pro 15
+
+- Shows: the grid, and how far from it still counts. Two settings draw a zone around each grid line ([Quantize Panel](https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/quantizing_midi_audio/quantizing_quantize_panel_c.html), musical grid options):
+  - Safe Range "Creates a safe zone before and after the quantize positions." and "events within this zone are not quantized. As a result, slight variations are kept."
+  - Catch Range is the reverse: "quantizing only affects audio or MIDI within the set distance from the grid lines. This is reflected in the grid display."
+- Our reading: Safe Range is the same idea as gigbag's tight window. Inside it, a difference is style and not an error.
+- Next: apply quantize, or have a playback loop running while changing the settings.
 
 ### REAPER
-- **Primary sources:** Cockos REAPER documentation & Dynamic Split / Stretch Markers workflow, [cockos.com](https://www.cockos.com).
-- **What it shows:** **Dynamic Split** detects transients and places **Stretch Markers** directly on the waveform; quantizing moves markers toward the project timing grid and visually indicates local stretch ratio.
-- **Notation vs. chart:** Waveform timeline with embedded markers.
-- **Without colour:** Marker offset from vertical grid lines reads early/late directly.
-- **Phone width:** Desktop-only.
-- **Next action:** Adjust transient threshold/gate, quantize stretch markers to the grid, or manually drag markers.
 
-## 4. Published work on visualising musical timing
+- Shows: audio items and MIDI notes against the project grid. Stretch markers "can be used to speed up or slow down part of an audio item" ([user guide 6.81](https://dlx.reaper.fm/userguide/ReaperUserGuide681c.pdf), section 10.7).
+- Next: quantize, which "moves each note to the closest point on the timing grid" (section 13.23).
 
-- **Dixon, S., Goebl, W., & Widmer, G. (2002).** *"The Performance Worm: Real time visualisation based on Langner's representation."* *Proceedings of the International Computer Music Conference (ICMC)*. And **Langner, J., & Goebl, W. (2003).** *"Visualizing expressive performance in tempo-loudness space."* *Computer Music Journal*, 27(4), 69–83.
-  - **What it shows:** Continuous trajectory of **tempo (x-axis) vs. loudness (y-axis)** with a fading trail ("worm"). Separates macro phrasing/drift from single-note mistakes.
-  - **Notation vs. chart:** Separate 2D space, not on the score.
-  - **Without colour:** Trajectory position and trail geometry carry the entire signal.
-  - **Phone width:** Very compact (one square plot fits 390 px easily), though it hides *which bar or note* had an error unless linked back to the score.
-  - **Next action:** Compare shapes across performances or spot phrase-level rushing/dragging.
+## Published work
 
-- **Sapp, C. S. / CHARM Mazurka Project (2007–).** Beat-level timing and **tempo curves** across aligned recordings (Humdrum/score-aligned), plus *MazurkaBL* datasets.
-  - **What it shows:** Per-beat tempo (BPM) or inter-beat interval (IBI) plotted horizontally over bars/beats, making gradual speed-up, ritardando, and bar-level rubato immediately visible.
-  - **Notation vs. chart:** Separate time-series curve aligned by bar/beat.
-  - **Without colour:** Line height relative to a reference tempo line encodes rushing (above) vs. dragging (below) with zero colour needed.
-  - **Phone width:** Fits 390 px cleanly as a compact sparkline/strip chart per phrase or whole take.
-  - **Next action:** Locate the bar where tempo bends away from the target and practise that transition.
+### Tick rows with a tolerance zone
 
-- **Benadon, F. (2007).** *"A Circular Plot for Rhythm Visualization and Analysis."* *Music Theory Online*, 13(3).
-  - **What it shows:** Cyclic/polar plot mapping beat subdivisions and micro-rhythmic deviations around a circle (e.g., swing ratios, systematic early/late offbeats across repeated bars).
-  - **Notation vs. chart:** Separate summary chart aggregating repeating beat positions.
-  - **Without colour:** Angle from the straight subdivision ray encodes early/late direction and magnitude directly.
-  - **Phone width:** Naturally phone-friendly — a single compact circle summarizes an entire take's recurring rhythm feel/figure bias.
-  - **Next action:** See whether an entire figure (e.g., the `&` of a beat or a triplet) systematically rushes or drags, independent of one bad bar.
+Heyen and others, "Make the Unhearable Visible" ([arXiv 2601.16708](https://arxiv.org/pdf/2601.16708), section IV-B, figures 4 to 7).
 
-- **Sadakata, M., Hoppe, D., Brandmeyer, A., Timmers, R., & Desain, P. (2008).** *"Real-Time Visual Feedback for Learning to Perform Short Rhythms with Expressive Variations in Timing and Loudness."* *Journal of New Music Research*, 37(3). DOI: [10.1080/09298210802322401](https://doi.org/10.1080/09298210802322401).
-  - **What it shows:** Abstract real-time visual feedback comparing played vs. target timing and loudness deviations on short rhythms.
-  - **Key finding:** Visual feedback helps learners control dynamics, while microtiming precision is harder to read/correct in real time because sensorimotor timing demands leave little spare attention — favouring **simple, post-take/summative** representations for timing errors.
+- Shows: one row for each repetition of a pattern, with the same beats lined up vertically and one tick per note onset. They chose ticks over a piano roll as "a simpler encoding with ticks that is easier and faster to read".
+- Without colour: position against "gray vertical bars that indicate (userdefinable) tolerance zones within which notes should lie".
+- Summary: the percentage of notes inside the zone, "because it is easy to understand and visualize". Histograms and density curves were tried too, but "they cannot reveal changes across repetitions".
+- A circular version solves one fault of rows: a note near beat 1 lands at the far left when late and the far right when early. It "makes comparison between repetitions harder".
+- Where: a chart. One of the participants' ideas for later was "comparison to sheet music" (study results).
+- Phone: not covered by the parts we read.
+- Next: play the pattern again and compare rows.
 
-- **Brandmeyer, A., Timmers, R., Sadakata, M., & Desain, P. (2011).** *"Learning expressive percussion performance under different visual feedback conditions."* *Psychological Research*, 75, 107–121.
-  - **What it shows:** Controlled comparison of visual feedback layouts for learning percussion timing/expression.
-  - **Key finding:** Feedback design (what is mapped and how densely) directly affects whether learners internalize rhythm or chase visual cues superficially.
+### Errors drawn on the score's own notes
 
-- **Bégel, V., Di Loreto, I., Seilles, A., & Dalla Bella, S. (2017).** *"Music Games: Potential Application and Considerations for Rhythmic Training."* *Frontiers in Human Neuroscience*, 11, 273.
-  - **Key finding:** Reviews serious music games for rhythmic training; emphasizes precise, unambiguous timing feedback tied to the beat and adaptive difficulty/tempo as requirements for transfer to real playing.
+Heyen and Sedlmair, "Supporting Music Education through Visualizations of MIDI Recordings" ([arXiv 2603.23631](https://arxiv.org/pdf/2603.23631)).
 
-- **Miller, M., Fürst, H., Hauptmann, H., Keim, D. A., & El-Assady, M. (2022).** *"Augmenting Digital Sheet Music through Visual Analytics."* *Computer Graphics Forum*, 41(1). DOI: [10.1111/cgf.14436](https://doi.org/10.1111/cgf.14436).
-  - **What it shows:** Framework for overlaying compact data-driven glyphs directly onto Common Music Notation (CMN) rather than divorcing analysis from the score.
-  - **Without colour:** Combines glyph shape/geometry with optional colour, keeping one reading surface.
-  - **Phone width:** Only stays legible on a phone if glyphs per note are minimal and detail opens on tap.
+- Shows: played notes over written ones (figure 2). It fails with many takes, because "drawing all notes leads to over-plotting".
+- "The most concise encoding only draws the notes of the ground truth data (Fig. 4). Each note gets colored by the average error of the recorded notes that are matched to it. This allows users to quickly spot the most problematic parts of the piece". The ground truth is the written part. The encoding is colour only.
+- Figure 5 is a density curve: "the distribution of time differences between played and matched correct notes for each drum kit component". Early or late shows as a hump to one side of zero.
 
-## 5. Summary comparison
+### A needle in place of colour
 
-| Tool / Paper | Per-note offset | Drift / tempo | Rhythm figures | Where drawn | Early/late without colour | Phone width (390 px) |
-|---|---|---|---|---|---|---|
-| Yousician | Early/Late/Miss | No | No | On notation / scroll | Text ("Early"/"Late") | Good (scrolling slice) |
-| Rocksmith+ | Hit/Miss + lag | No | No | 3D highway | Position vs. strike line | Cramped portrait |
-| Melodics | Early/Late/Perf/Miss | Overall tendency | No | Piano roll + summary | **High Contrast icons** | Needs zoom |
-| Simply Piano | Aggregate % | No | No | Scroll / sheet + % | Wait mode / text % | Good (landscape) |
-| Drumeo | Self-audit | Click/gap drills | Exercises | Notation + click | N/A | Good |
-| Soundslice | Syncpoint guide notes | Rubato spacing | No | Score + waveform strip | Marker position | Player good; editor desktop |
-| Songsterr | None | None | None | Notation only | N/A | Good |
-| Guitar Pro 8 | Syncpoint markers | Tempo automation | No | Score + waveform panel | Triangle markers | Desktop |
-| Ableton / Logic / Cubase / REAPER | Exact vs. grid | Tempo/warp track | Groove template | Grid / waveform | **Horizontal offset** | Desktop (1-bar zoom fits) |
-| Performance Worm (2002/03) | No | Tempo × loudness | No | Separate 2D space | Path geometry | Fits, lacks bar link |
-| Sapp / Mazurka curves | Beat-level | **Tempo curve** | No | Separate strip | Line above/below ref | Good sparkline |
-| Benadon (2007) | Aggregated | No | **Beat-position cycle** | Separate polar plot | Angle from ray | **Very compact** |
-| Miller et al. (2022) | Per-event glyph | Optional | Optional | **On the score** | Glyph shape + position | Only if sparse |
+Heyen and Sedlmair, augmented reality for drums and guitar ([arXiv 2603.23639](https://arxiv.org/pdf/2603.23639), figure 2).
 
-## 6. Candidate directions for gigbag
+- "As color perception is limited, we added a tachometer-inspired encoding with a needle that goes straight up for correct hits, towards the left for too soft/early and towards the right for too hard/late."
+- Their caution: "A general drawback of live visualizations is that they distract from playing, even if they are glanceable." The design was not evaluated with other users.
 
-Each direction consumes only `TakeResult` + score (no re-alignment), works without colour, and targets 390 px first scaling up to desktop.
+### Notes against repetitions
 
-1. **Notation-native offset ticks + tap detail** *(borrows from Miller et al. 2022, Melodics High Contrast Mode, Yousician)*
-   - Keep the alphaTab score/tab as the single timeline. Draw a tiny horizontal lollipop/tick directly under or above each notehead/fret leaning left (early) or right (late) with length scaled to `placement` (clipped to the beat space), distinct shapes for missed (`✕`), extra (`+`), and legato-not-heard (none). Tapping a note or bar opens its exact ms, drift, and a one-tap loop control.
-   - **Tradeoff:** One picture to read; tight when bars hold dense 16ths on a 390 px phone.
+Heyen and others, "Data-Driven Visual Reflection on Music Instrument Practice" ([arXiv 2203.13320](https://arxiv.org/pdf/2203.13320), section 4.1, figure 1a).
 
-2. **Two-strip bar card: drift sparkline + zoomed onset lane** *(borrows from Sapp/Mazurka tempo curves, Guitar Pro 8 / Soundslice bar-aligned strip, DAW grid offsets)*
-   - Top: a compact full-take **drift curve** (per-bar student pulse vs. zero click line, clickable to jump/loop) so gradual speed-ups and recovered slips jump out immediately. Below: one bar at a time (carousel/swipe on phone, grid on desktop) showing hollow written vs. filled played markers joined by a horizontal stem against grid ticks, with ms only on outliers.
-   - **Tradeoff:** Two things to scan, but zero clutter at 390 px and clearest reading of `drift` vs. `placement`.
+- Shows: a heatmap with a row for each note and a column for each repetition, coloured "from dark blue for too early, over white, to dark red for too late". A stripe is a note that stays wrong. It is colour only. "Alternative representations show these colors inside sheet music, either for a single recording or as a mean of multiple."
+- The authors say Rocksmith, Yousician and Synthesia "only provide immediate or coarsely aggregated feedback".
 
-3. **Rhythm-figure bias wheel (Benadon clock) + worst-first loop chips** *(borrows from Benadon 2007, gigbag's `rhythmLabels`, Sadakata et al. 2008 summative principle)*
-   - Lead with *what to practise next*: worst-first chips for recurring `rhythmLabels` (e.g., `16th 'a' — rushes ~28 ms`) paired with a compact **polar beat clock** plotting every played note's `placement` offset around its beat subdivision ray. Tapping a chip jumps to and loops an example bar in the score.
-   - **Tradeoff:** Best for diagnosing systemic groove/figure bias across a whole take on a tiny screen; hides the bar-by-bar timeline unless paired with a score jump.
+### The beat as a circle
 
-4. **Notation-colourless icon badges + "worst spots" triage list** *(borrows from Melodics High Contrast Mode, Yousician practice loop, Sadakata et al. 2008)*
-   - Keep the score quiet: mark only **out-of-band** notes (missed `✕`, early chevron `‹`, late chevron `›`, extra `+`) — never tight/ok notes — directly on the score/tab, and put a ranked list of the 3 worst bars beneath it with plain-text summaries ("Bar 4: dragged ~38 ms · 2 late offbeats — Loop").
-   - **Tradeoff:** Fastest to read right after a take on a phone; sacrifices fine ms inspection unless a detail drawer is opened.
+Benadon, 2007, Music Theory Online 13(3) ([article](https://mtosmt.org/issues/mto.07.13.3/mto.07.13.3.benadon.php), paragraphs 6 to 13).
 
-5. **Mirrored waveform/envelope + guide-note pin strip (DAW/Soundslice hybrid)** *(borrows from Soundslice Syncpoint guide notes, Logic Flex Time / REAPER stretch markers, Cubase Safe Range)*
-   - Keep gigbag's 100 Hz `envelope` as the visual bed per bar, overlay vertical written grid lines shaded with the tolerance band (Cubase's **Safe Range** metaphor), and pin detected onset markers with horizontal stems showing early/late shift from the grid.
-   - **Tradeoff:** Best for verifying *whether the grader heard the attack accurately* (especially during real-take tuning and edge cases); noisier for a beginner than discrete onset markers.
+- Shows: one point per onset. The angle is the "normalized onset placement within the beat", so a full turn is one beat. The distance from the centre is the interonset interval, the time between one onset and the next.
+- It does not start from a grid: "Neither does it presuppose a subdivision metric". Gridlines can be added afterwards. So the plot shows where onsets fall, not how far they are from the written note.
+- Its stated limit: "the circle graph can neither relate expressive timing patterns to larger musical structures nor portray the detailed time course of a performance".
+
+### Tempo over time
+
+- Sapp, 2007, draws tempo and loudness per beat as line graphs across a piece ([ISMIR 2007](https://archives.ismir.net/ismir2007/paper/000497.pdf), figure 1). It leaves out "individual note timings" on purpose (section 2).
+- Langner and Goebl, 2003, the design behind the Performance Worm, plot "tempo (x axis) versus loudness (y axis)" as a moving dot that leaves a trail ([Computer Music Journal 27(4)](https://iwk.mdw.ac.at/goebl/papers/Langner-Goebl_CMJ2003.pdf)). Smoothing over about a bar removes everything that happens inside a bar. Time is not an axis, so our reading is that a player cannot easily find the bar where something went wrong.
+
+### Glyphs above the bar
+
+Miller and others, 2022, "Augmenting Digital Sheet Music through Visual Analytics", Computer Graphics Forum 41(1), [doi 10.1111/cgf.14436](https://doi.org/10.1111/cgf.14436) ([author copy](https://bib.dbvis.de/uploadedFiles/2021.11_-_Miller_et_al._-_Augmenting_Digital_Sheet_Music_through_Visual_Analytics.pdf), section 4.1, figure 3b).
+
+- A small drawing sits centred above each bar, close to the staff, and never covers the notation. "The vertical space must be adapted to avoid overlapping".
+- It describes the composition (harmony, rhythm, melody), not a performance. Only the placement rules carry over.
+
+### Does seeing your timing help?
+
+- Brandmeyer and others, 2011, [doi 10.1007/s00426-010-0291-6](https://doi.org/10.1007/s00426-010-0291-6) ([open copy](https://eprints.whiterose.ac.uk/id/eprint/43005/2/WRRO_43005.pdf)): percussion students copied a teacher with live feedback on style, live feedback on timing and loudness, or none. "neither form of feedback led to significantly smaller timing and dynamics errors". Average timing error was lowest with no feedback (29.7 ms), then 31.1 ms and 34.1 ms. Feedback on style did help students copy the style.
+- Sadakata and others, 2008, [doi 10.1080/09298210802322401](https://doi.org/10.1080/09298210802322401): not verified at the source, because the publisher refused our request. The abstract, read through a search engine, says live shapes helped with loudness but not with timing patterns.
+- Timmers and others, 2012, doi 10.1525/mp.2012.30.2.187 ([open copy](https://eprints.whiterose.ac.uk/id/eprint/90916/2/Visual%20feedback.pdf)): for the timing of one ornament, "Visual feedback enhanced exploration of temporal characteristics and influenced imitation accuracy". Vertical lines on a left-to-right time axis stayed on screen until the next trial.
+- Bégel and others, 2017 ([Frontiers in Human Neuroscience](https://www.frontiersin.org/journals/human-neuroscience/articles/10.3389/fnhum.2017.00273/full)) reviewed 27 rhythm games as training tools: "none of the aforementioned games is satisfying for this purpose".
+
+Our reading: the two studies that found no timing gain tested feedback during playing. None of the four compared live feedback with a picture shown after the take, so the case for "after" is indirect, and they do not say which picture is best.
+
+## Looked for and not found
+
+We found no primary source for these, so do not build on them:
+
+- Yousician showing the words "Early" and "Late". One customer quote on its [sign-up page](https://account.yousician.com/onboarding/start) says the app tells them "if I am early or late", but not how.
+- A "Show Misses" switch, an "Early" label or a "!" miss mark in Rocksmith+. None is on the pages linked above.
+- A Melodics screen that says whether you rush or drag. It counts early and late notes.
+- A timing percentage in Simply Piano.
+
+## What this means for gigbag
+
+Marks on the notation or a chart beside it is the main question. The sources point to a split:
+
+- Marks on the score say where. They suit a class per note, and the reader needs no second axis. The nearest any source comes to an amount on staff notation is a shade of colour for the error.
+- A chart says how much and in what pattern. Every source that shows an amount without colour uses a time axis.
+
+Scale decides much of this on a phone. The figures here are our arithmetic, for a drawing 358 px wide (a 390 px phone with 16 px margins):
+
+| Drawing                                         | 8 ms (tight window) | 20 ms (ok window) |
+| ----------------------------------------------- | ------------------- | ----------------- |
+| One 4/4 bar at 120 bpm, to scale                | 1.4 px              | 3.6 px            |
+| One 4/4 bar at 60 bpm, to scale                 | 0.7 px              | 1.8 px            |
+| Horizontal axis from -60 to +60 ms, 300 px wide | 20 px               | 50 px             |
+| Vertical axis from -60 to +60 ms, 72 px high    | 4.8 px              | 12 px             |
+
+Today's onset lanes draw both dots on the bar's time scale, so on a phone a 20 ms lean is shorter than the radius of the played dot (4.5 px). The printed number does the work there, not the lean.
+
+## Candidate directions
+
+Each uses only the report and the score. Early is left and late is right in all but direction 3. A tap on any mark leads to the common next step: loop that bar, slower.
+
+### 1. Lean marks on the score
+
+- What: a small stroke above each note that was off. It leans left for early and right for late, at a fixed angle for "close" and a steeper one for "off". Notes in the tight window get no mark. A tap gives the milliseconds.
+- Borrows: the needle (Heyen and Sedlmair, augmented reality); drawing on the written notes only (their MIDI paper, figure 4); space above the bar that never covers the notation (Miller and others); classes over amounts (Melodics).
+- Ours: putting the needle on staff and tab, and marking only the notes that were off.
+- Phone: fits wherever the score fits. Sixteenth notes may crowd the marks.
+- Weak point: it shows no pattern and no drift. A page of small strokes may be hard to sum up.
+
+### 2. Bar lane with a tolerance zone
+
+- What: today's onset lane with a shaded zone at each written note and a tick for each played one. The zone and the distance are magnified by the same factor, so a tick outside the zone is plainly outside.
+- Borrows: tick rows (Heyen and others, "Unhearable", figure 5); Safe Range (Cubase); the piano-roll grid (Ableton Live, Melodics).
+- Ours: magnifying the offsets while the notes keep their places. The zone width comes from the report's own windows, which widen for fast notes.
+- Phone: one bar per row. Fast notes limit the magnification, because neighbouring zones must not touch.
+- Weak point: the smallest step from today, so it may not answer what the current view lacks.
+
+### 3. Offset strip under the staff
+
+- What: a strip below each line of the score, sharing its horizontal positions. Up is late and down is early, on a millisecond axis with a shaded middle zone. A line shows the drift, and a dot shows each note's offset. The distance from dot to line is the placement, the part that is graded.
+- Borrows: tempo graphs over a piece (Sapp); tempo set beside the score's bars (Guitar Pro 8); the split between tempo stability and placement (Melodics' article); the zero line (Heyen and Sedlmair, MIDI paper, figure 5).
+- Ours: drift and placement in one drawing. We found nothing that does this.
+- Phone: about 72 px of height for each line of score, which gives 12 px for 20 ms.
+- Weak point: up and down for late and early must be learned, and it breaks the left-right rule of the other directions. The axis needs labels.
+
+### 4. One axis for each rhythm figure
+
+- What: a row for each figure, worst first, with the figure drawn in small notation. Beside it, every time it was played is a tick on one axis from early to late, over the shaded zone. A cluster left of the zone reads as "you rush this figure".
+- Borrows: rows and the in-zone percentage (Heyen and others, "Unhearable"); time differences by part (Heyen and Sedlmair, MIDI paper, figure 5); a habit as a repeating shape (Ableton Live grooves).
+- Ours: grouping by written rhythm figure, which gigbag already ranks.
+- Phone: the best fit of the five. The axis is free of the score, so 20 ms can be 50 px.
+- Weak point: it does not say where in the piece, so each tick must lead back to its bar. A short take may have too few repeats to show a cluster.
+
+### 5. Recording with the written notes beneath
+
+- What: the take's loudness across a bar, with the written notes placed below at their written times. A gap between an attack and its note is the offset.
+- Borrows: guide notes (Soundslice); the bar grid over a waveform (Guitar Pro 8); marked attacks (Logic Pro).
+- Ours: using it to judge playing. In the sources it is for lining up a recording.
+- Phone: needs zoom, for the reason in the scale table.
+- Weak point: the report stores about 100 loudness values a second, one every 10 ms. That is coarser than the tight window of 8 ms, so the picture can support a grade but not prove it.
+
+### Suggested set to prototype
+
+Directions 1, 3 and 4. They answer different questions: where, how the pulse moved, and which habit to work on. Together they test marks against charts. Direction 2 is the control if the comparison needs one that is close to today's view. Direction 5 is the first to drop.
+
+Considered and left out:
+
+- A beat circle. Plotting distance from the written note on it would be our own change, not Benadon's method, and both Benadon and Heyen report limits that matter here.
+- The Performance Worm, because time is not an axis.
+- Shading by colour alone, as in Logic 9 and the heatmap, because gigbag never relies on colour alone.
