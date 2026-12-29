@@ -1,0 +1,310 @@
+{
+  "version": 1,
+  "run": {
+    "track": 0,
+    "speed": 1
+  },
+  "onsets": [
+    {
+      "bar": 0,
+      "atMs": 0,
+      "status": "played",
+      "playedMs": 32.5700689441187,
+      "driftMs": 32.594513481467196,
+      "placementMs": -0.02444453734849361,
+      "grade": "tight"
+    },
+    {
+      "bar": 0,
+      "atMs": 1333.3333333333333,
+      "status": "played",
+      "playedMs": 1373.8262574182195,
+      "driftMs": 32.50992909330442,
+      "placementMs": 7.982994991581805,
+      "grade": "tight"
+    },
+    {
+      "bar": 1,
+      "atMs": 2666.6666666666665,
+      "status": "played",
+      "playedMs": 2699.0858798395157,
+      "driftMs": 32.42534470514164,
+      "placementMs": -0.006131532292499742,
+      "grade": "tight"
+    },
+    {
+      "bar": 1,
+      "atMs": 4000,
+      "status": "played",
+      "playedMs": 4032.362334097523,
+      "driftMs": 32.340760316978866,
+      "placementMs": 0.021573780544350996,
+      "grade": "tight"
+    },
+    {
+      "bar": 2,
+      "atMs": 5333.333333333333,
+      "status": "played",
+      "playedMs": 5365.511569926108,
+      "driftMs": 32.25617592881609,
+      "placementMs": -0.07793933604135361,
+      "grade": "tight"
+    },
+    {
+      "bar": 2,
+      "atMs": 6666.666666666666,
+      "status": "played",
+      "playedMs": 6698.844389739612,
+      "driftMs": 32.17159154065331,
+      "placementMs": 0.006131532292499742,
+      "grade": "tight"
+    },
+    {
+      "bar": 3,
+      "atMs": 8000,
+      "status": "played",
+      "playedMs": 8032.038036485972,
+      "driftMs": 32.087007152490536,
+      "placementMs": -0.04897066651849258,
+      "grade": "tight"
+    },
+    {
+      "bar": 3,
+      "atMs": 9333.333333333332,
+      "status": "played",
+      "playedMs": 9365.375845512988,
+      "driftMs": 32.00242276432776,
+      "placementMs": 0.040089415328353084,
+      "grade": "tight"
+    }
+  ],
+  "pitch": [
+    {
+      "verdict": "right",
+      "sounded": [
+        40,
+        47,
+        52,
+        55,
+        59,
+        64
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -4.4076242798629055,
+      "vibratoCents": 11.857175799053586,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        40,
+        47,
+        52,
+        55,
+        59,
+        64
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -4.524812557313022,
+      "vibratoCents": 9.534388332438645,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        43,
+        47,
+        50,
+        55,
+        59,
+        67
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -4.072291066534224,
+      "vibratoCents": 14.114824974377573,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        43,
+        47,
+        50,
+        55,
+        59,
+        67
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -3.786850111130728,
+      "vibratoCents": 7.263452681323863,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        48,
+        52,
+        55,
+        60,
+        64
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -2.2591567755161654,
+      "vibratoCents": 5.560716886528088,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        48,
+        52,
+        55,
+        60,
+        64
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -2.074550747025228,
+      "vibratoCents": 7.777428206207952,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        50,
+        57,
+        62,
+        66
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -3.0932584382348693,
+      "vibratoCents": 8.273371608998591,
+      "targetReached": null
+    },
+    {
+      "verdict": "right",
+      "sounded": [
+        50,
+        57,
+        62,
+        66
+      ],
+      "missing": [],
+      "extra": [],
+      "cents": -3.0283672410999904,
+      "vibratoCents": 6.300779711499695,
+      "targetReached": null
+    }
+  ],
+  "whole": {
+    "count": 8,
+    "meanMs": 0.9866629559432711,
+    "spreadMs": 2.6446029170006633,
+    "bands": {
+      "tight": 1,
+      "ok": 1
+    },
+    "missed": 0,
+    "extra": 0,
+    "notHeard": 0
+  },
+  "bars": [
+    {
+      "bar": 0,
+      "count": 2,
+      "meanMs": 3.9792752271166556,
+      "spreadMs": 4.003719764465149,
+      "bands": {
+        "tight": 1,
+        "ok": 1
+      },
+      "missed": 0,
+      "extra": 0,
+      "notHeard": 0,
+      "driftMs": 32.552221287385805
+    },
+    {
+      "bar": 1,
+      "count": 2,
+      "meanMs": 0.007721124125925627,
+      "spreadMs": 0.013852656418425369,
+      "bands": {
+        "tight": 1,
+        "ok": 1
+      },
+      "missed": 0,
+      "extra": 0,
+      "notHeard": 0,
+      "driftMs": 32.38305251106026
+    },
+    {
+      "bar": 2,
+      "count": 2,
+      "meanMs": -0.035903901874426936,
+      "spreadMs": 0.04203543416692668,
+      "bands": {
+        "tight": 1,
+        "ok": 1
+      },
+      "missed": 0,
+      "extra": 0,
+      "notHeard": 0,
+      "driftMs": 32.2138837347347
+    },
+    {
+      "bar": 3,
+      "count": 2,
+      "meanMs": -0.004440625595069747,
+      "spreadMs": 0.04453004092342283,
+      "bands": {
+        "tight": 1,
+        "ok": 1
+      },
+      "missed": 0,
+      "extra": 0,
+      "notHeard": 0,
+      "driftMs": 32.044714958409145
+    }
+  ],
+  "figures": [
+    {
+      "figure": {
+        "place": "on the beat",
+        "tags": [
+          "after a long note"
+        ],
+        "cell": "even"
+      },
+      "count": 6,
+      "meanMs": 1.3129431282610515,
+      "spreadMs": 2.9831276755836313,
+      "bands": {
+        "tight": 1,
+        "ok": 1
+      },
+      "missed": 0,
+      "extra": 0,
+      "notHeard": 0
+    }
+  ],
+  "notes": [
+    32.5700689441187,
+    1373.8262574182195,
+    2699.0858798395157,
+    4032.362334097523,
+    5365.511569926108,
+    6698.844389739612,
+    8032.038036485972,
+    9365.375845512988
+  ],
+  "envelope": {
+    "rateHz": 100,
+    "levels": "yoegmpnqqpqpnomonnmmmokmlmmlklkmkjmhkjjkijiikiigiikchhjghdigiffhgfwvmhfdfgdefefeebffdceeeeccfdccdedccdecdbddebdedcddecddbecadebcddddeyriilnqqrqqopnnololnnnllmnkmjklnijjlkkikikiijiiihjfjghjfhfhhibghhfoypigddhfdfegeedfedcedeeccfdccdddddbfcbcedddcdeccbedebdddcccecdcbfcwvlijlnpopnnolnlploknmnmknmnkllmlkkmlmhmkmikjmkjiljlhjklijilikgjikhysmihhjjighijggiiifhgjfhfighefhhfffhfgegfgdfehcfcgdfbfefcdeedccddboyoggmmoopnonmnmnnnmknnnkmnnlklnlljmlmikllkjkklkikklhjilijhljkgjjkhwvnkihijhhhjiieihifhgihhfgihgfhifffhgfeehffdfgeecgefbfefccdedccdeceyrhillnnnmklkknkkmlkmmklmlklllkkljlkjkjkkhlkgljhkjiiijhhihhhihfihepypigfgeggcgfcffdeeedceecdecbeeaedcddcdcdcdcccbdcbcccccdbbdaccaccZdwvlhlkmpnknmjmmlkmlllmlllllkmljlljklkkjlkglkhkkiiikgikhiiihgiheiheiysjggffgfffffeffdeeecdfbcfbdecdecddcdccdcdbcdbbdcbcdbcdcbcbbaccZccoyogijnlmljlmkkmkkllkkljkkkjkjjjkijkijjjhjijhjhjihhihhhifhhhgfhhfggwvmieffgefgfegfdfgfbffecfeededdededddedcdcdcdbcdcaccabccYcbbabaaaZcyrhfklnmkklljmlkklklljklkjkkkjkjjkijjkhjjjhjhjhihihhhifhhigghhggggpypigfgefgfegfdfgfcgffbfeededdeeddddedceddcebcddZcdabccYccbabaaaZaawvlfXUTPMJHFCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  }
+}

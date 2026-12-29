@@ -17,7 +17,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { midi } from "@coderline/alphatab"
 import { readPhrase } from "../src/charts/phrase.ts"
-import { readWav, renderMidi, SAMPLE_RATE } from "./soundfont.ts"
+import { readWav, renderMidi, SAMPLE_RATE, SONIVOX } from "./soundfont.ts"
 
 /** Sound quieter than this is trailing silence, not the clip. */
 const SILENCE = 1e-4
@@ -39,10 +39,7 @@ try {
     const midiPath = join(scratch, `${name}.mid`)
     writeFileSync(midiPath, midiOf(tex))
     const wavPath = join(scratch, `${name}.wav`)
-    const instrument =
-      set === "pitch" && name === "chords"
-        ? join(import.meta.dir, "../node_modules/@coderline/alphatab/dist/soundfont/sonivox.sf2")
-        : soundfont
+    const instrument = set === "pitch" && name === "chords" ? SONIVOX : soundfont
     await renderMidi(midiPath, instrument, wavPath, { dry: true, gain: 1, sampleRate: SAMPLE_RATE })
     const audio = trim(readWav(readFileSync(wavPath)))
     const bytes = monoWav(audio, SAMPLE_RATE)

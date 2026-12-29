@@ -9,7 +9,13 @@
  * put them into the mic, and from the 4th to the 8th second a plucked A2 on
  * each click. The run's four bars last 8 seconds and start after the count-in,
  * so the plucks stop before its last bar, which is missed whole. The session
- * measures the phase of the file's clicks as the latency. Run with `bun run e2e:practice`; it needs /usr/bin/chromium, or
+ * measures the phase of the file's clicks as the latency: it pairs each
+ * scheduled count-in click with the file click heard in that beat's window,
+ * and which file click that is decides whether the whole take reads a click
+ * early. The file's clicks sit on that window's edge, so the take reads right
+ * only while the mic opens after the first click is scheduled; the take
+ * fixture builder (scripts/take-fixtures/run.ts) pins the phase with a lead-in
+ * instead. Run with `bun run e2e:practice`; it needs /usr/bin/chromium, or
  * CHROMIUM=<path>. SHOTS=<folder> saves screenshots at two widths.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"

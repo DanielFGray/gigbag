@@ -1,0 +1,6 @@
+{
+  "take": "strummed-chords",
+  "score": "chords.atex",
+  "scoreDigest": "b8fc6c48414f2dcbf10e5b466910e06f9ede17377f4e12f5dcc0c234571dd89e",
+  "intended": "Eight low-to-high strummed chords, strings 8 ms apart, every strum starts 30 ms late. A constant shift is the student's pulse: the report should say the pulse dragged ~30 ms, with the strums leaning late and placements near 0."
+}
