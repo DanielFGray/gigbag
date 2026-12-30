@@ -1279,6 +1279,15 @@ test("selectBars selects whole bars as a drag would, makes them the range, and k
   expect(changes).toEqual([])
 })
 
+test("the first play, which loads the sound, marks the selection again", () => {
+  const { moves, player } = barred()
+  player.selectBars({ first: 0, last: 1 })
+  moves.length = 0
+  player.play()
+  // alphaTab replaces its cursor layers with the player, and the new selection layer is empty.
+  expect(moves).toEqual(["highlight:0-400"])
+})
+
 test("selectBars ignores bars the score does not have, bars outside the drawn bars, and a score not loaded", () => {
   const fake = fakeApi()
   const early = createScorePlayer(fake.api)

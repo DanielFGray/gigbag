@@ -486,6 +486,8 @@ export function createScorePlayer(
     api.settings.player.playerMode = PlayerMode.EnabledSynthesizer
     update({ sound: "loading" })
     api.updateSettings()
+    // alphaTab replaced its cursor layers with the player, so the selection has to be marked again.
+    if (highlighted) api.highlightPlaybackRange(highlighted.start, highlighted.end)
   }
 
   const startPlay = () => {
