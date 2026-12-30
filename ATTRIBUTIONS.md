@@ -28,11 +28,12 @@ dfg.rocks and setlist both accept this condition.
 
 ## Fonts
 
-- **Bravura** by Steinberg Media Technologies: the music font that alphaTab's dist folder holds as `font/Bravura.woff2`. `src/vite.ts` serves it under `/alphatab/font/`, `src/react.tsx` preloads it, and `src/static.ts` names it in the `@font-face` of a standalone SVG. SIL Open Font License 1.1. <https://github.com/steinbergmedia/bravura>. Glyph names follow SMuFL: <https://w3c.github.io/smufl/latest/>
+- **Bravura** by Steinberg Media Technologies: the music font that alphaTab's dist folder holds as `font/Bravura.woff2`. `src/vite.ts` serves it under `/alphatab/font/`, `src/react.tsx` preloads it, `src/static.ts` names it in the `@font-face` of a standalone SVG, and `src/png.ts` draws PNG previews with `font/Bravura.otf`. SIL Open Font License 1.1. <https://github.com/steinbergmedia/bravura>. Glyph names follow SMuFL: <https://w3c.github.io/smufl/latest/>
 
 ## Libraries with conditions beyond MIT
 
 - **alphaTab** (`@coderline/alphatab` 1.9.0-dfg.5): draws and plays scores and phrases. It is the release tarball of the fork at <https://github.com/DanielFGray/alphaTab>, which holds the kit's changes to alphaTab as source commits on 1.9.0. MPL-2.0. <https://alphatab.net>
+- **resvg-js** (`@resvg/resvg-js` 2.6.2), the Node binding of resvg: draws a static score's SVG as a PNG (`src/png.ts`). MPL-2.0. <https://github.com/thx/resvg-js>, <https://github.com/linebender/resvg>
 - **ChordSheetJS** (18.0.0): parses, transposes and formats stored ChordPro in `src/charts/lyrics.ts`. GPL-2.0-only. See the license condition above. <https://github.com/martijnversluis/ChordSheetJS>
 - **diff-match-patch** (1.0.5): maps a player's marks through later chart revisions (`src/charts/follow.ts`). Apache-2.0. <https://github.com/JackuB/diff-match-patch>
 - **basic-pitch** (`@spotify/basic-pitch` 1.0.1) and its model: transcribes a finished take's notes, chords and pitch contours in the browser worker (`src/charts/pitch-worker.ts`, bundled and served by `src/vite.ts`). Apache-2.0. <https://github.com/spotify/basic-pitch-ts>
