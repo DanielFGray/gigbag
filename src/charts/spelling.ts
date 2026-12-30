@@ -336,7 +336,7 @@ export function unchanged(sounding: string, name: string): boolean {
 }
 
 /** Reads a letter A-G with an optional accidental, as a root or a slash bass. */
-function readNote(text: string, at: number): { pitchClass: PitchClass; end: number; letter: string } | null {
+export function readNote(text: string, at: number): { pitchClass: PitchClass; end: number; letter: string } | null {
   const natural = NATURALS[text[at]!]
   if (natural === undefined) return null
   let semitones = natural
@@ -353,7 +353,10 @@ function readNote(text: string, at: number): { pitchClass: PitchClass; end: numb
  * of `6/9` and the `/7` of `m6/7` name a tone, so only a note running to the end
  * of the name counts.
  */
-function findSlashBass(name: string, from: number): { pitchClass: PitchClass; at: number; letter: string } | null {
+export function findSlashBass(
+  name: string,
+  from: number,
+): { pitchClass: PitchClass; at: number; letter: string } | null {
   for (let at = from; at < name.length; at += 1) {
     if (name[at] !== "/") continue
     const note = readNote(name, at + 1)

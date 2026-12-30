@@ -310,7 +310,7 @@ export function unchanged(sounding, name) {
     return /^[A-G][#b]?5$/.test(name) && spell(sounding)?.root === next?.root;
 }
 /** Reads a letter A-G with an optional accidental, as a root or a slash bass. */
-function readNote(text, at) {
+export function readNote(text, at) {
     const natural = NATURALS[text[at]];
     if (natural === undefined)
         return null;
@@ -327,7 +327,7 @@ function readNote(text, at) {
  * of `6/9` and the `/7` of `m6/7` name a tone, so only a note running to the end
  * of the name counts.
  */
-function findSlashBass(name, from) {
+export function findSlashBass(name, from) {
     for (let at = from; at < name.length; at += 1) {
         if (name[at] !== "/")
             continue;
