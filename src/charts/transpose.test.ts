@@ -97,3 +97,13 @@ describe("names ChordSheetJS does not parse", () => {
     expect(shownInC).toEqual(["Dbm/A#", "Dbm6/9/A#"])
   })
 })
+
+describe("a natural note outside the shown key", () => {
+  // The oracle above covers the notes a key holds, such as Cb in Gb: those stay.
+  test.each([
+    { to: "Bb", written: ["B", "Bm", "B/D#", "/B"], shown: ["E", "Em", "E/G#", "/E"] },
+    { to: "F#", written: ["B", "B/D#"], shown: ["C", "C/E"] },
+  ])("is shown in $to by its plain name", ({ to, written, shown }) => {
+    expect(shownRoots(chartIn("F", written), to)).toEqual([...shown])
+  })
+})
