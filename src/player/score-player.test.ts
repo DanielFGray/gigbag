@@ -104,9 +104,9 @@ function fakeApi() {
     highlightPlaybackRange(startBeat: model.Beat, endBeat: model.Beat) {
       marked = { startBeat, endBeat }
       moves.push(`highlight:${startBeat.absolutePlaybackStart}-${endBeat.absolutePlaybackStart}`)
-      // alphaTab reports the beats in playback order, and nothing for a one-beat highlight.
+      // alphaTab reports the beats in playback order.
       const [first, last] = [startBeat, endBeat].sort((a, b) => a.absolutePlaybackStart - b.absolutePlaybackStart)
-      api.playbackRangeHighlightChanged.emit(startBeat === endBeat ? {} : { startBeat: first!, endBeat: last! })
+      api.playbackRangeHighlightChanged.emit({ startBeat: first!, endBeat: last! })
     },
     // Like alphaTab, the highlight's beats become the ticks of the range, in order.
     applyPlaybackRangeFromHighlight() {
