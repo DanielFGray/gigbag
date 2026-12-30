@@ -44,8 +44,9 @@ function glidesOf(onset) {
         for (let part = note; part !== null; part = nextPart(part)) {
             // What plays past the run's end asks for a pitch the click stops before
             // it is due. A jump can sound the same written chain again inside the
-            // run, so the onset carries the beats due on its own pass.
-            if (part !== note && !onset.due.has(part.beat))
+            // run, so the onset carries when each beat plays before the run ends,
+            // and the instance at or after the onset's own tick is its pass.
+            if (part !== note && !onset.due.get(part.beat)?.some((tick) => tick >= onset.tick))
                 break;
             const at = part.realValueWithoutHarmonic;
             if (continuesSlide(part) && !part.isTieDestination)

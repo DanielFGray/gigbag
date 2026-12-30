@@ -26,12 +26,13 @@ export type ScoreOnset = {
      */
     readonly durationMs: number;
     /**
-     * The written beats that play from this onset until the run ends, on the
-     * pass this onset is played in. A jump or an alternate ending can sound a
-     * written bar again inside the run, so what plays past the end is decided
-     * per pass, not per written bar.
+     * The played ticks before the run's end at which each written beat of the
+     * track plays, keyed by beat, each list ascending. One map per call, shared
+     * by the onsets. A jump or an alternate ending can sound a written bar
+     * again inside the run, so a glide's destination is judged on the pass it
+     * is due in: its beat's first tick at or after the onset's `tick`.
      */
-    readonly due: ReadonlySet<model.Beat>;
+    readonly due: ReadonlyMap<model.Beat, ReadonlyArray<number>>;
     /** The written beats these notes come from: one per voice and staff that plays here. */
     readonly beats: ReadonlyArray<model.Beat>;
     /**

@@ -65,16 +65,17 @@ export function scoreOnsets(score, options) {
             });
         }
     }
-    // The onsets ascend in `tick`, so each due set begins where the previous one's window ended.
-    let windowStart = 0;
-    return onsets.map((onset) => {
-        while (windowStart < beatStarts.length && beatStarts[windowStart].at < onset.tick)
-            windowStart++;
-        const due = new Set();
-        for (let k = windowStart; k < beatStarts.length; k++)
-            due.add(beatStarts[k].beat);
-        return { ...onset, due };
-    });
+    // One map for the whole run: each due check is a lookup in it, so the cost
+    // grows with the run's beats, not with each onset's share of them.
+    const due = new Map();
+    for (const { beat, at } of beatStarts) {
+        const ticks = due.get(beat);
+        if (ticks === undefined)
+            due.set(beat, [at]);
+        else
+            ticks.push(at);
+    }
+    return onsets.map((onset) => ({ ...onset, due }));
 }
 /** Onsets that the listener hears as one note, in time order: each within MERGE_SECONDS of the group's first. */
 export function attackGroups(written) {
