@@ -4,25 +4,14 @@
  * edits serve both. Rows count from 1 at the top.
  */
 import { importer, model, Settings } from "@coderline/alphatab"
+import { KIT } from "../drums.ts"
 
 export type Row =
   /** `string` counts as alphaTab's model does: 1 is the lowest. */
   | { readonly _tag: "String"; readonly name: string; readonly string: number }
   | { readonly _tag: "Piece"; readonly name: string; readonly articulation: model.InstrumentArticulation }
 
-/** The pieces a drum staff always offers: the name shown, and the name alphaTex reads. */
-const KIT = [
-  ["Crash", "crashhighhit"],
-  ["Ride", "ridemiddle"],
-  ["Hi-hat", "hihatclosed"],
-  ["Open hat", "hihatopen"],
-  ["Tom 1", "hightomhit"],
-  ["Tom 2", "midtomhit"],
-  ["Snare", "snarehit"],
-  ["Floor tom", "lowtomhit"],
-  ["Kick", "kickhit"],
-  ["Hat pedal", "pedalhihathit"],
-] as const
+/** The pieces a drum staff always offers come from the shared kit table. */
 
 /**
  * A name for each other piece a file can play, by articulation number. alphaTab's
@@ -118,7 +107,7 @@ const OTHER_PIECES: Readonly<Record<number, string>> = {
 
 /** alphaTab does not export its articulation table, so it is read from a text that names each piece of the kit. */
 function kit(): ReadonlyArray<{ readonly name: string; readonly articulation: model.InstrumentArticulation }> {
-  return (loaded ??= KIT.map(([name, tex]) => {
+  return (loaded ??= Object.values(KIT).map(({ name, tex }) => {
     const score = importer.ScoreLoader.loadAlphaTex(
       `\\track "Drums" \\instrument percussion \\articulation defaults ${tex}.4 |`,
       new Settings(),

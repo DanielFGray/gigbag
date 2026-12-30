@@ -1,98 +1,75 @@
 # Drum exercises
 
 `src/exercises.ts` (`gigbag.js/exercises`) writes drum exercises as typed values
-and turns them into alphaTex that alphaTab reads back. The values are Effect
-Schema definitions, so the same names describe the TypeScript types and validate
-data at a boundary.
+and turns them into alphaTex that alphaTab reads back. Decided with the user
+2026-11-16: drums first, the model later becomes the "insert exercise" tools of
+the Guitar Pro-style editor. The values are Effect Schema definitions, so the
+same names describe the TypeScript types and validate data at a boundary; the
+kit pieces they name live in one table, `src/drums.ts`, which the editor's
+`src/editor/rows.ts` also reads.
 
-## Model
+## The model in music terms
 
-- `Hand` is `R` or `L`; `Limb` is `RH`, `LH`, `RF`, or `LF`. `LIMB_PAIRS` holds
-  the six pairs of limbs a sticking can be played between; the first limb plays
-  R and the second plays L.
-- `Voice` names the ten pieces in alphaTab's default percussion map. `LimbVoices`
-  maps each limb to a voice, defaulting to hands on the snare, right foot on the
-  kick, and left foot on the pedal hi-hat.
-- `Stroke` is a sticking hand, an accent flag, a grace (`none`, `flam`, `drag`)
-  and a diddle flag. `stroke()` fills the defaults. A flam is one grace stroke
-  and a drag is two; a diddle plays the slot as two strokes of the same hand with
-  the accent on the first.
-- `sticking(text)` spells a sticking string: `R` and `L` are strokes, `-` is a
-  rest, and whitespace is ignored.
-- `Subdivision` names the slot value: quarters, eighths, sixteenths,
-  thirty-seconds, eighth-triplets and sixteenth-triplets. `Pattern` is a
-  subdivision and one slot per position, each a stroke or null for a rest.
-  `repeat(pattern, times)` extends the slots end to end.
-- `Meter` is a positive integer numerator and denominator; `Exercise` is a
-  title, a positive tempo in quarter notes per minute, a meter, one pattern per
-  bar, a `LimbPair`, and `LimbVoices`. `exercise()` fills in 4/4, `RH+LH`, and
-  the default voices.
+A **stroke** is one hit: a sticking letter (`R` or `L`), optionally the limb or
+kit piece it plays instead of its hand's mapped piece, an accent, a grace
+(`flam` or `drag`) and a diddle. The sticking letter is what the score's lyrics
+spell, what `invert` swaps, and which hand plays the grace strokes; the named
+piece is what sounds. A flam is two strokes on one drum — the grace stroke
+plays the piece its main stroke plays, with the opposite hand's letter.
 
-## Transforms
+A **pattern** puts strokes on a subdivision (quarters to thirty-seconds,
+eighth- and sixteenth-triplets), one slot per position, null for a rest. An
+**exercise** is a title and tempo, one meter, one pattern per bar, and how the
+sticking maps onto limbs and kit voices: a limb pair (the first limb plays R,
+the second L) and a voice per limb. The meter is restricted to what alphaTab's
+alphaTex reader accepts — numerators 1 to 32, power-of-two denominators — so a
+decoded exercise cannot describe a score alphaTab refuses.
 
-All transforms return new patterns or exercises and leave their input alone.
+Sticking is a separate fact from the limb mapping on purpose: the sticking
+stays R/L-legible while the same pattern is replayed on another limb pair (or
+re-voiced), and one owner per fact keeps the mapping in one place (`limbs` +
+`voices`) instead of on every stroke.
 
-- `rotate(pattern, by)` moves the first `by` slots to the end (a left rotation);
-  negative values rotate the other way. In the rudimental-permutation figures,
-  `Fig. 1` rotated by one gives `Fig. 2`.
-- `invert(pattern)` swaps R and L on every stroke; rests stay rests and each
-  stroke keeps its ornaments.
-- `displaceAccent(pattern, by)` moves every accent forward `by` strokes among
-  the pattern's strokes, wrapping past the end. Rests are skipped and stay
-  unaccented.
-- `mapLimbs(exercise, limbs, voices?)` plays the same sticking with another limb
-  pair. Voices given here override just those limbs; unlisted limbs keep the
-  exercise's voice.
+## The transforms
 
-## alphaTex writer
+`rotate` moves slots, `invert` swaps R and L (a stroke naming a limb inverts
+into the opposite limb — hands with hands, feet with feet; a stroke naming a
+kit piece keeps the piece and only its letter swaps), `displaceAccent` moves
+the accent flags among the strokes, skipping rests, and `mapLimbs` re-voices
+the exercise with another limb pair. All are pure; hand strokes and limb
+strokes follow the exercise's mapping, so `mapLimbs` re-voices them, while
+strokes that name a kit piece keep that piece.
 
-`toAlphaTex(exercise)` writes one percussion track, named `Snare` when every
-used voice is the snare and `Drums` otherwise. It has:
+## The alphaTex writer
 
-- `\title` with a quoted, escaped title, `\tempo` in quarter notes per minute,
-  `\instrument percussion`, `\clef neutral`, and `\articulation defaults`.
-- `\lyrics` with one R or L per sounding beat in order: grace beats, each diddle
-  hit, and main strokes. Rests contribute no chunk; alphaTab skips rests in the
-  same order.
-- One bar per pattern, separated by `|`. Non-4/4 meters start the first bar with
-  `\ts numerator denominator`; 4/4 uses alphaTab's default.
-- Slots as alphaTab beat values from the subdivision table. A rest is `r`.
-  Tuplet beats carry `{tu n}` using alphaTab's default denominator (`3` maps to
-  3:2, `6` maps to 6:4). Sixteenth-triplets write `.16{tu 3}`, so they read as
-  sixteenth triplets rather than sextuplets.
-- A diddle splits one slot into two hits of half the slot value: the alphaTex
-  duration doubles and a tuplet numerator doubles with it, keeping alphaTab's
-  default denominator. The first hit carries the accent.
-- An accent writes `{ac}` on the note (`SnareHit{ac}.16`). A flam writes one
-  before-beat grace beat of the opposite hand, and a drag writes two, each with
-  `{gr}` (`SnareHit.8{gr}`). alphaTab normalizes grace beat durations itself.
+`toAlphaTex` writes one percussion track (`Snare` when only the snare sounds,
+`Drums` otherwise) with the sticking in `\lyrics`: one R or L per sounding
+beat, in order — grace beats, each diddle hit, main strokes. Rests contribute
+no lyric chunk because alphaTab skips rests in the same order, so a chunk on a
+rest would shift every later sticking letter.
 
-The writer validates the whole exercise before writing: an exercise needs at
-least one bar, a bar must have exactly the slots its meter and subdivision need,
-and the meter must divide evenly into those slots. Otherwise it throws an error
-naming the bar and counts, instead of writing alphaTex alphaTab would reject.
+Tuplets stay 3:2 through a diddle: three in the time of two at any note value,
+so halving a note inside a triplet only halves its note value and the group
+around it stays a complete three. Writing a doubled tuplet numerator instead
+mixes 6-groups with the neighbouring 3-groups, which alphaTab draws as a
+different tuplet.
+
+The writer reads its whole input against the `Exercise` schema first (house
+rule: failures are typed tagged errors — `StickingError`, `RepeatError`,
+`RotateError`, `DisplaceError`, `AlphaTexError`), then refuses to write when an
+exercise has no bar, a bar does not fill its meter exactly, or the meter
+cannot be filled evenly with a bar's subdivision. The bar-fills-meter rule
+lives in the writer because it needs per-bar slot arithmetic and names the
+failing bar; owning it in the schema too would run the same arithmetic twice.
 
 ## Where the next change goes
 
-Each concern has one table, so a new value is added there and derived everywhere
-else:
+Each concern has one table, so a new value is added there and derived
+everywhere else:
 
-- A new kit voice edits `VOICES` and `VOICE_ARTICULATION`.
+- A new kit piece adds one row to `src/drums.ts` (`VOICES`, the editor row
+  name, the alphaTex articulation name); nothing else edits.
 - A new subdivision edits `SUBDIVISIONS` and `SUBDIVISION_INFO` (slots per
   quarter, alphaTex duration, optional tuplet numerator).
-- A new limb pairing edits `LIMB_PAIRS` and `PAIR_LIMBS`, and the schema types
+- A new limb pairing edits `LIMB_PAIRS` and `PAIR_LIMBS`; the schema types
   follow from the literals.
-
-## Tests
-
-`src/exercises.test.ts` generates the rudimental-permutations examples and
-reads every written exercise back through alphaTab:
-
-- the single paradiddle rotations as figures 1 to 8, each repeated twice to fill
-  a 4/4 bar;
-- the three displaced-accent scores (single strokes, double strokes, single
-  paradiddles), with accents moved 0 to 3 sixteenths across four bars;
-- all six limb pairings with default and distinct kit voices, plus all ten kit
-  voices;
-- ornaments, diddles, rests, tuplets, non-4/4 meters, escaped titles, pure
-  transform behavior, and the writer's rejections.
