@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test"
 import { exporter, importer, Settings } from "@coderline/alphatab"
+import { importPasted } from "./lyrics.ts"
 import { chartFromScore } from "./score-chart.ts"
 
 /** The score as a player's upload gives it: alphaTex written as a Guitar Pro 7 file and read back. */
@@ -299,6 +300,19 @@ describe("chartFromScore", () => {
     )?.text
   }
 
+  it("keeps a section named like a chord as a section in the stored chart", () => {
+    expect(importPasted(sections("G", "C")!)).toBe(
+      [
+        "{start_of_verse: A}",
+        "[|]  [G]      [|]",
+        "{end_of_verse}",
+        "{start_of_verse: B}",
+        "[|]  [C]      [|]",
+        "{end_of_verse}",
+      ].join("\n"),
+    )
+  })
+
   it("leaves the chords after a section header to that section, restated", () => {
     expect(sections("C G", "G G C G")).toBe("[A]\n| C     | G     |\n[B]\n| G     |       | C     | G     |")
     expect(sections("G G", "G G")).toBe("[A]\n| G     |       |\n[B]\n| G     |       |")
@@ -319,5 +333,24 @@ describe("chartFromScore", () => {
 
   it("is null for a score with no chords and no lyrics", () => {
     expect(chartFromScore(upload(`. \\track "Guitar" r.1 | r.1 |`))).toBeNull()
+  })
+
+  it("writes the author's `7M` names so importPasted still reads the rows as chords", () => {
+    const chart = chartFromScore(
+      upload(`
+        \\title "Majors"
+        .
+        \\track "Guitar"
+        \\chord "F7M" 1 3 1 2 1 x
+        \\chord "B7M" x 2 3 1 2 x
+        \\section "Verse" r.1 {ch "F7M"} | r.1 {ch "B7M"} |
+      `),
+    )!
+    expect(chart.text).toBe("[Verse]\n| F7M   | B7M   |")
+    // The whole point of the form: the app stores the text through importPasted,
+    // which must read the bar row as chords, not as lyric text.
+    expect(importPasted(chart.text, chart.key)).toBe(
+      "{key: F}\n{start_of_verse: Verse}\n[|]  [F7M]      [|]  [B7M]      [|]\n{end_of_verse}",
+    )
   })
 })

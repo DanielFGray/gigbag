@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
+import { nameChord } from "./chord-name.ts"
 import { addSection, anchorText, parseDoc, renameSection, serializeDoc } from "./doc.ts"
 import {
   chartChords,
   exportChords,
+  guessKey,
   importPasted,
+  isChordLine,
   isChordName,
   isTabLine,
   renderLyrics,
@@ -110,6 +113,96 @@ describe("importPasted", () => {
 
   test("escapes ChordPro syntax in lyrics", () => {
     expect(importPasted("G\nHello [world]", "G")).toContain("Hello (world)")
+  })
+
+  test("reads the author's `7M` names as chords", () => {
+    // The spelling Guitar Pro files carry for a major seventh: the M after the number.
+    for (const name of ["F7M", "B7M", "F7M(9)", "F#7M/E", "F7maj", "Am7M", "F7M9"]) {
+      expect(isChordLine(name), name).toBe(true)
+    }
+    // The marker only follows a number, so an ordinary word stays a lyric line.
+    for (const word of ["Emma", "Ama", "Ema", "Gma", "Dma", "Cma", "Fma", "Amma"]) {
+      expect(isChordLine(word), word).toBe(false)
+    }
+    expect(importPasted("Emma\nla la la la", "G")).toBe("{key: G}\nEmma\nla la la la")
+    // A chord-only row stays a chord-only line, and a row over lyrics is paired with them.
+    expect(importPasted("| F7M     | B7M     |", "G")).toBe("{key: G}\n[|]  [F7M]        [|]  [B7M]        [|]")
+    expect(renderLyrics(importPasted("F7M B7M\naaa baa", "G")).flat()).toEqual([
+      expect.objectContaining({ kind: "pair", chord: "F7M", lyric: "aaa " }),
+      expect.objectContaining({ kind: "pair", chord: "B7M", lyric: "baa" }),
+    ])
+  })
+
+  test("reads the names the kit's other spellings use", () => {
+    // Every name nameChord gives three to five notes over a low C.
+    const above = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    const stacks = above.reduce<Array<Array<number>>>(
+      (all, step) => [...all, ...all.filter((notes) => notes.length < 5).map((notes) => [...notes, 48 + step])],
+      [[48]],
+    )
+    const given = new Set(stacks.flatMap((notes) => nameChord(notes) ?? []))
+    for (const name of ["Cm(maj7)", "C6/9", "Am7/C"]) expect(given).toContain(name)
+    for (const name of given) expect(isChordLine(name), name).toBe(true)
+    // The symbols and words charts and songbooks use, which spell reads too.
+    for (const name of [
+      "F+",
+      "F7+",
+      "F°",
+      "F°7",
+      "Fø",
+      "FΔ",
+      "F-7",
+      "FMaj7",
+      "Fmi7",
+      "Fm(maj7)",
+      "F6/9",
+      "F7/9",
+      "Fm7/9",
+      "F(add9)",
+      "Fm(add9)",
+      "F(no3)",
+      "(F7M)",
+      "(G)",
+      "F-",
+      "Dmi",
+      "Fo7",
+      "Fma7",
+      "FmM7",
+      "FmMaj7",
+      "Fm(M7)",
+      "Fm(7M)",
+      "F(7M)",
+      "Fmmaj7",
+      "F+M7",
+      "F-Δ7",
+      "F7(b9b13)",
+      "F7(b9/b13)",
+      "(F7M(9) C7(9))",
+      // Names whose numbers spell knows no tone for.
+      "C7b6",
+      "Cadd6",
+    ]) {
+      expect(isChordLine(name), name).toBe(true)
+    }
+    // The words those same letters make stay lyric text.
+    for (const word of [
+      "Ami",
+      "Go",
+      "Do",
+      "Bo",
+      "Add",
+      "Fade",
+      "Bad",
+      "Dad",
+      "Came",
+      "Domino",
+      "Ebb",
+      "Do-o-o",
+      "Go,",
+      "A,",
+    ]) {
+      expect(isChordLine(word), word).toBe(false)
+    }
   })
 })
 
@@ -329,6 +422,31 @@ describe("paste round trip", () => {
   })
 })
 
+describe("pasted text the chart parser would read as syntax", () => {
+  const words = (stored: string) =>
+    renderLyrics(stored)
+      .flat()
+      .map((i) => (i.kind === "pair" ? i.lyric : ""))
+      .join("")
+
+  test("'#' and a trailing backslash in lyrics are drawn, not read as a comment or an escape", () => {
+    const stored = importPasted("G        C\nSong #2 is in C# minor\nand/or \\", "G")
+    expect(words(stored)).toBe("Song ♯2 is in C♯ minorand/or ∖")
+    expect(importPasted(exportChords(stored), "G")).toBe(stored)
+  })
+
+  test("a bracketed repeat mark is words, not a section", () => {
+    expect(importPasted("[x2]\n[N.C.]")).toBe("(x2)\n(N.C.)")
+  })
+
+  test("bracketed text that names a chord survives a copy and paste", () => {
+    for (const pasted of ["[A]\nWords", "G\n[A] (x2)\nWords", "[F#m]\nWords"]) {
+      const stored = importPasted(pasted, "G")
+      expect(importPasted(exportChords(stored), "G")).toBe(stored)
+    }
+  })
+})
+
 describe("round trip from doc edits", () => {
   test("addSection then rename to 'Chorus' keeps anchor text", () => {
     const base = parseDoc("{key: G}\n[G]Amazing grace\n[C]How sweet")
@@ -375,7 +493,48 @@ describe("isChordName", () => {
     for (const name of ["F#m7", "C/E", "Bb", "Dsus4", "Am(add9)", "N.C.", "NC"]) expect(isChordName(name)).toBe(true)
   })
 
+  test("accepts the chord names ChordSheetJS does not parse", () => {
+    for (const name of ["C6/9", "F7(b9/b13)", "C6/9/E", "F6/9/Bbb"]) expect(isChordName(name), name).toBe(true)
+  })
+
   test("refuses names that would change the line around them or are not chords", () => {
-    for (const name of ["", "A]B", "A B", "[C", "A\nB", "A\tB", "xyz!"]) expect(isChordName(name)).toBe(false)
+    for (const name of [
+      "",
+      "A]B",
+      "A B",
+      "[C",
+      "A\nB",
+      "A\tB",
+      "xyz!",
+      "(G",
+      "C6/9)",
+      "F(",
+      "F7(",
+      "F6/9(",
+      "F)(9",
+      "|",
+      "x2",
+    ])
+      expect(isChordName(name)).toBe(false)
+  })
+})
+
+describe("guessKey", () => {
+  test("reads a parenthesized extension, which the closing bracket belongs to", () => {
+    expect(guessKey("F7M(9) Bb7M(9) C7(9) F7M(9)")).toBe("F")
+    expect(guessKey("F7M Bb7M C7 F7M")).toBe("F")
+    expect(guessKey("F6/9 Bb6/9 C7 F6/9")).toBe("F")
+  })
+
+  test("counts a chord wrapped in parentheses, which the player may leave out", () => {
+    expect(guessKey("(F7M) (Bb7M) (C7) (F7M)")).toBe("F")
+    expect(guessKey("(G) (G)")).toBe("G")
+    // The brackets may hold a group: without F and its C the key would read as Bb.
+    expect(guessKey("(F Bb C F)")).toBe("F")
+  })
+
+  test("counts a chord whose numbers name no tone the kit knows", () => {
+    // Without the two C chords, F and G alone read as F.
+    expect(guessKey("Cadd6 F G Cadd6")).toBe("C")
   })
 })

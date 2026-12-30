@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from "react"
 import { preload } from "react-dom"
-import { ALPHATAB_BASE } from "./index.ts"
+import { alphaTabPath } from "./index.ts"
 import { staticScoreCss, staticScoreHtml, type StaticScore } from "./static.ts"
 
 export interface StaticScoreFrameProps {
@@ -33,7 +33,7 @@ export interface StaticScoreFrameProps {
 export function StaticScoreFrame({
   score,
   playerReady,
-  fontDirectory = `${ALPHATAB_BASE}font/`,
+  fontDirectory = `${alphaTabPath()}font/`,
   children,
 }: StaticScoreFrameProps) {
   preload(`${fontDirectory}Bravura.woff2`, { as: "font", type: "font/woff2", crossOrigin: "anonymous" })

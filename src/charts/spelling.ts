@@ -135,10 +135,11 @@ function readSuffix(suffix: string): Suffix | null {
   let augmented = false
   let minor = false
   let power = false
-  // `maj`, `ma`, `M` and `j` only say which 7th a following 7, 9, 11 or 13 takes.
-  // A name that names no such tone after them is a plain major triad.
+  // `maj`, `ma`, `M` and `j` only say which 7th a 7, 9, 11 or 13 takes, and a
+  // name may put the number first (`7M`) or the marker first (`M7`), so which
+  // 7th it is is known only once the whole name has been read.
   let naturalSeventh = false
-  let seventh: number | null = null
+  let seventhWanted = false
   // A bare 2 on an unnamed triad leaves the 3rd to the shape, but the shape may hold it.
   let thirdReleased = false
 
@@ -151,8 +152,7 @@ function readSuffix(suffix: string): Suffix | null {
     if (degree === 5) fifthAltered = true
   }
   const readSeventh = () => {
-    if (seventh !== null) return
-    seventh = diminished ? 9 : naturalSeventh ? 11 : 10
+    seventhWanted = true
   }
 
   let at = 0
@@ -269,7 +269,7 @@ function readSuffix(suffix: string): Suffix | null {
         break
       case "9":
         // A 9 that arrives after a 6 is the other half of a sixth chord, which has no 7th.
-        if (seventh === null && !tones.has(13)) readSeventh()
+        if (!seventhWanted && !tones.has(13)) readSeventh()
         extensions.add(9)
         readTone(9, DEGREE[9], true)
         break
@@ -309,7 +309,7 @@ function readSuffix(suffix: string): Suffix | null {
   if (third === null) tones.delete(3)
   // A sus tone stands in the 3rd's own slot, so the 3rd keeps its place off the map.
   else if (susDegree === null) tones.set(3, third)
-  if (seventh !== null) readTone(7, seventh, true)
+  if (seventhWanted) readTone(7, diminished ? 9 : naturalSeventh ? 11 : 10, true)
 
   // A dominant 11 may drop its 3rd: the 11th is a half step above it, an octave
   // up, and players leave the 3rd out to avoid the clash. A minor 11 has no clash.
@@ -336,7 +336,7 @@ export function unchanged(sounding: string, name: string): boolean {
 }
 
 /** Reads a letter A-G with an optional accidental, as a root or a slash bass. */
-function readNote(text: string, at: number): { pitchClass: PitchClass; end: number; letter: string } | null {
+export function readNote(text: string, at: number): { pitchClass: PitchClass; end: number; letter: string } | null {
   const natural = NATURALS[text[at]!]
   if (natural === undefined) return null
   let semitones = natural
@@ -353,7 +353,10 @@ function readNote(text: string, at: number): { pitchClass: PitchClass; end: numb
  * of `6/9` and the `/7` of `m6/7` name a tone, so only a note running to the end
  * of the name counts.
  */
-function findSlashBass(name: string, from: number): { pitchClass: PitchClass; at: number; letter: string } | null {
+export function findSlashBass(
+  name: string,
+  from: number,
+): { pitchClass: PitchClass; at: number; letter: string } | null {
   for (let at = from; at < name.length; at += 1) {
     if (name[at] !== "/") continue
     const note = readNote(name, at + 1)

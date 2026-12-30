@@ -12,11 +12,25 @@ export function scoreOnsets(score, options) {
     const { track } = options;
     const slurred = beatsUnderSlurs(score.tracks[track]);
     const onsets = [];
+    const endMs = time(slices[to].end);
+    /** Each written beat of the track at the played tick it starts on, in play order; all of them before the run's end. */
+    const beatStarts = [];
     // A grace note before a bar's first beat sounds in the previous bar's slice:
     // look one slice either side, and keep the onsets whose beats belong to the run.
     for (let i = Math.max(0, from - 1); i <= Math.min(slices.length - 1, to + 1); i++) {
         const slice = slices[i];
         for (const beatSlice of beatSlicesOf(slice)) {
+            if (i <= to) {
+                for (const item of beatSlice.highlightedBeats) {
+                    // A beat still ringing from before is listed with its own earlier
+                    // start, and was recorded in the slice it starts in.
+                    if (trackOf(item.beat) === track &&
+                        item.playbackStart >= beatSlice.start &&
+                        item.playbackStart < beatSlice.end) {
+                        beatStarts.push({ beat: item.beat, at: slice.start + item.playbackStart });
+                    }
+                }
+            }
             const beats = beatSlice.highlightedBeats.map((item) => item.beat).filter((beat) => trackOf(beat) === track);
             const home = beats.some((beat) => beat.voice.bar.index !== slice.masterBar.index) ? i + 1 : i;
             if (beats.length === 0 || home < from || home > to)
@@ -29,10 +43,11 @@ export function scoreOnsets(score, options) {
                 continue;
             const first = Math.min(...notes.map((note) => note.start));
             const starting = startingNotes(beatSlice).filter((note) => trackOf(note.beat) === track);
+            const atMs = time(first);
             onsets.push({
-                atMs: time(first),
+                atMs,
                 pitches: [...new Set(notes.map((note) => note.key))].sort((a, b) => a - b),
-                durationMs: Math.max(...notes.map((note) => time(note.start + note.length) - time(note.start))),
+                durationMs: Math.min(Math.max(...notes.map((note) => time(note.start + note.length) - time(note.start))), endMs - atMs),
                 beats,
                 // None starts here when alphaTab re-strikes a held note (a trill, a tremolo): those are attacks.
                 legato: starting.length > 0 && starting.every((note) => isLegato(note, slurred)),
@@ -41,7 +56,17 @@ export function scoreOnsets(score, options) {
             });
         }
     }
-    return onsets;
+    // One map for the whole run: each due check is a lookup in it, so the cost
+    // grows with the run's beats, not with each onset's share of them.
+    const due = new Map();
+    for (const { beat, at } of beatStarts) {
+        const ticks = due.get(beat);
+        if (ticks === undefined)
+            due.set(beat, [at]);
+        else
+            ticks.push(at);
+    }
+    return onsets.map((onset) => ({ ...onset, due }));
 }
 /** Onsets that the listener hears as one note, in time order: each within MERGE_SECONDS of the group's first. */
 export function attackGroups(written) {

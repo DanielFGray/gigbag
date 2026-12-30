@@ -39,6 +39,9 @@ describe("spell", () => {
   test("a seventh chord must hold its 7th", () => {
     expect(spell("C7")).toMatchObject({ root: 0, bass: 0, required: [0, 4, 10], optional: [7] })
     expect(spell("Cmaj7")).toMatchObject({ root: 0, bass: 0, required: [0, 4, 11], optional: [7] })
+    // The number may also come first: the `7M` Guitar Pro files write for a major seventh.
+    expect(spell("C7M")).toMatchObject({ root: 0, bass: 0, required: [0, 4, 11], optional: [7] })
+    expect(spell("C7maj")).toMatchObject({ root: 0, bass: 0, required: [0, 4, 11], optional: [7] })
     expect(spell("Cm7")).toMatchObject({ root: 0, bass: 0, required: [0, 3, 10], optional: [7] })
     expect(spell("Cm(ma7)")).toMatchObject({ root: 0, bass: 0, required: [0, 3, 11], optional: [7] })
     expect(spell("Cmi7")).toMatchObject({ root: 0, bass: 0, required: [0, 3, 10], optional: [7] })

@@ -1,6 +1,12 @@
 export declare const ALPHATAB_PACKAGE = "@coderline/alphatab";
-/** Where the Vite plugin serves alphaTab's fonts, sound font and UMD script. */
+/** Where the Vite plugin serves alphaTab's fonts, sound font and UMD script, under the app's Vite `base`. */
 export declare const ALPHATAB_BASE = "/alphatab/";
+/**
+ * The path the page asks for those files at: `ALPHATAB_BASE` under the app's
+ * Vite `base`, which Vite writes into `import.meta.env`. It is `/` where Vite
+ * did not build or serve this module.
+ */
+export declare const alphaTabPath: () => string;
 export interface AlphaTabAssetUrls {
     readonly scriptFile: string;
     readonly fontDirectory: string;

@@ -19,8 +19,20 @@ export type ScoreOnset = {
     readonly atMs: number;
     /** The MIDI keys that start here, low to high. */
     readonly pitches: ReadonlyArray<number>;
-    /** How long the longest of them sounds, in ms at the practice speed; a tie lengthens it. */
+    /**
+     * How long the longest of them sounds, in ms at the practice speed; a tie
+     * lengthens it. Cut at the run's end: a note of the run's last bar that
+     * rings on into the next bar sounds only as long as the click does.
+     */
     readonly durationMs: number;
+    /**
+     * The played ticks before the run's end at which each written beat of the
+     * track plays, keyed by beat, each list ascending. One map per call, shared
+     * by the onsets. A jump or an alternate ending can sound a written bar
+     * again inside the run, so a glide's destination is judged on the pass it
+     * is due in: its beat's first tick at or after the onset's `tick`.
+     */
+    readonly due: ReadonlyMap<model.Beat, ReadonlyArray<number>>;
     /** The written beats these notes come from: one per voice and staff that plays here. */
     readonly beats: ReadonlyArray<model.Beat>;
     /**

@@ -58,10 +58,18 @@ try {
   await page.waitForFunction(() => document.querySelector("[data-part=cursor]") !== null, null, { timeout: 20_000 })
 
   const status = () => page.textContent("[data-part=status]")
-  const statusIs = (text: string) =>
-    page.waitForFunction((wanted) => document.querySelector("[data-part=status]")?.textContent === wanted, text, {
-      timeout: 5000,
-    })
+  /** A timeout names the status it found, which tells a dropped touch from one that landed elsewhere. */
+  const statusIs = async (text: string) => {
+    try {
+      await page.waitForFunction(
+        (wanted) => document.querySelector("[data-part=status]")?.textContent === wanted,
+        text,
+        { timeout: 5000 },
+      )
+    } catch (cause) {
+      throw new Error(`the status is "${await status()}", expected "${text}"`, { cause })
+    }
+  }
   const key = (name: string) =>
     page.getByRole("toolbar", { name: "Entry pad" }).getByRole("button", { name, exact: true })
   const press = async (name: string) => key(name).tap()

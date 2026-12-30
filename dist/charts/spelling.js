@@ -104,10 +104,11 @@ function readSuffix(suffix) {
     let augmented = false;
     let minor = false;
     let power = false;
-    // `maj`, `ma`, `M` and `j` only say which 7th a following 7, 9, 11 or 13 takes.
-    // A name that names no such tone after them is a plain major triad.
+    // `maj`, `ma`, `M` and `j` only say which 7th a 7, 9, 11 or 13 takes, and a
+    // name may put the number first (`7M`) or the marker first (`M7`), so which
+    // 7th it is is known only once the whole name has been read.
     let naturalSeventh = false;
-    let seventh = null;
+    let seventhWanted = false;
     // A bare 2 on an unnamed triad leaves the 3rd to the shape, but the shape may hold it.
     let thirdReleased = false;
     const readTone = (degree, semitones, held) => {
@@ -121,9 +122,7 @@ function readSuffix(suffix) {
             fifthAltered = true;
     };
     const readSeventh = () => {
-        if (seventh !== null)
-            return;
-        seventh = diminished ? 9 : naturalSeventh ? 11 : 10;
+        seventhWanted = true;
     };
     let at = 0;
     while (at < suffix.length) {
@@ -241,7 +240,7 @@ function readSuffix(suffix) {
                 break;
             case "9":
                 // A 9 that arrives after a 6 is the other half of a sixth chord, which has no 7th.
-                if (seventh === null && !tones.has(13))
+                if (!seventhWanted && !tones.has(13))
                     readSeventh();
                 extensions.add(9);
                 readTone(9, DEGREE[9], true);
@@ -285,8 +284,8 @@ function readSuffix(suffix) {
     // A sus tone stands in the 3rd's own slot, so the 3rd keeps its place off the map.
     else if (susDegree === null)
         tones.set(3, third);
-    if (seventh !== null)
-        readTone(7, seventh, true);
+    if (seventhWanted)
+        readTone(7, diminished ? 9 : naturalSeventh ? 11 : 10, true);
     // A dominant 11 may drop its 3rd: the 11th is a half step above it, an octave
     // up, and players leave the 3rd out to avoid the clash. A minor 11 has no clash.
     const thirdRequired = third !== null && !thirdReleased && !(extensions.has(11) && !minor);
@@ -311,7 +310,7 @@ export function unchanged(sounding, name) {
     return /^[A-G][#b]?5$/.test(name) && spell(sounding)?.root === next?.root;
 }
 /** Reads a letter A-G with an optional accidental, as a root or a slash bass. */
-function readNote(text, at) {
+export function readNote(text, at) {
     const natural = NATURALS[text[at]];
     if (natural === undefined)
         return null;
@@ -328,7 +327,7 @@ function readNote(text, at) {
  * of `6/9` and the `/7` of `m6/7` name a tone, so only a note running to the end
  * of the name counts.
  */
-function findSlashBass(name, from) {
+export function findSlashBass(name, from) {
     for (let at = from; at < name.length; at += 1) {
         if (name[at] !== "/")
             continue;

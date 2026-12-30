@@ -22,9 +22,17 @@
       "types": "./dist/render.d.ts",
       "default": "./dist/render.js"
     },
+    "./png": {
+      "types": "./dist/png.d.ts",
+      "default": "./dist/png.js"
+    },
     "./static": {
       "types": "./dist/static.d.ts",
       "default": "./dist/static.js"
+    },
+    "./exercises": {
+      "types": "./dist/exercises.d.ts",
+      "default": "./dist/exercises.js"
     },
     "./charts/*": {
       "types": "./dist/charts/*.d.ts",
@@ -71,7 +79,7 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
-    "@coderline/alphatab": "https://github.com/DanielFGray/alphaTab/releases/download/v1.9.0-dfg.5/coderline-alphatab-1.9.0-dfg.5.tgz",
+    "@coderline/alphatab": "https://github.com/DanielFGray/alphaTab/releases/download/v1.9.0-dfg.11/coderline-alphatab-1.9.0-dfg.11.tgz",
     "@effect/tsgo": "0.67.7",
     "@happy-dom/global-registrator": "21.0.4",
     "@types/bun": "^1.4.4",
@@ -97,6 +105,7 @@
     }
   },
   "dependencies": {
+    "@resvg/resvg-js": "2.6.2",
     "@spotify/basic-pitch": "1.0.1",
     "@tensorflow/tfjs": "4.22.0",
     "@tensorflow/tfjs-backend-wasm": "4.22.0",
