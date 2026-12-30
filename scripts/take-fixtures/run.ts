@@ -25,6 +25,7 @@ import type { ScoreTakeReport } from "../../src/charts/score-report.ts"
 import type { Envelope } from "../../src/click/envelope.ts"
 import { mix, mixClick, noise, SAMPLE_RATE } from "../../src/click/synth.ts"
 import { toWav } from "../click-e2e/wav.ts"
+import { exitOnSignal } from "../exit-on-signal.ts"
 import { readWav, renderMidi, SONIVOX } from "../soundfont.ts"
 import { servePage } from "../serve-page.ts"
 import { midiOf, PAD_SECONDS } from "./midi.ts"
@@ -67,6 +68,7 @@ const failures: Array<string> = []
 const server = await servePage(join(import.meta.dir, "page.tsx"), "Take fixtures", 0)
 const origin = `http://localhost:${server.port}`
 const dir = mkdtempSync(join(tmpdir(), "gigbag-take-fixtures-"))
+exitOnSignal(() => rmSync(dir, { recursive: true, force: true }))
 
 try {
   for (const take of takes) {
