@@ -52,10 +52,21 @@ export type ChartLine = ReadonlyArray<ChartItem>
  * the shown key and keeps each chord's quality, so a shown key in the other
  * mode gives the same chords moved by that interval. A chart with no written
  * key cannot move and is returned as written.
+ *
+ * ChordSheetJS moves only the names it parses, and it parses neither `6/9`,
+ * slash tones such as `(b9/b13)` nor a group's bracket. So it is given each
+ * name's stem, and the rest is put back as written (`splitName`).
  */
 export function renderLyrics(source: string, shownKey?: string | null): ReadonlyArray<ChartLine> {
   const stored = new ChordProParser().parse(source)
-  const song = stored.key && shownKey && shownKey !== stored.key ? stored.changeKey(shownKey) : stored
+  const song =
+    stored.key && shownKey && shownKey !== stored.key
+      ? stored
+          .mapItems((item) =>
+            item instanceof ChordLyricsPair ? item.set({ chords: splitName(item.chords).stem }) : item,
+          )
+          .changeKey(shownKey)
+      : stored
   const writtenIn = song === stored ? {} : { writtenIn: stored.key! }
   const lines: Array<ChartLine> = []
   // The phrase whose lines are being read, from its start line to its end line.
@@ -93,7 +104,13 @@ export function renderLyrics(source: string, shownKey?: string | null): Readonly
       }
       if (item instanceof Tag && item.isSectionEnd()) closePhrase()
       // ChordSheetJS transposes chord names in a tab line too; tab is shown as written, chords and frets alike.
-      const shown = toItem(item instanceof Literal ? written : item, start, offset)
+      const drawn =
+        item instanceof Literal
+          ? written
+          : song !== stored && item instanceof ChordLyricsPair && written instanceof ChordLyricsPair
+            ? item.set({ chords: splitName(written.chords).restore(item.chords) })
+            : item
+      const shown = toItem(drawn, start, offset)
       return item instanceof Tag && isTabStart(item.name) ? shown.map((i) => ({ ...i, ...writtenIn })) : shown
     })
     if (items.length > 0 || (line.items.length === 0 && !phrase)) lines.push(items)
@@ -150,11 +167,13 @@ export function suggestedChords(key: string): ReadonlyArray<string> {
 /**
  * Whether `name` can be written between `[` and `]` in a chart as one chord:
  * no brackets, whitespace or control characters, which would change the line
- * around it, and a name ChordSheetJS reads as a chord.
+ * around it, and a name ChordSheetJS or `isChordToken` reads as a chord.
  */
 export function isChordName(name: string): boolean {
   if (name === "" || /[[\]\s\p{Cc}]/u.test(name)) return false
-  return NO_CHORD.test(name) || Chord.parse(name) !== null
+  if (NO_CHORD.test(name) || Chord.parse(name) !== null) return true
+  // A group's bracket and a chart symbol are chord-line tokens, not chords.
+  return bareName(name) === name && !CHART_SYMBOL.test(name) && isChordToken(name)
 }
 
 /** No chord on this beat. ChordSheetJS does not parse it, so the chart reader and the sheet accept it by spelling. */
@@ -554,6 +573,34 @@ function bareName(token: string): string {
     end -= 1
   }
   return name.slice(0, end)
+}
+
+/** A name's root, what follows it, and its slash bass. */
+const NAME_PARTS = /^([A-G][#b♯♭]*)(.*?)(\/[A-G][#b♯♭]*)?$/
+
+/** A suffix that makes ChordSheetJS read a minor chord: `m7`, not `maj7`. It spells the bass by it. */
+const MINOR_SUFFIX = /^m(?!a)/
+
+/**
+ * A written chord as two parts: `stem`, the root, minor mark and bass, which
+ * ChordSheetJS can move, and `restore`, which puts the rest of the name and
+ * any group bracket back around the moved stem. Text that is no chord name is
+ * its own stem.
+ */
+function splitName(written: string): { readonly stem: string; readonly restore: (moved: string) => string } {
+  const token = written.trim()
+  const name = bareName(token)
+  const parts = isChordToken(token) ? NAME_PARTS.exec(name) : null
+  if (parts === null) return { stem: written, restore: (moved) => moved }
+  const [, root, suffix = "", bass = ""] = parts
+  const open = token.length - token.replace(/^\(+/, "").length
+  return {
+    stem: root + (MINOR_SUFFIX.test(suffix) ? "m" : "") + bass,
+    restore: (moved) => {
+      const [, movedRoot, , movedBass = ""] = NAME_PARTS.exec(moved)!
+      return token.slice(0, open) + movedRoot + suffix + movedBass + token.slice(open + name.length)
+    },
+  }
 }
 
 /**

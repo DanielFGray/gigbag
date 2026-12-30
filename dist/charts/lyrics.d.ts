@@ -56,6 +56,10 @@ export type ChartLine = ReadonlyArray<ChartItem>;
  * the shown key and keeps each chord's quality, so a shown key in the other
  * mode gives the same chords moved by that interval. A chart with no written
  * key cannot move and is returned as written.
+ *
+ * ChordSheetJS moves only the names it parses, and it parses neither `6/9`,
+ * slash tones such as `(b9/b13)` nor a group's bracket. So it is given each
+ * name's stem, and the rest is put back as written (`splitName`).
  */
 export declare function renderLyrics(source: string, shownKey?: string | null): ReadonlyArray<ChartLine>;
 /** The distinct chord names of a rendered chart, in the order each first appears. */
@@ -70,7 +74,7 @@ export declare function suggestedChords(key: string): ReadonlyArray<string>;
 /**
  * Whether `name` can be written between `[` and `]` in a chart as one chord:
  * no brackets, whitespace or control characters, which would change the line
- * around it, and a name ChordSheetJS reads as a chord.
+ * around it, and a name ChordSheetJS or `isChordToken` reads as a chord.
  */
 export declare function isChordName(name: string): boolean;
 /** `{start_of_tab}` and its short form `{sot}`. */

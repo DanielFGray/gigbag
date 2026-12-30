@@ -489,8 +489,13 @@ describe("isChordName", () => {
     for (const name of ["F#m7", "C/E", "Bb", "Dsus4", "Am(add9)", "N.C.", "NC"]) expect(isChordName(name)).toBe(true)
   })
 
+  test("accepts the chord names ChordSheetJS does not parse", () => {
+    for (const name of ["C6/9", "F7(b9/b13)", "C6/9/E"]) expect(isChordName(name), name).toBe(true)
+  })
+
   test("refuses names that would change the line around them or are not chords", () => {
-    for (const name of ["", "A]B", "A B", "[C", "A\nB", "A\tB", "xyz!"]) expect(isChordName(name)).toBe(false)
+    for (const name of ["", "A]B", "A B", "[C", "A\nB", "A\tB", "xyz!", "(G", "C6/9)", "|", "x2"])
+      expect(isChordName(name)).toBe(false)
   })
 })
 

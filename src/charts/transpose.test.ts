@@ -69,3 +69,27 @@ describe("transposition against a letter-name oracle", () => {
     }
   })
 })
+
+describe("names ChordSheetJS does not parse", () => {
+  const shown = (chords: ReadonlyArray<string>) => shownRoots(chartIn("F", chords), "G")
+
+  test("move their root and bass and keep the rest as written", () => {
+    expect(shown(["F6/9", "Bb6/9/D", "F7(b9/b13)", "F6/9/A", "Dm7/9"])).toEqual([
+      "G6/9",
+      "C6/9/E",
+      "G7(b9/b13)",
+      "G6/9/B",
+      "Em7/9",
+    ])
+  })
+
+  test("move inside a bracketed group, which keeps its brackets", () => {
+    expect(shown(["(Bb", "F6/9", "C)", "(F6/9)", "(F7(9)"])).toEqual(["(C", "G6/9", "D)", "(G6/9)", "(G7(9)"])
+  })
+
+  test("a minor chord's bass is spelled as ChordSheetJS spells it under a plain minor chord", () => {
+    // Without the minor mark the bass under this chord would be spelled Bb.
+    const shownInC = shownRoots(chartIn("G", ["G#m/F", "G#m6/9/F"]), "C")
+    expect(shownInC).toEqual(["Dbm/A#", "Dbm6/9/A#"])
+  })
+})
