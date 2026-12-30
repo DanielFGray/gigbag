@@ -60,3 +60,9 @@ test("a staff that shows only tab draws each kind of accent", async () => {
   // The SMuFL accent, marcato and tenuto marks above a note, as the SVG writes them.
   for (const mark of [0xe4a0, 0xe4ac, 0xe4a4]) expect(svg.split(`&#${mark};`).length - 1).toBe(1)
 })
+
+test("alphaTex bytes shorter than a Guitar Pro version field load as a score", async () => {
+  const bytes = new TextEncoder().encode("3.3.4 4.3.4")
+  const score = await Effect.runPromise(renderScoreSvg({ _tag: "ScoreFile", bytes }, { width: 600 }))
+  expect(score.parts.length).toBeGreaterThan(0)
+})
