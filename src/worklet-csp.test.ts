@@ -3,7 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import path from "node:path"
-import { chromium } from "playwright-core"
+import { chromium, type Browser } from "playwright-core"
+import { exitOnSignal } from "../scripts/exit-on-signal.ts"
 import { alphaTabAssets } from "./vite.ts"
 import { CAPTURE_WORKLET_PATH } from "./click/capture-worklet.ts"
 
@@ -34,8 +35,11 @@ test.skipIf(!existsSync(CHROMIUM))(
         response.end("<!doctype html>")
       }
     })
-    const browser = await chromium.launch({ executablePath: CHROMIUM })
+    const removeRoot = () => rmSync(root, { recursive: true, force: true })
+    const releaseSignals = exitOnSignal(removeRoot)
+    let browser: Browser | undefined
     try {
+      browser = await chromium.launch({ executablePath: CHROMIUM })
       writeFileSync(path.join(root, "index.html"), `<script type="module" src="./main.js"></script>`)
       writeFileSync(path.join(root, "main.js"), `console.log("app")\n`)
       const { build } = await import("vite")
@@ -65,9 +69,10 @@ test.skipIf(!existsSync(CHROMIUM))(
       expect(await load("file")).toBe("loaded")
       expect(await load("blob")).toContain("Failed to load worklet module")
     } finally {
-      await browser.close()
+      await browser?.close()
       server.close()
-      rmSync(root, { recursive: true, force: true })
+      removeRoot()
+      releaseSignals()
     }
   },
   120_000,

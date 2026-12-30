@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { chromium } from "playwright-core"
+import { exitOnSignal } from "../../scripts/exit-on-signal.ts"
 import { alphaTabAssets } from "../vite.ts"
 
 const CHROMIUM = process.env.CHROMIUM ?? "/usr/bin/chromium"
@@ -37,6 +38,8 @@ test("the plugin's pitch worker transcribes a tone in Chromium", async () => {
     }),
   )
   const root = mkdtempSync(path.join(tmpdir(), "gigbag-pitch-worker-"))
+  const removeRoot = () => rmSync(root, { recursive: true, force: true })
+  const releaseSignals = exitOnSignal(removeRoot)
   try {
     const entry = path.join(root, "entry.ts")
     writeFileSync(
@@ -80,7 +83,8 @@ test("the plugin's pitch worker transcribes a tone in Chromium", async () => {
     }
   } finally {
     server.close()
-    rmSync(root, { recursive: true, force: true })
+    removeRoot()
+    releaseSignals()
   }
 }, 120_000)
 
