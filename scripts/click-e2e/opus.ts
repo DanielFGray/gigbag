@@ -1,9 +1,8 @@
 /**
  * Encodes takes to Opus in Chromium, decodes the files and checks that each click is where the report's clock
- * puts it: a take recorded through the microphone pipeline, fed the clicks a speaker would put into the mic on
- * the engine's own AudioContext clock (synthetic-mic.ts), and a synthetic take at 44.1 kHz, which the encoder has
- * to resample. Part of `bun run e2e`; it needs /usr/bin/chromium, or CHROMIUM=<path>. SHOTS=<folder> also saves
- * the two files.
+ * puts it: a take recorded through a synthetic microphone (synthetic-mic.ts), which plays clicks as a speaker would
+ * put them into the mic, and a synthetic take at 44.1 kHz, which the encoder has to resample. Part of `bun run e2e`;
+ * it needs /usr/bin/chromium, or CHROMIUM=<path>. SHOTS=<folder> also saves the two files.
  */
 import { writeFileSync } from "node:fs"
 import { join } from "node:path"
@@ -11,7 +10,7 @@ import { chromium } from "playwright-core"
 import { CAPTURE_WORKLET_PATH, captureWorkletSource } from "../../src/click/capture-worklet.ts"
 import { mixClick, noise, SAMPLE_RATE } from "../../src/click/synth.ts"
 import type { Decoded, OpusPage } from "./opus-page.ts"
-import { installSyntheticMic, SYNTHETIC_TAKE_PATH, syntheticTakeReady, takeBytes } from "./synthetic-mic.ts"
+import { FIRST_CLICK_SECONDS, installSyntheticMic } from "./synthetic-mic.ts"
 
 /** At 100 BPM a beat is 0.6 s, longer than the longest latency the count-in looks for. */
 const BPM = 100
@@ -29,7 +28,6 @@ const TOLERANCE_MS = 2
 const BITS_PER_SECOND = 32_000
 
 const failures: Array<string> = []
-const takeBody = takeBytes(clicks(30))
 const built = await Bun.build({ entrypoints: [join(import.meta.dir, "opus-page.ts")], target: "browser" })
 if (!built.success) throw new AggregateError(built.logs, "the test page did not build")
 const script = await built.outputs[0]!.text()
@@ -39,7 +37,6 @@ const server = Bun.serve({
     const { pathname } = new URL(request.url)
     if (pathname === CAPTURE_WORKLET_PATH)
       return new Response(captureWorkletSource(), { headers: { "content-type": "text/javascript" } })
-    if (pathname === SYNTHETIC_TAKE_PATH) return new Response(takeBody)
     return pathname === "/page.js"
       ? new Response(script, { headers: { "content-type": "text/javascript" } })
       : new Response(`<!doctype html><script type="module" src="/page.js"></script>`, {
@@ -58,9 +55,8 @@ const browser = await chromium.launch({
 try {
   const page = await browser.newPage()
   page.on("pageerror", (error) => failures.push(`page error: ${error.message}`))
-  await installSyntheticMic(page, BEAT_SECONDS)
+  await installSyntheticMic(page, clicks(30))
   await page.goto(`http://localhost:${server.port}`)
-  await syntheticTakeReady(page)
   await page.waitForFunction(() => "recordTake" in window)
 
   const recorded = await page.evaluate(
@@ -99,9 +95,10 @@ function check(name: string, decoded: Decoded, expected: ReadonlyArray<number>):
     writeFileSync(join(process.env.SHOTS, `${name.replaceAll(" ", "")}.ogg`), Buffer.from(decoded.base64, "base64"))
 }
 
-/** Clicks at BPM from the start. */
+/** Clicks at BPM from FIRST_CLICK_SECONDS. */
 function clicks(seconds: number): Float32Array {
   const signal = noise(seconds * SAMPLE_RATE, 0.001, 11)
-  for (let at = 0; at < signal.length; at += BEAT_SECONDS * SAMPLE_RATE) mixClick(signal, Math.round(at), 0.5)
+  for (let at = FIRST_CLICK_SECONDS * SAMPLE_RATE; at < signal.length; at += BEAT_SECONDS * SAMPLE_RATE)
+    mixClick(signal, Math.round(at), 0.5)
   return signal
 }

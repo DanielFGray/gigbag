@@ -1,133 +1,73 @@
 /**
- * Feeds an e2e take into the engine's own AudioContext as a buffer source, in
- * place of the audio Chromium's fake microphone plays from a file.
+ * Makes the page's microphone play an e2e take on the engine's own audio clock.
  *
- * Chromium's `--use-file-for-fake-audio-capture` source feeds its file on the
- * wall clock, so on a loaded machine it slips against the AudioContext clock:
- * the file steps 10-40 ms mid-take, which the session correctly reports as a
- * timing change and fails the e2e's millisecond check though the engine is
- * right. A buffer source scheduled on the same context as the capture worklet
- * cannot slip against it. The page still opens Chromium's fake input by its
- * deviceId; only the audio it carries is this take.
+ * Chromium's fake microphone plays its file on the wall clock. On a loaded
+ * machine the file then slips 10-40 ms against the AudioContext mid-take, and a
+ * millisecond check fails though the engine is right. Here `getUserMedia` gives
+ * a live stream that the engine's AudioContext itself renders, so the take
+ * cannot slip against the clicks. The engine still connects that stream to its
+ * capture worklet as it would any other; only the device behind it is replaced.
  */
 import type { Page } from "playwright-core"
 import { CLICK_ONSET_SECONDS } from "../../src/click/click.ts"
 import { SAMPLE_RATE } from "../../src/click/synth.ts"
 
-/** Path the test server serves the take's raw float samples at. */
-export const SYNTHETIC_TAKE_PATH = "/gigbag-synthetic-take.f32"
-
-/** The response body for `SYNTHETIC_TAKE_PATH`: the samples' bytes, as the page fetches them. */
-export const takeBytes = (samples: Float32Array): ArrayBuffer => samples.slice().buffer
-
-/** How long after each scheduled click the take's click reaches the mic; the session measures it. */
+const TAKE_PATH = "/synthetic-take.f32"
+/** Where a take puts its first click: far enough in to hold the click's whole rise, since a cut one hits every band. */
+export const FIRST_CLICK_SECONDS = 0.1
+/** How long after the engine's first click the take's reaches the mic: the speaker-to-mic delay the session measures. */
 const LATENCY_SECONDS = 0.3
-/**
- * Silence before the take's first click: it keeps that click whole (a click
- * at frame 0 loses its rise), and starts the source on a beat boundary.
- */
-const LEAD_SECONDS = 0.3
-/** A source starts at least this far ahead, so its start lands in the future on the context clock. */
-const MIN_AHEAD_SECONDS = 0.02
-
-interface SyntheticMic {
-  readonly context: AudioContext
-  readonly placeholder: GainNode
-  samples: Float32Array | null
-  started: boolean
-}
 
 /**
- * Loads the take and overrides the page's AudioContext to feed it as the
- * microphone. Call before navigating; `syntheticTakeReady` waits for the take
- * after each navigation.
+ * Every take the page then records hears `take`, whose click at
+ * FIRST_CLICK_SECONDS reaches the mic LATENCY_SECONDS after the engine's first
+ * click sounds. Call it before the page navigates.
  */
-export async function installSyntheticMic(page: Page, beatSeconds: number): Promise<void> {
+export async function installSyntheticMic(page: Page, take: Float32Array): Promise<void> {
+  const body = Buffer.from(take.buffer, take.byteOffset, take.byteLength)
+  await page.route(`**${TAKE_PATH}`, (route) => route.fulfill({ body }))
   await page.addInitScript(
-    ({ path, beatSeconds, onsetSeconds, latencySeconds, leadSeconds, minAheadSeconds, sampleRate }) => {
+    ({ path, takeDelaySeconds, sampleRate }) => {
       const loaded = fetch(path)
         .then((response) => response.arrayBuffer())
         .then((bytes) => new Float32Array(bytes))
-      ;(window as unknown as { syntheticTakeReady: Promise<void> }).syntheticTakeReady = loaded.then(() => undefined)
+      let mic: { readonly node: MediaStreamAudioDestinationNode; readonly take: AudioBuffer } | undefined
+      let context: AudioContext | undefined
 
-      const NativeAudioContext = window.AudioContext
-      const nativeStart = Object.getOwnPropertyDescriptor(AudioBufferSourceNode.prototype, "start")!.value as (
-        this: AudioBufferSourceNode,
-        when?: number,
-        offset?: number,
-        duration?: number,
-      ) => void
-      const syntheticSources = new WeakSet<AudioBufferSourceNode>()
-      const sourceStates = new WeakMap<AudioBufferSourceNode, SyntheticMic>()
-
-      // The engine creates its click sources on the context; the first click
-      // source tells us when beat 0 sounds, so the take's clicks stay in phase.
-      AudioBufferSourceNode.prototype.start = function (
-        this: AudioBufferSourceNode,
-        when = 0,
-        offset?: number,
-        duration?: number,
-      ) {
-        const state = sourceStates.get(this)
-        if (syntheticSources.has(this) || state === undefined) {
-          nativeStart.call(this, when, offset, duration)
-          return
-        }
-        if (!state.started && state.samples !== null) {
-          state.started = true
-          const { context, placeholder, samples } = state
-          const source = context.createBufferSource()
-          syntheticSources.add(source)
-          const leadFrames = Math.round(leadSeconds * sampleRate)
-          const buffer = context.createBuffer(1, samples.length + leadFrames, sampleRate)
-          buffer.copyToChannel(samples as Float32Array<ArrayBuffer>, 0, leadFrames)
-          source.buffer = buffer
-          source.connect(placeholder)
-          const now = context.currentTime
-          const target = when + onsetSeconds + latencySeconds - leadSeconds
-          const ahead = (((target - now) % beatSeconds) + beatSeconds) % beatSeconds
-          source.start(now + (ahead < minAheadSeconds ? ahead + beatSeconds : ahead))
-        }
-        nativeStart.call(this, when, offset, duration)
-      }
-
-      class SyntheticAudioContext extends NativeAudioContext {
+      window.AudioContext = class extends AudioContext {
         constructor(options?: AudioContextOptions) {
           super(options)
-          const state: SyntheticMic = {
-            context: this,
-            placeholder: this.createGain(),
-            samples: null,
-            started: false,
-          }
-          void loaded.then((samples) => {
-            state.samples = samples
-          })
-          // The engine calls createMediaStreamSource(stream).connect(capture);
-          // the placeholder is where the take's buffer source connects later.
-          this.createMediaStreamSource = () => state.placeholder as unknown as MediaStreamAudioSourceNode
-          const createBufferSource = this.createBufferSource.bind(this)
-          this.createBufferSource = () => {
-            const source = createBufferSource()
-            sourceStates.set(source, state)
-            return source
-          }
+          context = this
         }
       }
-      window.AudioContext = SyntheticAudioContext as unknown as typeof AudioContext
+      navigator.mediaDevices.getUserMedia = async () => {
+        const samples = await loaded
+        const take = context!.createBuffer(1, samples.length, sampleRate)
+        take.copyToChannel(samples, 0)
+        mic = { node: context!.createMediaStreamDestination(), take }
+        return mic.node.stream
+      }
+
+      // The first source the engine starts is its first click, so its start time places the take.
+      const start = AudioBufferSourceNode.prototype.start
+      AudioBufferSourceNode.prototype.start = function (when = 0, ...rest) {
+        start.call(this, when, ...rest)
+        if (mic === undefined || this.context !== mic.node.context) return
+        const { node, take } = mic
+        mic = undefined
+        const source = new AudioBufferSourceNode(node.context, { buffer: take })
+        source.connect(node)
+        // A slow page can reach here after the take was due: join it part-way, still in time with the clicks.
+        const due = when + takeDelaySeconds
+        const at = Math.max(due, node.context.currentTime + 0.05)
+        start.call(source, at, at - due)
+      }
     },
     {
-      path: SYNTHETIC_TAKE_PATH,
-      beatSeconds,
-      onsetSeconds: CLICK_ONSET_SECONDS,
-      latencySeconds: LATENCY_SECONDS,
-      leadSeconds: LEAD_SECONDS,
-      minAheadSeconds: MIN_AHEAD_SECONDS,
+      path: TAKE_PATH,
+      // From the start of the click's waveform, which is when the engine starts its source, to the take's first frame.
+      takeDelaySeconds: CLICK_ONSET_SECONDS + LATENCY_SECONDS - FIRST_CLICK_SECONDS,
       sampleRate: SAMPLE_RATE,
     },
   )
 }
-
-/** Resolves once the page has fetched the synthetic take; await after each navigation before listening. */
-export const syntheticTakeReady = (page: Page): Promise<void> =>
-  page.evaluate(() => (window as unknown as { syntheticTakeReady: Promise<void> }).syntheticTakeReady)
