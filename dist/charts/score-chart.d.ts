@@ -1,7 +1,7 @@
 /**
  * Chords over lyrics from a Guitar Pro score, for the player to correct before
  * it becomes a lyrics chart (docs/adr/0007). Pure: it reads alphaTab's model
- * and nothing else, so the upload form and the tests share it.
+ * and playback order and nothing else, so the upload form and the tests share it.
  *
  * Chords and lyrics often sit on different tracks, so both are placed on one
  * timeline: the bars in the order they are played (repeats unrolled), and each
@@ -40,8 +40,8 @@ type ChordAt = {
 };
 /**
  * The master bars in playing order, as alphaTab plays them: repeats, alternate
- * endings and jump directions included. `pass` is the 0-based repeat pass that
- * selects a bar's stacked lyric line.
+ * endings and jump directions included. `pass` is alphaTab's 0-based repeat
+ * pass, not how often the bar was heard: after a D.S. a repeat is on its last.
  */
 export declare function playedBars(score: model.Score): Array<Played>;
 /** The chords the author named, on any track, in playing order; the first one wins a shared tick. */

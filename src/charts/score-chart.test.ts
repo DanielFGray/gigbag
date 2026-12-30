@@ -116,6 +116,19 @@ describe("chartFromScore", () => {
     expect(chart?.text.split("\n").at(-1)).toBe("one first two second more")
   })
 
+  it("sings the last verse when a jump returns into a repeat, however often its bars were heard", () => {
+    const chart = chartFromScore(
+      upload(`
+        .
+        \\ro \\jump segno 0.3.2{lyrics 0 "one"} 0.3.2{lyrics 1 "two"} |
+        \\ae 1 \\rc 2 0.3.1{lyrics 0 "first"} |
+        \\ae 2 \\jump fine 0.3.1{lyrics 1 "second"} |
+        \\jump dalsegnoalfine 0.3.1{lyrics 0 "tail"} |
+      `),
+    )
+    expect(chart?.text.split("\n").at(-1)).toBe("one first two second tail two second")
+  })
+
   it("gives no syllable to a note tied over, as Guitar Pro does, so a chord lands on the held word", () => {
     const chart = chartFromScore(
       upload(`

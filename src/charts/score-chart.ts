@@ -1,7 +1,7 @@
 /**
  * Chords over lyrics from a Guitar Pro score, for the player to correct before
  * it becomes a lyrics chart (docs/adr/0007). Pure: it reads alphaTab's model
- * and nothing else, so the upload form and the tests share it.
+ * and playback order and nothing else, so the upload form and the tests share it.
  *
  * Chords and lyrics often sit on different tracks, so both are placed on one
  * timeline: the bars in the order they are played (repeats unrolled), and each
@@ -186,47 +186,15 @@ function layout(
 
 /**
  * The master bars in playing order, as alphaTab plays them: repeats, alternate
- * endings and jump directions included. `pass` is the 0-based repeat pass that
- * selects a bar's stacked lyric line.
+ * endings and jump directions included. `pass` is alphaTab's 0-based repeat
+ * pass, not how often the bar was heard: after a D.S. a repeat is on its last.
  */
 export function playedBars(score: model.Score): Array<Played> {
-  const inherited = inheritedEndings(score)
-  const heard = new Map<number, number>()
-  return playScore(score).masterBars.map(({ masterBar: bar, start }) => {
-    const count = heard.get(bar.index) ?? 0
-    heard.set(bar.index, count + 1)
-    const endings = bar.alternateEndings || inherited.get(bar.index) || 0
-    const passes = endingPasses(endings)
-    const pass = passes.length === 0 ? count : passes[Math.min(count, passes.length - 1)]!
-    return { bar, at: start, pass }
-  })
-}
-
-/** The alternate ending each bar inherits from the last ended bar before it in its repeat group. */
-function inheritedEndings(score: model.Score): Map<number, number> {
-  const out = new Map<number, number>()
-  const seen = new Set<model.MasterBar>()
-  for (const bar of score.masterBars) {
-    const group = bar.repeatGroup
-    const opening = group?.opening
-    if (!group?.isClosed || opening === null || opening === undefined || seen.has(opening)) continue
-    seen.add(opening)
-    const last = Math.max(...group.closings.map((closing) => closing.index))
-    let endings = 0
-    for (const member of group.masterBars) {
-      if (member.index > last) break
-      if (member.alternateEndings !== 0) endings = member.alternateEndings
-      out.set(member.index, endings)
-    }
-  }
-  return out
-}
-
-/** The repeat passes a bar with `endings` is played on, from its ending bits. */
-function endingPasses(endings: number): Array<number> {
-  const passes: Array<number> = []
-  for (let pass = 0; pass < 31; pass++) if ((endings & (1 << pass)) !== 0) passes.push(pass)
-  return passes
+  return playScore(score).masterBars.map(({ masterBar, start, repeatPass }) => ({
+    bar: masterBar,
+    at: start,
+    pass: repeatPass,
+  }))
 }
 
 /** The chords the author named, on any track, in playing order; the first one wins a shared tick. */

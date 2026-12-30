@@ -154,50 +154,15 @@ function layout(played, chords, lines) {
 }
 /**
  * The master bars in playing order, as alphaTab plays them: repeats, alternate
- * endings and jump directions included. `pass` is the 0-based repeat pass that
- * selects a bar's stacked lyric line.
+ * endings and jump directions included. `pass` is alphaTab's 0-based repeat
+ * pass, not how often the bar was heard: after a D.S. a repeat is on its last.
  */
 export function playedBars(score) {
-    const inherited = inheritedEndings(score);
-    const heard = new Map();
-    return playScore(score).masterBars.map(({ masterBar: bar, start }) => {
-        const count = heard.get(bar.index) ?? 0;
-        heard.set(bar.index, count + 1);
-        const endings = bar.alternateEndings || inherited.get(bar.index) || 0;
-        const passes = endingPasses(endings);
-        const pass = passes.length === 0 ? count : passes[Math.min(count, passes.length - 1)];
-        return { bar, at: start, pass };
-    });
-}
-/** The alternate ending each bar inherits from the last ended bar before it in its repeat group. */
-function inheritedEndings(score) {
-    const out = new Map();
-    const seen = new Set();
-    for (const bar of score.masterBars) {
-        const group = bar.repeatGroup;
-        const opening = group?.opening;
-        if (!group?.isClosed || opening === null || opening === undefined || seen.has(opening))
-            continue;
-        seen.add(opening);
-        const last = Math.max(...group.closings.map((closing) => closing.index));
-        let endings = 0;
-        for (const member of group.masterBars) {
-            if (member.index > last)
-                break;
-            if (member.alternateEndings !== 0)
-                endings = member.alternateEndings;
-            out.set(member.index, endings);
-        }
-    }
-    return out;
-}
-/** The repeat passes a bar with `endings` is played on, from its ending bits. */
-function endingPasses(endings) {
-    const passes = [];
-    for (let pass = 0; pass < 31; pass++)
-        if ((endings & (1 << pass)) !== 0)
-            passes.push(pass);
-    return passes;
+    return playScore(score).masterBars.map(({ masterBar, start, repeatPass }) => ({
+        bar: masterBar,
+        at: start,
+        pass: repeatPass,
+    }));
 }
 /** The chords the author named, on any track, in playing order; the first one wins a shared tick. */
 export function namedChords(score, played) {
