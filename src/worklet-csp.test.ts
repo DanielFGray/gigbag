@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import path from "node:path"
-import { CHROMIUM, launchChromium } from "../test/chromium.ts"
+import { CHROMIUM, withChromium } from "../test/chromium.ts"
 import { exitOnSignal } from "../scripts/exit-on-signal.ts"
 import { alphaTabAssets } from "./vite.ts"
 import { CAPTURE_WORKLET_PATH } from "./click/capture-worklet.ts"
@@ -41,34 +41,36 @@ test.skipIf(!existsSync(CHROMIUM))(
       removeRoot()
       releaseSignals()
     })
-    const browser = await launchChromium()
-    writeFileSync(path.join(root, "index.html"), `<script type="module" src="./main.js"></script>`)
-    writeFileSync(path.join(root, "main.js"), `console.log("app")\n`)
-    const { build } = await import("vite")
-    await build({ root, logLevel: "silent", configFile: false, plugins: [alphaTabAssets()] })
-    const worklet = readFileSync(emitted, "utf8")
-    await new Promise<void>((resolve) => server.listen(0, "localhost", resolve))
+    await withChromium(async (browser) => {
+      writeFileSync(path.join(root, "index.html"), `<script type="module" src="./main.js"></script>`)
+      writeFileSync(path.join(root, "main.js"), `console.log("app")\n`)
+      const { build } = await import("vite")
+      await build({ root, logLevel: "silent", configFile: false, plugins: [alphaTabAssets()] })
+      const worklet = readFileSync(emitted, "utf8")
+      await new Promise<void>((resolve) => server.listen(0, "localhost", resolve))
 
-    const page = await browser.newPage()
-    await page.goto(`http://localhost:${(server.address() as AddressInfo).port}/`)
-    const load = (mode: "file" | "blob") =>
-      page.evaluate(
-        async ([mode, path, source]) => {
-          const context = new AudioContext()
-          try {
-            const url = mode === "file" ? path! : URL.createObjectURL(new Blob([source!], { type: "text/javascript" }))
-            await context.audioWorklet.addModule(url)
-            return "loaded"
-          } catch (error) {
-            return String(error)
-          } finally {
-            void context.close()
-          }
-        },
-        [mode, CAPTURE_WORKLET_PATH, worklet] as const,
-      )
-    expect(await load("file")).toBe("loaded")
-    expect(await load("blob")).toContain("Failed to load worklet module")
+      const page = await browser.newPage()
+      await page.goto(`http://localhost:${(server.address() as AddressInfo).port}/`)
+      const load = (mode: "file" | "blob") =>
+        page.evaluate(
+          async ([mode, path, source]) => {
+            const context = new AudioContext()
+            try {
+              const url =
+                mode === "file" ? path! : URL.createObjectURL(new Blob([source!], { type: "text/javascript" }))
+              await context.audioWorklet.addModule(url)
+              return "loaded"
+            } catch (error) {
+              return String(error)
+            } finally {
+              void context.close()
+            }
+          },
+          [mode, CAPTURE_WORKLET_PATH, worklet] as const,
+        )
+      expect(await load("file")).toBe("loaded")
+      expect(await load("blob")).toContain("Failed to load worklet module")
+    })
   },
   120_000,
 )

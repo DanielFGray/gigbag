@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { exitOnSignal } from "../../scripts/exit-on-signal.ts"
-import { launchChromium } from "../../test/chromium.ts"
+import { withChromium } from "../../test/chromium.ts"
 import { alphaTabAssets } from "../vite.ts"
 
 type Middleware = (req: IncomingMessage, res: ServerResponse, next: (error?: unknown) => void) => void
@@ -64,21 +64,22 @@ test("the plugin's pitch worker transcribes a tone in Chromium", async () => {
   files.set("/page.js", ["text/javascript", await pageBuild.outputs[0]!.text()])
   await new Promise<void>((resolve) => server.listen(0, "localhost", resolve))
   const origin = `http://localhost:${(server.address() as AddressInfo).port}`
-  const browser = await launchChromium()
-  const page = await browser.newPage()
-  const errors: Array<string> = []
-  page.on("pageerror", (error) => errors.push(error.message))
-  await page.goto(origin)
-  const notes = await page.evaluate(() => (globalThis as unknown as { run: () => Promise<unknown> }).run())
-  expect(errors).toEqual([])
-  const heard = notes as Array<{ atMs: number; durationMs: number; pitch: number; contourCents: number[] }>
-  expect(heard.length).toBeGreaterThan(0)
-  const a4 = heard.find((note) => note.pitch === 69)
-  expect(a4).toBeDefined()
-  expect(Math.abs(a4!.atMs)).toBeLessThan(200)
-  expect(a4!.durationMs).toBeGreaterThan(800)
-  const median = [...a4!.contourCents].sort((a, b) => a - b)[a4!.contourCents.length >> 1]!
-  expect(Math.abs(median)).toBeLessThan(20)
+  await withChromium(async (browser) => {
+    const page = await browser.newPage()
+    const errors: Array<string> = []
+    page.on("pageerror", (error) => errors.push(error.message))
+    await page.goto(origin)
+    const notes = await page.evaluate(() => (globalThis as unknown as { run: () => Promise<unknown> }).run())
+    expect(errors).toEqual([])
+    const heard = notes as Array<{ atMs: number; durationMs: number; pitch: number; contourCents: number[] }>
+    expect(heard.length).toBeGreaterThan(0)
+    const a4 = heard.find((note) => note.pitch === 69)
+    expect(a4).toBeDefined()
+    expect(Math.abs(a4!.atMs)).toBeLessThan(200)
+    expect(a4!.durationMs).toBeGreaterThan(800)
+    const median = [...a4!.contourCents].sort((a, b) => a - b)[a4!.contourCents.length >> 1]!
+    expect(Math.abs(median)).toBeLessThan(20)
+  })
 }, 120_000)
 
 /** A 1.2 s 440 Hz mono 16-bit WAV at 48 kHz: the worker must resample it to the model's 22.05 kHz. */
