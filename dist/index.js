@@ -14,11 +14,12 @@ export const alphaTabPath = () => servedPath(ALPHATAB_BASE);
  * `player.soundFont`), for files the `gigbag.js/vite` plugin serves.
  * `scriptFile` must be absolute: alphaTab loads it inside a worker started from
  * a blob URL, where a relative URL has no base to resolve against.
- * Call it in the browser only; it reads `location`.
+ * Call it in the browser only; it reads `document`.
  */
-export function alphaTabAssetUrls(origin = location.origin) {
-    // `new URL`, not concatenation: a `base` can be a full URL, which then stands without the origin.
-    const directory = new URL(alphaTabPath(), origin).href;
+export function alphaTabAssetUrls(pageUrl = document.baseURI) {
+    // `new URL`, not concatenation: a `base` can be a path from the root, a path from the page's folder (`./`), or a
+    // full URL, which then stands without the page's.
+    const directory = new URL(alphaTabPath(), pageUrl).href;
     return {
         scriptFile: `${directory}alphaTab.js`,
         fontDirectory: `${directory}font/`,
