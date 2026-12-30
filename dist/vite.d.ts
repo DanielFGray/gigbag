@@ -1,7 +1,7 @@
 import { type Plugin } from "vite";
 /**
- * Serves the files alphaTab fetches by URL at run time under `/alphatab/`, and
- * keeps Vite from pre-bundling alphaTab.
+ * Serves the files alphaTab fetches by URL at run time under `/alphatab/` (below
+ * the app's `base`), and keeps Vite from pre-bundling alphaTab.
  *
  * alphaTab reads its music font and sound font from URLs, and starts its render
  * worker and audio worklet from files next to its own module, so these must be

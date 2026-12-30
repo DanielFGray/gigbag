@@ -1,6 +1,12 @@
 export const ALPHATAB_PACKAGE = "@coderline/alphatab";
-/** Where the Vite plugin serves alphaTab's fonts, sound font and UMD script. */
+/** Where the Vite plugin serves alphaTab's fonts, sound font and UMD script, under the app's Vite `base`. */
 export const ALPHATAB_BASE = "/alphatab/";
+/**
+ * The path the page asks for those files at: `ALPHATAB_BASE` under the app's
+ * Vite `base`, which Vite writes into `import.meta.env`. It is `/` where Vite
+ * did not build or serve this module.
+ */
+export const alphaTabPath = () => `${import.meta.env?.BASE_URL ?? "/"}${ALPHATAB_BASE.slice(1)}`;
 /**
  * The URLs to pass to alphaTab settings (`core.scriptFile`, `core.fontDirectory`,
  * `player.soundFont`), for files the `gigbag.js/vite` plugin serves.
@@ -9,9 +15,11 @@ export const ALPHATAB_BASE = "/alphatab/";
  * Call it in the browser only; it reads `location`.
  */
 export function alphaTabAssetUrls(origin = location.origin) {
+    // `new URL`, not concatenation: a `base` can be a full URL, which then stands without the origin.
+    const directory = new URL(alphaTabPath(), origin).href;
     return {
-        scriptFile: `${origin}${ALPHATAB_BASE}alphaTab.js`,
-        fontDirectory: `${origin}${ALPHATAB_BASE}font/`,
-        soundFont: `${origin}${ALPHATAB_BASE}soundfont/sonivox.sf2`,
+        scriptFile: `${directory}alphaTab.js`,
+        fontDirectory: `${directory}font/`,
+        soundFont: `${directory}soundfont/sonivox.sf2`,
     };
 }
