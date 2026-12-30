@@ -10,7 +10,7 @@
  * Pure and free of the DOM, so the server and the browser share it.
  */
 import { isBarMark } from "./bar-mark.ts"
-import { Chord, ChordLyricsPair, ChordProParser, Literal, Tag } from "chordsheetjs"
+import { Chord, ChordLyricsPair, ChordProParser, Key, Literal, Tag } from "chordsheetjs"
 import type { MusicalKey } from "./key.ts"
 import { anchorLine, enclosingSection, inPhrase, parseDoc } from "./doc.ts"
 import { readScoreLink, type ScoreLinkReading } from "./score-link.ts"
@@ -55,7 +55,8 @@ export type ChartLine = ReadonlyArray<ChartItem>
  *
  * ChordSheetJS moves only the names it parses, and it parses neither `6/9`,
  * slash tones such as `(b9/b13)` nor a group's bracket. So it is given each
- * name's stem, and the rest is put back as written (`splitName`).
+ * name's stem, and the rest is put back as written (`splitName`). It also gives
+ * a natural note the shown key's accidental, which `plainNatural` undoes.
  */
 export function renderLyrics(source: string, shownKey?: string | null): ReadonlyArray<ChartLine> {
   const stored = new ChordProParser().parse(source)
@@ -108,12 +109,11 @@ export function renderLyrics(source: string, shownKey?: string | null): Readonly
       }
       if (item instanceof Tag && item.isSectionEnd()) closePhrase()
       // ChordSheetJS transposes chord names in a tab line too; tab is shown as written, chords and frets alike.
-      const drawn =
-        item instanceof Literal
-          ? written
-          : song !== stored && item instanceof ChordLyricsPair && written instanceof ChordLyricsPair
-            ? item.set({ chords: names.get(written)!.restore(item.chords) })
-            : item
+      let drawn = item instanceof Literal ? written : item
+      if (song !== stored && item instanceof ChordLyricsPair && written instanceof ChordLyricsPair) {
+        const name = names.get(written)!
+        drawn = item.set({ chords: name.restore(plainNatural(item.chords, name.stem, shownKey!)) })
+      }
       const shown = toItem(drawn, start, offset)
       return item instanceof Tag && isTabStart(item.name) ? shown.map((i) => ({ ...i, ...writtenIn })) : shown
     })
@@ -121,6 +121,41 @@ export function renderLyrics(source: string, shownKey?: string | null): Readonly
   })
   closePhrase()
   return lines
+}
+
+/**
+ * A moved chord whose root `spellNote` gives a plain name (Fb, Cb, E#, B#),
+ * named plainly unless the shown key holds that note: the IV of Gb is Cb, and
+ * a minor key also holds its raised 7th, the B# of C#m. The slash bass is
+ * spelled from the new root by its interval in the `written` chord, which the
+ * moved name may have lost (B#/E for B/D#).
+ */
+function plainNatural(moved: string, written: string, shownKey: string): string {
+  const chord = Chord.parse(moved)
+  // A slash bass written alone has no root.
+  const note = chord?.root ?? chord?.bass
+  if (!chord || !note) return moved
+  const name = note.toString({ showMinor: false })
+  // A solfège name (Si, Fab) is no letter note, and is left as it is.
+  const read = readNote(name, 0)
+  if (read?.end !== name.length) return moved
+  const plain = spellNote(read.pitchClass, 0, name)
+  if (plain === name || note.isDiatonicInContext(Key.parse(shownKey)!) || isRaisedSeventh(name, shownKey)) return moved
+  const natural = Key.parse(plain)!
+  if (!chord.root) return chord.set({ bass: natural }).toString()
+  const from = Chord.parse(written)!
+  const bass = from.bass ? chord.bass!.respellForTransposition(from.bass, from.root!, natural) : null
+  return chord.set({ root: natural, bass }).toString()
+}
+
+/** True for the 7th of a minor key raised a semitone, on the letter below the tonic's. */
+function isRaisedSeventh(name: string, key: string): boolean {
+  const letters = "CDEFGAB"
+  return (
+    key.endsWith("m") &&
+    name[0] === letters[(letters.indexOf(key[0]!) + 6) % 7] &&
+    readNote(name, 0)!.pitchClass === (readNote(key, 0)!.pitchClass + 11) % 12
+  )
 }
 
 /** The distinct chord names of a rendered chart, in the order each first appears. */
