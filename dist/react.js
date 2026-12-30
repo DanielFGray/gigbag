@@ -1,7 +1,7 @@
 import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
 import { useMemo } from "react";
 import { preload } from "react-dom";
-import { ALPHATAB_BASE } from "./index.js";
+import { alphaTabPath } from "./index.js";
 import { staticScoreCss, staticScoreHtml } from "./static.js";
 /**
  * Shows a static score in place of a player until the player has drawn.
@@ -12,7 +12,7 @@ import { staticScoreCss, staticScoreHtml } from "./static.js";
  * `playerReady` turns true the player takes the static score's place. Print
  * always shows the static score, which keeps whole systems on each page.
  */
-export function StaticScoreFrame({ score, playerReady, fontDirectory = `${ALPHATAB_BASE}font/`, children, }) {
+export function StaticScoreFrame({ score, playerReady, fontDirectory = `${alphaTabPath()}font/`, children, }) {
     preload(`${fontDirectory}Bravura.woff2`, { as: "font", type: "font/woff2", crossOrigin: "anonymous" });
     const html = useMemo(() => staticScoreHtml(score), [score]);
     return (_jsxs("div", { className: "at-frame", "data-player-ready": playerReady ? "" : undefined, children: [_jsx("style", { href: `gigbag.js/static-score${fontDirectory}`, precedence: "gigbag.js", children: `${staticScoreCss(fontDirectory)}\n${FRAME_CSS}` }), _jsx("div", { className: "at-frame-static", dangerouslySetInnerHTML: { __html: html } }), _jsx("div", { className: "at-frame-player", children: children })] }));

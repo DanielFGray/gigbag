@@ -54,3 +54,15 @@ test("a client build emits the worker in the hashed folder and starts it from th
     rmSync(root, { recursive: true, force: true })
   }
 }, 120_000)
+
+test("with a base other than /, the dev server serves the URLs the app asks for", async () => {
+  const script = path.join(import.meta.dir, "..", "test", "served-urls.ts")
+  const child = Bun.spawn([process.execPath, script, "/sub/"], { stdout: "pipe", stderr: "inherit" })
+  const out = await new Response(child.stdout).text()
+  expect(await child.exited).toBe(0)
+  expect(JSON.parse(out)).toEqual([
+    ["/sub/alphatab/alphaTab.js", "text/javascript; charset=utf-8"],
+    ["/sub/alphatab/font/Bravura.woff2", "font/woff2"],
+    ["/sub/alphatab/soundfont/sonivox.sf2", "application/octet-stream"],
+  ])
+}, 30_000)

@@ -19,6 +19,8 @@ Score practice (a take graded against a score for timing and pitch) is designed 
 
 Apps install the kit as a git dependency on a tag (`"gigbag.js": "git+…#vX.Y.Z"`), so container builds see it like any other package. For local work across both repos, `bun link gigbag.js` (without `--save`) in the app replaces the installed copy with a symlink until the next install.
 
+`alphaTabAssetUrls()` and `StaticScoreFrame` follow the app's Vite `base`, when it is a path such as `/app/`.
+
 alphaTab comes from the kit's fork of CoderLine/alphaTab: apps point their `@coderline/alphatab` dependency at a fork release tarball (`https://github.com/DanielFGray/alphaTab/releases/download/v<version>-dfg.<n>/coderline-alphatab-<version>-dfg.<n>.tgz`), which carries the kit's customizations in its own build.
 
 `gigbag.js/click/engine` loads its audio worklet from `/gigbag/capture-worklet.js`, a file the `gigbag.js/vite` plugin serves in development and emits in a build. A page that sets a Content-Security-Policy needs nothing beyond `script-src 'self'`: a worklet falls under `script-src`, not `worker-src`, and a same-origin file is covered by `'self'`.

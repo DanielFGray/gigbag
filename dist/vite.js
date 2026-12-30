@@ -9,8 +9,8 @@ import { PITCH_WASM_PATH, PITCH_WORKER_PATH } from "./charts/take-pitch.js";
 import { CAPTURE_WORKLET_PATH, captureWorkletSource } from "./click/capture-worklet.js";
 import { ALPHATAB_BASE, ALPHATAB_PACKAGE } from "./index.js";
 /**
- * Serves the files alphaTab fetches by URL at run time under `/alphatab/`, and
- * keeps Vite from pre-bundling alphaTab.
+ * Serves the files alphaTab fetches by URL at run time under `/alphatab/` (below
+ * the app's `base`), and keeps Vite from pre-bundling alphaTab.
  *
  * alphaTab reads its music font and sound font from URLs, and starts its render
  * worker and audio worklet from files next to its own module, so these must be
@@ -64,7 +64,9 @@ export function alphaTabAssets() {
         configureServer(server) {
             server.middlewares.use(async (req, res, next) => {
                 try {
-                    const url = (req.url ?? "").split("?", 1)[0] ?? "";
+                    const requested = (req.url ?? "").split("?", 1)[0] ?? "";
+                    // This runs before Vite's own middleware takes the base off the URL.
+                    const url = requested.startsWith(base) ? requested.slice(base.length - 1) : requested;
                     if (url === CAPTURE_WORKLET_PATH) {
                         res.setHeader("Content-Type", CONTENT_TYPES[".js"]);
                         return void res.end(captureWorkletSource());
