@@ -7,12 +7,13 @@
  * exactly: repeats and alternate endings in play order, tied notes as one
  * note, grace notes before their beat, strums, and tempo changes.
  */
-import { midi, type model } from "@coderline/alphatab"
+import type { midi, model } from "@coderline/alphatab"
 import { countInBeats } from "../click/click.ts"
 import type { Click, Clicks } from "../click/clicks.ts"
 import { MERGE_SECONDS } from "../click/listener.ts"
 import { beatGroups, clickOptionsOfTimeSignature } from "../click/timing.ts"
 import { type BarSpan, barTimeSignature, TICKS_PER_QUARTER, ticksPerBeatOf } from "./score-bars.ts"
+import { playScore, type TempoChange } from "./score-play.ts"
 
 export type ScoreOnset = {
   /**
@@ -252,34 +253,6 @@ function playRun(score: model.Score, { track, bars, speed }: ScoreOnsetOptions) 
   const msAt = tickToMs(played.tempos)
   const zero = msAt(first.start)
   return { played, slices, first, from, to, time: (tick: number) => (msAt(tick) - zero) / speed }
-}
-
-type PlayedNote = { readonly start: number; readonly length: number; readonly key: number }
-type TempoChange = { readonly tick: number; readonly bpm: number }
-
-/** alphaTab's playback of the score: the notes of `track`, the tempo changes, and the slices in play order. */
-function playScore(score: model.Score, track: number) {
-  const notes: Array<PlayedNote> = []
-  const tempos: Array<TempoChange> = []
-  const generator = new midi.MidiFileGenerator(score, null, {
-    addNote: (noteTrack, start, length, key) => {
-      if (noteTrack === track) notes.push({ start, length, key })
-    },
-    addTempo: (tick, bpm) => {
-      tempos.push({ tick, bpm })
-    },
-    addTimeSignature: () => {},
-    addRest: () => {},
-    addControlChange: () => {},
-    addProgramChange: () => {},
-    addNoteBend: () => {},
-    addBend: () => {},
-    finishTrack: () => {},
-    addTickShift: () => {},
-    addMetronome: () => {},
-  })
-  generator.generate()
-  return { notes, tempos, masterBars: generator.tickLookup.masterBars }
 }
 
 /** A master bar slice's beat slices, in order. Their ticks are counted from the slice's start. */

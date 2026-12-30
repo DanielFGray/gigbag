@@ -1,7 +1,7 @@
 /**
  * Chords over lyrics from a Guitar Pro score, for the player to correct before
  * it becomes a lyrics chart (docs/adr/0007). Pure: it reads alphaTab's model
- * and nothing else, so the upload form and the tests share it.
+ * and playback order and nothing else, so the upload form and the tests share it.
  *
  * Chords and lyrics often sit on different tracks, so both are placed on one
  * timeline: the bars in the order they are played (repeats unrolled), and each
@@ -16,6 +16,7 @@ import { keyOfChords } from "./lyrics.ts"
 import { noteInKey } from "./numeral.ts"
 import { TICKS_PER_QUARTER } from "./score-bars.ts"
 import { beatTicks, inferChords } from "./score-chords.ts"
+import { playScore } from "./score-play.ts"
 import { spell, unchanged } from "./spelling.ts"
 
 export type ScoreChart = {
@@ -183,33 +184,17 @@ function layout(
   return out.join("\n")
 }
 
-/** The master bars in playing order: one level of repeats, with alternate endings. */
+/**
+ * The master bars in playing order, as alphaTab plays them: repeats, alternate
+ * endings and jump directions included. `pass` is alphaTab's 0-based repeat
+ * pass, not how often the bar was heard: after a D.S. a repeat is on its last.
+ */
 export function playedBars(score: model.Score): Array<Played> {
-  const bars = score.masterBars
-  const out: Array<Played> = []
-  let at = 0
-  let start = 0
-  let pass = 0
-  for (let i = 0; i < bars.length; i++) {
-    const bar = bars[i]!
-    if (bar.isRepeatStart && i !== start) {
-      start = i
-      pass = 0
-    }
-    const skipped = bar.alternateEndings !== 0 && (bar.alternateEndings & (1 << pass)) === 0
-    if (!skipped) {
-      out.push({ bar, at, pass })
-      at += bar.calculateDuration()
-    }
-    if (bar.repeatCount > 0 && pass < bar.repeatCount - 1) {
-      pass++
-      i = start - 1
-    } else if (bar.repeatCount > 0) {
-      pass = 0
-      start = i + 1
-    }
-  }
-  return out
+  return playScore(score).masterBars.map(({ masterBar, start, repeatPass }) => ({
+    bar: masterBar,
+    at: start,
+    pass: repeatPass,
+  }))
 }
 
 /** The chords the author named, on any track, in playing order; the first one wins a shared tick. */
