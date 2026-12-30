@@ -1265,7 +1265,8 @@ test("selectBars selects whole bars as a drag would, makes them the range, and k
   expect(api.playbackRange).toEqual({ startTick: 0, endTick: 500 })
   expect(selectionLabel(player.getState().selection!)).toBe("Bars 1–2")
   expect(player.getState().selection).toEqual(beatSpanOf(beats[0]!, beats[4]!))
-  expect(moves).toEqual(["range:0-500"])
+  // alphaTab draws no box for a range that ends where the next bar starts, so the bars are marked by their beats.
+  expect(moves).toEqual(["range:0-500", "highlight:0-400"])
   // The same bars again change nothing, and a drag inside them is not replaced by whole bars.
   moves.length = 0
   player.selectBars({ first: 0, last: 1 })
@@ -1276,6 +1277,15 @@ test("selectBars selects whole bars as a drag would, makes them the range, and k
   player.selectBars({ first: 2, last: 2 })
   expect(selectionLabel(player.getState().selection!)).toBe("Bar 3")
   expect(changes).toEqual([])
+})
+
+test("the first play, which loads the sound, marks the selection again", () => {
+  const { moves, player } = barred()
+  player.selectBars({ first: 0, last: 1 })
+  moves.length = 0
+  player.play()
+  // alphaTab replaces its cursor layers with the player, and the new selection layer is empty.
+  expect(moves).toEqual(["highlight:0-400"])
 })
 
 test("selectBars ignores bars the score does not have, bars outside the drawn bars, and a score not loaded", () => {
