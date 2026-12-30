@@ -23,8 +23,8 @@
  * A detection the listener could not place counts as "unplaced", and its note
  * as missed. `--trace clip@seconds` prints, for each run, the placement whose
  * search span holds that time: how the prediction error and the sound rise
- * over the training sound, per short window, in dB and in added power as a
- * fraction of its largest (NotePlacer). `--clips a,b` runs only those clips.
+ * over what came just before, per short window, in dB (NotePlacer). `--clips
+ * a,b` runs only those clips.
  *
  * Usage: bun scripts/checkOnsets.ts <soundfont.sf2> [--noise 0.001,0.0001,0] [--gain 1] [--clips a,b] [--trace clip@seconds]
  * (GeneralUser GS was used to choose the listener's constants; see ATTRIBUTIONS.md.)
@@ -175,14 +175,9 @@ function trace(heard: ReadonlyArray<Placement>, at: number): void {
     ["error", note.error],
     ["sound", note.sound],
   ] as const) {
-    const most = Math.max(...rise.added)
     console.log(
       `    ${name} dB ` +
-        Array.from(rise.db, (db, w) => (w === note.trainedWindows ? "| " : "") + db.toFixed(1)).join(" "),
-    )
-    console.log(
-      `    ${name} added ` +
-        Array.from(rise.added, (p, w) => (w === note.trainedWindows ? "| " : "") + (p / most).toFixed(2)).join(" "),
+        Array.from(rise, (db, w) => (w === note.trainedWindows ? "| " : "") + db.toFixed(1)).join(" "),
     )
   }
 }
