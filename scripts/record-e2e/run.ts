@@ -30,6 +30,16 @@ const dir = mkdtempSync(join(tmpdir(), "gigbag-record-e2e-"))
 const takesDir = join(dir, "takes")
 const failures: Array<string> = []
 const expect = (ok: boolean, what: string) => void (ok || failures.push(what))
+// A signal ends the run whatever it is waiting for. Playwright's own handlers only ask the browser to close and leave
+// the process running; exiting takes the server with it and makes Playwright kill the browser without waiting for it.
+for (const [signal, code] of [
+  ["SIGINT", 130],
+  ["SIGTERM", 143],
+] as const)
+  process.on(signal, () => {
+    rmSync(dir, { recursive: true, force: true })
+    process.exit(code)
+  })
 try {
   const mic = join(dir, "mic.wav")
   writeFileSync(mic, toWav(clicks(60), SAMPLE_RATE))
