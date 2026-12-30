@@ -23,8 +23,14 @@ export type ScoreOnset = {
   readonly atMs: number
   /** The MIDI keys that start here, low to high. */
   readonly pitches: ReadonlyArray<number>
-  /** How long the longest of them sounds, in ms at the practice speed; a tie lengthens it. */
+  /**
+   * How long the longest of them sounds, in ms at the practice speed; a tie
+   * lengthens it. Cut at the run's end: a note of the run's last bar that
+   * rings on into the next bar sounds only as long as the click does.
+   */
   readonly durationMs: number
+  /** The master bar, counted from 0, the run ends in. What is written after it plays past the run. */
+  readonly lastBar: number
   /** The written beats these notes come from: one per voice and staff that plays here. */
   readonly beats: ReadonlyArray<model.Beat>
   /**
@@ -61,6 +67,8 @@ export function scoreOnsets(score: model.Score, options: ScoreOnsetOptions): Rea
   const { track } = options
   const slurred = beatsUnderSlurs(score.tracks[track])
   const onsets: Array<ScoreOnset> = []
+  const endMs = time(slices[to]!.end)
+  const lastBar = slices[to]!.masterBar.index
   // A grace note before a bar's first beat sounds in the previous bar's slice:
   // look one slice either side, and keep the onsets whose beats belong to the run.
   for (let i = Math.max(0, from - 1); i <= Math.min(slices.length - 1, to + 1); i++) {
@@ -76,10 +84,15 @@ export function scoreOnsets(score: model.Score, options: ScoreOnsetOptions): Rea
       if (notes.length === 0) continue
       const first = Math.min(...notes.map((note) => note.start))
       const starting = startingNotes(beatSlice).filter((note) => trackOf(note.beat) === track)
+      const atMs = time(first)
       onsets.push({
-        atMs: time(first),
+        atMs,
         pitches: [...new Set(notes.map((note) => note.key))].sort((a, b) => a - b),
-        durationMs: Math.max(...notes.map((note) => time(note.start + note.length) - time(note.start))),
+        durationMs: Math.min(
+          Math.max(...notes.map((note) => time(note.start + note.length) - time(note.start))),
+          endMs - atMs,
+        ),
+        lastBar,
         beats,
         // None starts here when alphaTab re-strikes a held note (a trill, a tremolo): those are attacks.
         legato: starting.length > 0 && starting.every((note) => isLegato(note, slurred)),

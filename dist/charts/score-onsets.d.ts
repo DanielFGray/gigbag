@@ -19,8 +19,14 @@ export type ScoreOnset = {
     readonly atMs: number;
     /** The MIDI keys that start here, low to high. */
     readonly pitches: ReadonlyArray<number>;
-    /** How long the longest of them sounds, in ms at the practice speed; a tie lengthens it. */
+    /**
+     * How long the longest of them sounds, in ms at the practice speed; a tie
+     * lengthens it. Cut at the run's end: a note of the run's last bar that
+     * rings on into the next bar sounds only as long as the click does.
+     */
     readonly durationMs: number;
+    /** The master bar, counted from 0, the run ends in. What is written after it plays past the run. */
+    readonly lastBar: number;
     /** The written beats these notes come from: one per voice and staff that plays here. */
     readonly beats: ReadonlyArray<model.Beat>;
     /**

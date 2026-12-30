@@ -21,6 +21,8 @@ export function scoreOnsets(score, options) {
     const { track } = options;
     const slurred = beatsUnderSlurs(score.tracks[track]);
     const onsets = [];
+    const endMs = time(slices[to].end);
+    const lastBar = slices[to].masterBar.index;
     // A grace note before a bar's first beat sounds in the previous bar's slice:
     // look one slice either side, and keep the onsets whose beats belong to the run.
     for (let i = Math.max(0, from - 1); i <= Math.min(slices.length - 1, to + 1); i++) {
@@ -38,10 +40,12 @@ export function scoreOnsets(score, options) {
                 continue;
             const first = Math.min(...notes.map((note) => note.start));
             const starting = startingNotes(beatSlice).filter((note) => trackOf(note.beat) === track);
+            const atMs = time(first);
             onsets.push({
-                atMs: time(first),
+                atMs,
                 pitches: [...new Set(notes.map((note) => note.key))].sort((a, b) => a - b),
-                durationMs: Math.max(...notes.map((note) => time(note.start + note.length) - time(note.start))),
+                durationMs: Math.min(Math.max(...notes.map((note) => time(note.start + note.length) - time(note.start))), endMs - atMs),
+                lastBar,
                 beats,
                 // None starts here when alphaTab re-strikes a held note (a trill, a tremolo): those are attacks.
                 legato: starting.length > 0 && starting.every((note) => isLegato(note, slurred)),

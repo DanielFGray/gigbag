@@ -211,6 +211,28 @@ describe("gradePitch", () => {
     },
   )
 
+  test("a slide written past the run's end is not graded: the click stops before it is due", () => {
+    const read = readPhrase("\\tempo 120 . r.2 3.3{sl}.2 | 5.3.1", null)
+    if (!("score" in read)) throw new Error(read.problems.map((p) => p.message).join("; "))
+    const run = scoreOnsets(read.score, { track: 0, bars: { first: 0, last: 0 }, speed: 1 })
+    expect(run.map((onset) => onset.durationMs)).toEqual([1000]) // the note rings into bar 2; the run ends at 2000 ms
+    const grade = gradePitch(alignTake([1000], run), [heardNote(1000, 58)])[0]!
+    expect(grade).toMatchObject({ verdict: "right", sounded: [58], missing: [], extra: [], targetReached: null })
+    expect(grade.cents).toBeCloseTo(0, 5)
+    // With the run over both bars the slide is due inside it and graded, as "a slide over a bar line" above expects.
+  })
+
+  test("a glide past the run's end does not decide a sibling glide's grade", () => {
+    const read = readPhrase("\\tempo 120 . (3.3{b 4} 0.5{sl}).4 | (5.3 2.4).4", null)
+    if (!("score" in read)) throw new Error(read.problems.map((p) => p.message).join("; "))
+    const run = scoreOnsets(read.score, { track: 0, bars: { first: 0, last: 0 }, speed: 1 })
+    expect(run[0]!.pitches).toEqual([45, 58]) // the slide's destination C3 starts no onset and lies past the run
+    const bend = [heardNote(0, 58), heardNote(0, 45)]
+    const reached = [...bend, heardNote(200, 60)]
+    expect(gradePitch(alignTake([0], run), reached)[0]).toMatchObject({ verdict: "right", targetReached: true })
+    expect(gradePitch(alignTake([0], run), bend)[0]).toMatchObject({ targetReached: false })
+  })
+
   test("a legato slide's landing that the listener took for an extra attack still reaches the target", () => {
     const alignment = alignTake([0, 990], onsetsOf("3.3{sl}.2 5.3.2"))
     expect(alignment.extra).toEqual([990])

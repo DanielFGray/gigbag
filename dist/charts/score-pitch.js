@@ -42,6 +42,10 @@ function glidesOf(onset) {
         const isGrace = note.beat.graceType !== model.GraceType.None;
         let from = pitch;
         for (let part = note; part !== null; part = nextPart(part)) {
+            // What is written after the run plays past its end: the click has
+            // stopped by then, so its glides ask for a pitch nothing waits for.
+            if (part.beat.voice.bar.index > onset.lastBar)
+                break;
             const at = part.realValueWithoutHarmonic;
             if (continuesSlide(part) && !part.isTieDestination)
                 glides.push({ pitch, from, target: at, standsIn: isGrace });
