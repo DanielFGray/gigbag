@@ -32,7 +32,7 @@ dfg.rocks and setlist both accept this condition.
 
 ## Libraries with conditions beyond MIT
 
-- **alphaTab** (`@coderline/alphatab` 1.9.0-dfg.10): draws and plays scores and phrases. It is the release tarball of the fork at <https://github.com/DanielFGray/alphaTab>, which holds the kit's changes to alphaTab as source commits on 1.9.0. MPL-2.0. <https://alphatab.net>
+- **alphaTab** (`@coderline/alphatab` 1.9.0-dfg.11): draws and plays scores and phrases. It is the release tarball of the fork at <https://github.com/DanielFGray/alphaTab>, which holds the kit's changes to alphaTab as source commits on 1.9.0. MPL-2.0. <https://alphatab.net>
 - **resvg-js** (`@resvg/resvg-js` 2.6.2), the Node binding of resvg: draws a static score's SVG as a PNG (`src/png.ts`). MPL-2.0. <https://github.com/thx/resvg-js>, <https://github.com/linebender/resvg>
 - **ChordSheetJS** (18.0.0): parses, transposes and formats stored ChordPro in `src/charts/lyrics.ts`. GPL-2.0-only. See the license condition above. <https://github.com/martijnversluis/ChordSheetJS>
 - **diff-match-patch** (1.0.5): maps a player's marks through later chart revisions (`src/charts/follow.ts`). Apache-2.0. <https://github.com/JackuB/diff-match-patch>
