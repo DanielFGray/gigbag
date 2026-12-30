@@ -11,8 +11,6 @@ export type Row =
   | { readonly _tag: "String"; readonly name: string; readonly string: number }
   | { readonly _tag: "Piece"; readonly name: string; readonly articulation: model.InstrumentArticulation }
 
-/** The pieces a drum staff always offers come from the shared kit table. */
-
 /**
  * A name for each other piece a file can play, by articulation number. alphaTab's
  * `elementType` is one name for a whole instrument (38, 37 and 91 are all "Snare"),

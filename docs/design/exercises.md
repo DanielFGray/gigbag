@@ -1,12 +1,10 @@
 # Drum exercises
 
 `src/exercises.ts` (`gigbag.js/exercises`) writes drum exercises as typed values
-and turns them into alphaTex that alphaTab reads back. Decided with the user
-2026-11-16: drums first, the model later becomes the "insert exercise" tools of
-the Guitar Pro-style editor. The values are Effect Schema definitions, so the
-same names describe the TypeScript types and validate data at a boundary; the
-kit pieces they name live in one table, `src/drums.ts`, which the editor's
-`src/editor/rows.ts` also reads.
+and turns them into alphaTex that alphaTab reads back. The values are Effect
+Schema definitions, so the same names describe the TypeScript types and
+validate data at a boundary; the kit pieces they name live in one table,
+`src/drums.ts`, which the editor's `src/editor/rows.ts` also reads.
 
 ## The model in music terms
 
@@ -54,22 +52,10 @@ around it stays a complete three. Writing a doubled tuplet numerator instead
 mixes 6-groups with the neighbouring 3-groups, which alphaTab draws as a
 different tuplet.
 
-The writer reads its whole input against the `Exercise` schema first (house
-rule: failures are typed tagged errors — `StickingError`, `RepeatError`,
-`RotateError`, `DisplaceError`, `AlphaTexError`), then refuses to write when an
-exercise has no bar, a bar does not fill its meter exactly, or the meter
-cannot be filled evenly with a bar's subdivision. The bar-fills-meter rule
-lives in the writer because it needs per-bar slot arithmetic and names the
-failing bar; owning it in the schema too would run the same arithmetic twice.
-
-## Where the next change goes
-
-Each concern has one table, so a new value is added there and derived
-everywhere else:
-
-- A new kit piece adds one row to `src/drums.ts` (`VOICES`, the editor row
-  name, the alphaTex articulation name); nothing else edits.
-- A new subdivision edits `SUBDIVISIONS` and `SUBDIVISION_INFO` (slots per
-  quarter, alphaTex duration, optional tuplet numerator).
-- A new limb pairing edits `LIMB_PAIRS` and `PAIR_LIMBS`; the schema types
-  follow from the literals.
+The writer reads its whole input against the `Exercise` schema first — failures
+are typed tagged errors, per the kit's Effect style — then refuses to write
+when an exercise has no bar, a bar does not fill its meter exactly, or the
+meter cannot be filled evenly with a bar's subdivision. The bar-fills-meter
+rule lives in the writer because it needs per-bar slot arithmetic and names
+the failing bar; owning it in the schema too would run the same arithmetic
+twice.

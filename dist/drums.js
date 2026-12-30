@@ -2,20 +2,9 @@
  * The pieces of a drum kit, named once for everyone who plays them: the voice id
  * the exercise model uses, the name the editor shows on a row, and alphaTab's
  * alphaTex articulation name (alphaTab reads that name case-insensitively).
+ * The keys are the inventory; the voice union and its value list derive from it.
  */
-export const VOICES = [
-    "crash",
-    "ride",
-    "closedHiHat",
-    "openHiHat",
-    "highTom",
-    "midTom",
-    "snare",
-    "lowTom",
-    "kick",
-    "pedalHiHat",
-];
-/** Each voice's name on an editor row and alphaTex articulation name, top-down in staff order. */
+import { Struct } from "effect";
 export const KIT = {
     crash: { name: "Crash", tex: "CrashHighHit" },
     ride: { name: "Ride", tex: "RideMiddle" },
@@ -28,3 +17,5 @@ export const KIT = {
     kick: { name: "Kick", tex: "KickHit" },
     pedalHiHat: { name: "Hat pedal", tex: "PedalHiHatHit" },
 };
+/** The kit's voices, in the table's order. */
+export const VOICES = Struct.keys(KIT);

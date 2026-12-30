@@ -5,7 +5,6 @@
  */
 import { importer, model, Settings } from "@coderline/alphatab";
 import { KIT } from "../drums.js";
-/** The pieces a drum staff always offers come from the shared kit table. */
 /**
  * A name for each other piece a file can play, by articulation number. alphaTab's
  * `elementType` is one name for a whole instrument (38, 37 and 91 are all "Snare"),

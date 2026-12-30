@@ -5,7 +5,7 @@
  * rotate, invert and displace accents; limb mapping plays the sticking between
  * a pair of limbs on kit voices. Failures are tagged errors, not throws.
  */
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Struct } from "effect";
 import { KIT, VOICES } from "./drums.js";
 export class StickingError extends Schema.TaggedError()("StickingError", { message: Schema.String }) {
 }
@@ -24,11 +24,15 @@ export class AlphaTexError extends Schema.TaggedError()("AlphaTexError", { messa
 export const Hand = Schema.Literals(["R", "L"]);
 const otherHand = (hand) => (hand === "R" ? "L" : "R");
 export const Limb = Schema.Literals(["RH", "LH", "RF", "LF"]);
-/** The limb each other limb inverts into, hands with hands and feet with feet. */
+/**
+ * The limb each other limb inverts into, hands with hands and feet with feet.
+ */
 const OPPOSITE_LIMB = { RH: "LH", LH: "RH", RF: "LF", LF: "RF" };
-/** The six pairs of limbs a sticking can be played between. The first limb plays R, the second L. */
-export const LIMB_PAIRS = ["RH+LH", "RF+LF", "RH+RF", "LH+LF", "RH+LF", "LH+RF"];
-export const LimbPair = Schema.Literals(LIMB_PAIRS);
+/**
+ * The six pairs of limbs a sticking can be played between. The first limb plays
+ * R, the second L. The keys are the inventory; the pair union and its value
+ * list derive from it.
+ */
 const PAIR_LIMBS = {
     "RH+LH": { R: "RH", L: "LH" },
     "RF+LF": { R: "RF", L: "LF" },
@@ -37,6 +41,8 @@ const PAIR_LIMBS = {
     "RH+LF": { R: "RH", L: "LF" },
     "LH+RF": { R: "LH", L: "RF" },
 };
+export const LIMB_PAIRS = Struct.keys(PAIR_LIMBS);
+export const LimbPair = Schema.Literals(LIMB_PAIRS);
 export { VOICES } from "./drums.js";
 export const Voice = Schema.Literals(VOICES);
 /** The kit voice each limb plays: hands on the snare, right foot on the kick and left foot on the pedal hat. */
@@ -96,23 +102,22 @@ export const sticking = Effect.fnUntraced(function* (text) {
     }
     return slots;
 });
-export const SUBDIVISIONS = [
-    "quarters",
-    "eighths",
-    "sixteenths",
-    "thirty-seconds",
-    "eighth-triplets",
-    "sixteenth-triplets",
-];
-export const Subdivision = Schema.Literals(SUBDIVISIONS);
+/**
+ * The subdivisions a pattern can sit on. The keys are the inventory; the
+ * subdivision union and its value list derive from it. A plain subdivision's
+ * `tuplet` is `undefined`; a triplet's is 3, alphaTex's `{tu n}` numerator with
+ * alphaTab's default denominator.
+ */
 const SUBDIVISION_INFO = {
-    quarters: { perQuarter: 1, duration: 4 },
-    eighths: { perQuarter: 2, duration: 8 },
-    sixteenths: { perQuarter: 4, duration: 16 },
-    "thirty-seconds": { perQuarter: 8, duration: 32 },
+    quarters: { perQuarter: 1, duration: 4, tuplet: undefined },
+    eighths: { perQuarter: 2, duration: 8, tuplet: undefined },
+    sixteenths: { perQuarter: 4, duration: 16, tuplet: undefined },
+    "thirty-seconds": { perQuarter: 8, duration: 32, tuplet: undefined },
     "eighth-triplets": { perQuarter: 3, duration: 8, tuplet: 3 },
     "sixteenth-triplets": { perQuarter: 6, duration: 16, tuplet: 3 },
 };
+export const SUBDIVISIONS = Struct.keys(SUBDIVISION_INFO);
+export const Subdivision = Schema.Literals(SUBDIVISIONS);
 /**
  * Strokes on a subdivision. Each entry is one slot, a stroke or null for a
  * rest. A pattern in an exercise fills one bar of its meter.
@@ -146,11 +151,11 @@ export const repeat = Effect.fnUntraced(function* (source, times) {
  * number of strokes.
  */
 export const rotate = Effect.fnUntraced(function* (source, by) {
+    if (!Number.isInteger(by))
+        return yield* new RotateError({ message: `A rotation is a whole number of strokes; got ${by}.` });
     const length = source.strokes.length;
     if (length === 0)
         return source;
-    if (!Number.isInteger(by))
-        return yield* new RotateError({ message: `A rotation is a whole number of strokes; got ${by}.` });
     const shift = ((by % length) + length) % length;
     return {
         subdivision: source.subdivision,
@@ -184,11 +189,11 @@ const invertPiece = (piece) => (isLimb(piece) ? OPPOSITE_LIMB[piece] : piece);
  * Fails with {@link DisplaceError} unless `by` is a whole number of strokes.
  */
 export const displaceAccent = Effect.fnUntraced(function* (source, by) {
+    if (!Number.isInteger(by))
+        return yield* new DisplaceError({ message: `A displacement is a whole number of strokes; got ${by}.` });
     const strokes = source.strokes.flatMap((slot, at) => (slot === null ? [] : [{ at, slot }]));
     if (strokes.length === 0)
         return source;
-    if (!Number.isInteger(by))
-        return yield* new DisplaceError({ message: `A displacement is a whole number of strokes; got ${by}.` });
     const shift = ((by % strokes.length) + strokes.length) % strokes.length;
     const accented = new Set(strokes.flatMap(({ slot }, index) => (slot.accent ? [(index + shift) % strokes.length] : [])));
     const accentAt = new Map(strokes.map(({ at }, index) => [at, accented.has(index)]));

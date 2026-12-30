@@ -46,19 +46,49 @@ export declare const Hand: Schema.Literals<readonly ["R", "L"]>;
 export type Hand = typeof Hand.Type;
 export declare const Limb: Schema.Literals<readonly ["RH", "LH", "RF", "LF"]>;
 export type Limb = typeof Limb.Type;
-/** The six pairs of limbs a sticking can be played between. The first limb plays R, the second L. */
-export declare const LIMB_PAIRS: readonly ["RH+LH", "RF+LF", "RH+RF", "LH+LF", "RH+LF", "LH+RF"];
-export declare const LimbPair: Schema.Literals<readonly ["RH+LH", "RF+LF", "RH+RF", "LH+LF", "RH+LF", "LH+RF"]>;
-export type LimbPair = typeof LimbPair.Type;
+/**
+ * The six pairs of limbs a sticking can be played between. The first limb plays
+ * R, the second L. The keys are the inventory; the pair union and its value
+ * list derive from it.
+ */
+declare const PAIR_LIMBS: {
+    readonly "RH+LH": {
+        readonly R: "RH";
+        readonly L: "LH";
+    };
+    readonly "RF+LF": {
+        readonly R: "RF";
+        readonly L: "LF";
+    };
+    readonly "RH+RF": {
+        readonly R: "RH";
+        readonly L: "RF";
+    };
+    readonly "LH+LF": {
+        readonly R: "LH";
+        readonly L: "LF";
+    };
+    readonly "RH+LF": {
+        readonly R: "RH";
+        readonly L: "LF";
+    };
+    readonly "LH+RF": {
+        readonly R: "LH";
+        readonly L: "RF";
+    };
+};
+export type LimbPair = keyof typeof PAIR_LIMBS;
+export declare const LIMB_PAIRS: ReadonlyArray<LimbPair>;
+export declare const LimbPair: Schema.Literals<readonly ("LH+LF" | "LH+RF" | "RF+LF" | "RH+LF" | "RH+LH" | "RH+RF")[]>;
 export { VOICES } from "./drums.ts";
-export declare const Voice: Schema.Literals<readonly ["crash", "ride", "closedHiHat", "openHiHat", "highTom", "midTom", "snare", "lowTom", "kick", "pedalHiHat"]>;
+export declare const Voice: Schema.Literals<readonly ("closedHiHat" | "crash" | "highTom" | "kick" | "lowTom" | "midTom" | "openHiHat" | "pedalHiHat" | "ride" | "snare")[]>;
 export type Voice = typeof Voice.Type;
 /** The kit voice each limb plays: hands on the snare, right foot on the kick and left foot on the pedal hat. */
 export declare const LimbVoices: Schema.Struct<{
-    readonly RH: Schema.Literals<readonly ["crash", "ride", "closedHiHat", "openHiHat", "highTom", "midTom", "snare", "lowTom", "kick", "pedalHiHat"]>;
-    readonly LH: Schema.Literals<readonly ["crash", "ride", "closedHiHat", "openHiHat", "highTom", "midTom", "snare", "lowTom", "kick", "pedalHiHat"]>;
-    readonly RF: Schema.Literals<readonly ["crash", "ride", "closedHiHat", "openHiHat", "highTom", "midTom", "snare", "lowTom", "kick", "pedalHiHat"]>;
-    readonly LF: Schema.Literals<readonly ["crash", "ride", "closedHiHat", "openHiHat", "highTom", "midTom", "snare", "lowTom", "kick", "pedalHiHat"]>;
+    readonly RH: Schema.Literals<readonly ("closedHiHat" | "crash" | "highTom" | "kick" | "lowTom" | "midTom" | "openHiHat" | "pedalHiHat" | "ride" | "snare")[]>;
+    readonly LH: Schema.Literals<readonly ("closedHiHat" | "crash" | "highTom" | "kick" | "lowTom" | "midTom" | "openHiHat" | "pedalHiHat" | "ride" | "snare")[]>;
+    readonly RF: Schema.Literals<readonly ("closedHiHat" | "crash" | "highTom" | "kick" | "lowTom" | "midTom" | "openHiHat" | "pedalHiHat" | "ride" | "snare")[]>;
+    readonly LF: Schema.Literals<readonly ("closedHiHat" | "crash" | "highTom" | "kick" | "lowTom" | "midTom" | "openHiHat" | "pedalHiHat" | "ride" | "snare")[]>;
 }>;
 export type LimbVoices = typeof LimbVoices.Type;
 export declare const DEFAULT_LIMB_VOICES: LimbVoices;
@@ -76,7 +106,7 @@ export type Grace = typeof Grace.Type;
  */
 export declare const Stroke: Schema.Struct<{
     readonly hand: Schema.Literals<readonly ["R", "L"]>;
-    readonly piece: Schema.optional<Schema.Union<readonly [Schema.Literals<readonly ["RH", "LH", "RF", "LF"]>, Schema.Literals<readonly ["crash", "ride", "closedHiHat", "openHiHat", "highTom", "midTom", "snare", "lowTom", "kick", "pedalHiHat"]>]>>;
+    readonly piece: Schema.optional<Schema.Union<readonly [Schema.Literals<readonly ["RH", "LH", "RF", "LF"]>, Schema.Literals<readonly ("closedHiHat" | "crash" | "highTom" | "kick" | "lowTom" | "midTom" | "openHiHat" | "pedalHiHat" | "ride" | "snare")[]>]>>;
     readonly accent: Schema.Boolean;
     readonly grace: Schema.Literals<readonly ["none", "flam", "drag"]>;
     readonly diddle: Schema.Boolean;
@@ -102,18 +132,56 @@ export declare const sticking: (text: string) => Effect.Effect<({
     readonly grace: "drag" | "flam" | "none";
     readonly diddle: boolean;
 } | null)[], StickingError, never>;
-export declare const SUBDIVISIONS: readonly ["quarters", "eighths", "sixteenths", "thirty-seconds", "eighth-triplets", "sixteenth-triplets"];
-export declare const Subdivision: Schema.Literals<readonly ["quarters", "eighths", "sixteenths", "thirty-seconds", "eighth-triplets", "sixteenth-triplets"]>;
-export type Subdivision = typeof Subdivision.Type;
+/**
+ * The subdivisions a pattern can sit on. The keys are the inventory; the
+ * subdivision union and its value list derive from it. A plain subdivision's
+ * `tuplet` is `undefined`; a triplet's is 3, alphaTex's `{tu n}` numerator with
+ * alphaTab's default denominator.
+ */
+declare const SUBDIVISION_INFO: {
+    quarters: {
+        perQuarter: number;
+        duration: number;
+        tuplet: undefined;
+    };
+    eighths: {
+        perQuarter: number;
+        duration: number;
+        tuplet: undefined;
+    };
+    sixteenths: {
+        perQuarter: number;
+        duration: number;
+        tuplet: undefined;
+    };
+    "thirty-seconds": {
+        perQuarter: number;
+        duration: number;
+        tuplet: undefined;
+    };
+    "eighth-triplets": {
+        perQuarter: number;
+        duration: number;
+        tuplet: number;
+    };
+    "sixteenth-triplets": {
+        perQuarter: number;
+        duration: number;
+        tuplet: number;
+    };
+};
+export type Subdivision = keyof typeof SUBDIVISION_INFO;
+export declare const SUBDIVISIONS: ReadonlyArray<Subdivision>;
+export declare const Subdivision: Schema.Literals<readonly ("eighth-triplets" | "eighths" | "quarters" | "sixteenth-triplets" | "sixteenths" | "thirty-seconds")[]>;
 /**
  * Strokes on a subdivision. Each entry is one slot, a stroke or null for a
  * rest. A pattern in an exercise fills one bar of its meter.
  */
 export declare const Pattern: Schema.Struct<{
-    readonly subdivision: Schema.Literals<readonly ["quarters", "eighths", "sixteenths", "thirty-seconds", "eighth-triplets", "sixteenth-triplets"]>;
+    readonly subdivision: Schema.Literals<readonly ("eighth-triplets" | "eighths" | "quarters" | "sixteenth-triplets" | "sixteenths" | "thirty-seconds")[]>;
     readonly strokes: Schema.$Array<Schema.NullOr<Schema.Struct<{
         readonly hand: Schema.Literals<readonly ["R", "L"]>;
-        readonly piece: Schema.optional<Schema.Union<readonly [Schema.Literals<readonly ["RH", "LH", "RF", "LF"]>, Schema.Literals<readonly ["crash", "ride", "closedHiHat", "openHiHat", "highTom", "midTom", "snare", "lowTom", "kick", "pedalHiHat"]>]>>;
+        readonly piece: Schema.optional<Schema.Union<readonly [Schema.Literals<readonly ["RH", "LH", "RF", "LF"]>, Schema.Literals<readonly ("closedHiHat" | "crash" | "highTom" | "kick" | "lowTom" | "midTom" | "openHiHat" | "pedalHiHat" | "ride" | "snare")[]>]>>;
         readonly accent: Schema.Boolean;
         readonly grace: Schema.Literals<readonly ["none", "flam", "drag"]>;
         readonly diddle: Schema.Boolean;
@@ -222,21 +290,21 @@ export declare const Exercise: Schema.Struct<{
         readonly denominator: Schema.Literals<readonly [1, 2, 4, 8, 16, 32, 64, 128]>;
     }>;
     readonly bars: Schema.$Array<Schema.Struct<{
-        readonly subdivision: Schema.Literals<readonly ["quarters", "eighths", "sixteenths", "thirty-seconds", "eighth-triplets", "sixteenth-triplets"]>;
+        readonly subdivision: Schema.Literals<readonly ("eighth-triplets" | "eighths" | "quarters" | "sixteenth-triplets" | "sixteenths" | "thirty-seconds")[]>;
         readonly strokes: Schema.$Array<Schema.NullOr<Schema.Struct<{
             readonly hand: Schema.Literals<readonly ["R", "L"]>;
-            readonly piece: Schema.optional<Schema.Union<readonly [Schema.Literals<readonly ["RH", "LH", "RF", "LF"]>, Schema.Literals<readonly ["crash", "ride", "closedHiHat", "openHiHat", "highTom", "midTom", "snare", "lowTom", "kick", "pedalHiHat"]>]>>;
+            readonly piece: Schema.optional<Schema.Union<readonly [Schema.Literals<readonly ["RH", "LH", "RF", "LF"]>, Schema.Literals<readonly ("closedHiHat" | "crash" | "highTom" | "kick" | "lowTom" | "midTom" | "openHiHat" | "pedalHiHat" | "ride" | "snare")[]>]>>;
             readonly accent: Schema.Boolean;
             readonly grace: Schema.Literals<readonly ["none", "flam", "drag"]>;
             readonly diddle: Schema.Boolean;
         }>>>;
     }>>;
-    readonly limbs: Schema.Literals<readonly ["RH+LH", "RF+LF", "RH+RF", "LH+LF", "RH+LF", "LH+RF"]>;
+    readonly limbs: Schema.Literals<readonly ("LH+LF" | "LH+RF" | "RF+LF" | "RH+LF" | "RH+LH" | "RH+RF")[]>;
     readonly voices: Schema.Struct<{
-        readonly RH: Schema.Literals<readonly ["crash", "ride", "closedHiHat", "openHiHat", "highTom", "midTom", "snare", "lowTom", "kick", "pedalHiHat"]>;
-        readonly LH: Schema.Literals<readonly ["crash", "ride", "closedHiHat", "openHiHat", "highTom", "midTom", "snare", "lowTom", "kick", "pedalHiHat"]>;
-        readonly RF: Schema.Literals<readonly ["crash", "ride", "closedHiHat", "openHiHat", "highTom", "midTom", "snare", "lowTom", "kick", "pedalHiHat"]>;
-        readonly LF: Schema.Literals<readonly ["crash", "ride", "closedHiHat", "openHiHat", "highTom", "midTom", "snare", "lowTom", "kick", "pedalHiHat"]>;
+        readonly RH: Schema.Literals<readonly ("closedHiHat" | "crash" | "highTom" | "kick" | "lowTom" | "midTom" | "openHiHat" | "pedalHiHat" | "ride" | "snare")[]>;
+        readonly LH: Schema.Literals<readonly ("closedHiHat" | "crash" | "highTom" | "kick" | "lowTom" | "midTom" | "openHiHat" | "pedalHiHat" | "ride" | "snare")[]>;
+        readonly RF: Schema.Literals<readonly ("closedHiHat" | "crash" | "highTom" | "kick" | "lowTom" | "midTom" | "openHiHat" | "pedalHiHat" | "ride" | "snare")[]>;
+        readonly LF: Schema.Literals<readonly ("closedHiHat" | "crash" | "highTom" | "kick" | "lowTom" | "midTom" | "openHiHat" | "pedalHiHat" | "ride" | "snare")[]>;
     }>;
 }>;
 export type Exercise = typeof Exercise.Type;

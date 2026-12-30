@@ -492,6 +492,10 @@ test("input that cannot fill a bar fails with a tagged error instead of writing 
   expect(repeatError.message).toContain("at least once")
   expect(failure(rotate(short, 0.5))._tag).toBe("RotateError")
   expect(failure(displaceAccent(short, 0.5))._tag).toBe("DisplaceError")
+  // The offset is checked even when there is nothing to move: an empty pattern
+  // and an all-rest pattern both fail typed, not succeed.
+  expect(failure(rotate(pattern("sixteenths", []), 0.5))._tag).toBe("RotateError")
+  expect(failure(displaceAccent(pattern("sixteenths", spelled("----")), 0.5))._tag).toBe("DisplaceError")
 })
 
 test("the meter takes only what alphaTab's reader takes", () => {
