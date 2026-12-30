@@ -95,11 +95,10 @@ export function renderLyrics(source, shownKey) {
     closePhrase();
     return lines;
 }
-const PLAIN_NATURALS = { Cb: "B", "B#": "C", Fb: "E", "E#": "F" };
 /**
- * A moved chord whose root is Fb, Cb, E# or B# in a key that holds no such
- * note, named E, B, F or C instead. A key that holds the note keeps it: the IV
- * of Gb is Cb. The slash bass is spelled from the new root by its interval in
+ * A moved chord whose root `spellNote` gives a plain name (Fb, Cb, E#, B#),
+ * named plainly unless the shown key holds that note: the IV of Gb is Cb, and
+ * a minor key also holds its raised 7th, the B# of C#m. The slash bass is spelled from the new root by its interval in
  * the `written` chord, which the moved name may have lost (B#/E for B/D#).
  */
 function plainNatural(moved, written, shownKey) {
@@ -108,8 +107,13 @@ function plainNatural(moved, written, shownKey) {
     const note = chord?.root ?? chord?.bass;
     if (!chord || !note)
         return moved;
-    const plain = PLAIN_NATURALS[note.toString({ showMinor: false })];
-    if (!plain || note.isDiatonicInContext(Key.parse(shownKey)))
+    const name = note.toString({ showMinor: false });
+    // A solfège name (Si, Fab) is no letter note, and is left as it is.
+    const read = readNote(name, 0);
+    if (read?.end !== name.length)
+        return moved;
+    const plain = spellNote(read.pitchClass, 0, name);
+    if (plain === name || note.isDiatonicInContext(Key.parse(shownKey)) || isRaisedSeventh(name, shownKey))
         return moved;
     const natural = Key.parse(plain);
     if (!chord.root)
@@ -117,6 +121,13 @@ function plainNatural(moved, written, shownKey) {
     const from = Chord.parse(written);
     const bass = from.bass ? chord.bass.respellForTransposition(from.bass, from.root, natural) : null;
     return chord.set({ root: natural, bass }).toString();
+}
+/** True for the 7th of a minor key raised a semitone, on the letter below the tonic's. */
+function isRaisedSeventh(name, key) {
+    const letters = "CDEFGAB";
+    return (key.endsWith("m") &&
+        name[0] === letters[(letters.indexOf(key[0]) + 6) % 7] &&
+        readNote(name, 0).pitchClass === (readNote(key, 0).pitchClass + 11) % 12);
 }
 /** The distinct chord names of a rendered chart, in the order each first appears. */
 export function chartChords(lines) {

@@ -107,3 +107,15 @@ describe("a natural note outside the shown key", () => {
     expect(shownRoots(chartIn("F", written), to)).toEqual([...shown])
   })
 })
+
+describe("the raised 7th of a minor key", () => {
+  // C#m and F#m raise their 7th to B# and E#. In Cm and Fm it is B and E.
+  test.each([
+    { to: "C#m", shown: ["B#dim", "B#dim7", "/B#"] },
+    { to: "F#m", shown: ["E#dim", "E#dim7", "/E#"] },
+    { to: "Cm", shown: ["Bdim", "Bdim7", "/B"] },
+    { to: "Fm", shown: ["Edim", "Edim7", "/E"] },
+  ])("is spelled on the letter below the tonic in $to", ({ to, shown }) => {
+    expect(shownRoots(chartIn("Am", ["G#dim", "G#dim7", "/G#"]), to)).toEqual([...shown])
+  })
+})
