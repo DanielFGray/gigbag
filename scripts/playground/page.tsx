@@ -76,7 +76,8 @@ function Page() {
       setProblem(null)
     } catch (error) {
       console.error(error)
-      setProblem(`${file.name} could not be read as a score.`)
+      const why = error instanceof Error ? error.message : String(error)
+      setProblem(`${file.name} could not be read as a score. ${why}. Choose another copy or a different file.`)
     }
   }
 

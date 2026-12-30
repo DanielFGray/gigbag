@@ -131,9 +131,10 @@ function Recorder() {
     let next: Omit<Loaded, "choice">
     try {
       next = await load(file, listed)
-    } catch {
+    } catch (error) {
       if (token !== choice.current) return
-      setFailure(`${file.name} could not be read as a score. Choose a Guitar Pro, MusicXML or alphaTex file.`)
+      const why = error instanceof Error ? error.message : String(error)
+      setFailure(`${file.name} could not be read as a score. ${why}. Choose another copy or a different file.`)
       return
     }
     if (token !== choice.current) return
