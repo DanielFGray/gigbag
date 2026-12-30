@@ -25,7 +25,9 @@ import { findSlashBass, readNote, spell, spellNote } from "./spelling.js";
  * ChordSheetJS moves only the names it parses, and it parses neither `6/9`,
  * slash tones such as `(b9/b13)` nor a group's bracket. So it is given each
  * name's stem, and the rest is put back as written (`splitName`). It also gives
- * a natural note the shown key's accidental, which `plainNatural` undoes.
+ * a natural note the shown key's accidental, which `plainNatural` undoes, and
+ * transposes the lines of tab and grid sections, which are drawn as written,
+ * so it is given those empty.
  */
 export function renderLyrics(source, shownKey) {
     const stored = new ChordProParser().parse(source);
@@ -33,6 +35,8 @@ export function renderLyrics(source, shownKey) {
     const song = stored.key && shownKey && shownKey !== stored.key
         ? stored
             .mapItems((item) => {
+            if (item instanceof Literal)
+                return new Literal("");
             if (!(item instanceof ChordLyricsPair))
                 return item;
             const name = splitName(item.chords);
@@ -73,8 +77,8 @@ export function renderLyrics(source, shownKey) {
                 phrase = { name: item.label || item.value, tex: [], start, end: offset };
                 return [];
             }
-            if (phrase && item instanceof Literal) {
-                phrase.tex.push(item.string);
+            if (phrase && written instanceof Literal) {
+                phrase.tex.push(written.string);
                 phrase.end = offset;
                 return [];
             }
@@ -613,14 +617,16 @@ const MINOR_SUFFIX = /^m(?!a)/;
  * A written chord as two parts: `stem`, the root, minor mark and bass, which
  * ChordSheetJS can move, and `restore`, which puts the rest of the name and
  * any group bracket back around the moved stem. Text that is no chord name is
- * its own stem.
+ * its own stem, or has an empty one and stays as written when ChordSheetJS
+ * cannot move it.
  */
 function splitName(written) {
     const token = written.trim();
     const name = bareName(token);
     const root = isChordToken(token) ? readNote(name, 0) : null;
-    if (root === null)
-        return { stem: written, restore: (moved) => moved };
+    if (root === null) {
+        return canTranspose(token) ? { stem: written, restore: (moved) => moved } : { stem: "", restore: () => written };
+    }
     const bass = findSlashBass(name, root.end);
     const suffix = name.slice(root.end, bass?.at);
     const rootName = name.slice(0, root.end);
@@ -642,6 +648,19 @@ function splitName(written) {
                 token.slice(open + name.length));
         },
     };
+}
+/**
+ * False for a name ChordSheetJS reads as a chord and then throws on moving: it
+ * reads solfege in any case but can only move it written `Do`, not `do` or `DO`.
+ */
+function canTranspose(name) {
+    try {
+        Chord.parse(name)?.transpose(1);
+        return true;
+    }
+    catch {
+        return false;
+    }
 }
 /**
  * True when a song has a chart of chords over lyrics. A score draws no chord

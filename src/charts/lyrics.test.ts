@@ -228,6 +228,22 @@ describe("renderLyrics", () => {
     const source = importPasted("G\nHello", null)
     expect(renderLyrics(source, "A")).toEqual(renderLyrics(source))
   })
+
+  test("a solfege name that cannot be transposed is left as written", () => {
+    // Lower-case and all-capitals solfege, alone or as a bass, beside names that do move.
+    const source = "{key: F}\n[do]a [DO]b [(reb)]c [Sol/mi]d [Do]e [F]f"
+    const shown = renderLyrics(source, "G")
+      .flat()
+      .flatMap((item) => (item.kind === "pair" ? [item.chord] : []))
+    expect(shown).toEqual(["do", "DO", "(reb)", "Sol/mi", "Re", "G"])
+  })
+
+  test("solfege in the lines of a tab or grid section does not stop the chart transposing", () => {
+    for (const section of ["tab", "grid"]) {
+      const source = `{key: F}\n{start_of_${section}}\n| do . |\n{end_of_${section}}\n[F]a`
+      expect(chartChords(renderLyrics(source, "G"))).toEqual(["G"])
+    }
+  })
 })
 
 describe("suggestedChords", () => {
