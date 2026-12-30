@@ -50,7 +50,7 @@ export const scoreSvg = (score: StaticScore): string =>
 /**
  * The score as a file of its own, with its music-font CSS inside, for a page
  * opened directly. A browser loads no fonts for an SVG shown through `<img>`;
- * use a PNG there.
+ * use a PNG there (`renderScorePng` in `./png.ts`).
  */
 export const standaloneSvg = (score: StaticScore, fontDirectory: string): string =>
   scoreSvg(score).replace(/^<svg([^>]*)>/, `<svg$1><style>${musicFontCss(fontDirectory)}</style>`)

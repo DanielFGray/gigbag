@@ -22,6 +22,10 @@
       "types": "./dist/render.d.ts",
       "default": "./dist/render.js"
     },
+    "./png": {
+      "types": "./dist/png.d.ts",
+      "default": "./dist/png.js"
+    },
     "./static": {
       "types": "./dist/static.d.ts",
       "default": "./dist/static.js"
@@ -97,6 +101,7 @@
     }
   },
   "dependencies": {
+    "@resvg/resvg-js": "2.6.2",
     "@spotify/basic-pitch": "1.0.1",
     "@tensorflow/tfjs": "4.22.0",
     "@tensorflow/tfjs-backend-wasm": "4.22.0",
