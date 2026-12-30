@@ -8,11 +8,11 @@
  * the device (synthetic-mic.ts), and the offsets the chart reports are checked
  * against the ones played: clicks at 100 BPM, as speakers would put them into
  * the mic, from the 8th second drum hits at known offsets from the clicks, and
- * later a clean A2 tone for the tuner and pitch trace. The page's own clicks do
- * not reach the take, so the take's clicks stand in for them; the session
- * measures their phase as the latency. Run with `bun run e2e`; it needs
- * /usr/bin/chromium, or CHROMIUM=<path>. SHOTS=<folder> also saves a screenshot
- * of the tuner and trace.
+ * later a clean A2 tone, held until the page closes, for the tuner and pitch
+ * trace. The page's own clicks do not reach the take, so the take's clicks
+ * stand in for them; the session measures their phase as the latency. Run with
+ * `bun run e2e`; it needs /usr/bin/chromium, or CHROMIUM=<path>. SHOTS=<folder>
+ * also saves a screenshot of the tuner and trace.
  */
 import { join } from "node:path"
 import { chromium, type Page } from "playwright-core"
@@ -24,17 +24,22 @@ import { FIRST_CLICK_SECONDS, installSyntheticMic } from "./synthetic-mic.ts"
 
 const BPM = 100
 const PATTERN_MS = [-20, -10, 0, 10, 20, 5, -5, 0]
-const SECONDS = 40
 const FIRST_HIT_SECONDS = 8
 /** The timing check waits for this many notes: the pattern once through, and half again. */
 const NOTES = 12
-/** From the file's start to the end of its tone, and room for a slow machine. */
+/** From the take's start to its tone, and room for a slow machine. */
 const TAKE_TIMEOUT_MS = 40_000
 /** Room for a slow machine: the fake mic beeps more than once a second. */
 const MIC_TIMEOUT_MS = 10_000
 /** After the drum take, a sustained A2 tone for the tuner and pitch trace. */
 const TONE_SECONDS = 22
-const TONE_LENGTH_SECONDS = 5
+/**
+ * The end of the take, which the mic repeats: one bar of clicks over the tone. It holds whole beats and whole cycles of
+ * 110 Hz, so the repeat has no seam.
+ */
+const HELD_SECONDS = 4 * (60 / BPM)
+/** The tone has faded in well before the part that repeats. */
+const SECONDS = TONE_SECONDS + 1 + HELD_SECONDS
 /** Pocket's bar: the worst note may be this far from what was played. */
 const TOLERANCE_MS = 1.5
 
@@ -109,7 +114,7 @@ try {
   await micPage.close()
 
   const page = await openPage()
-  await installSyntheticMic(page, syntheticTake())
+  await installSyntheticMic(page, syntheticTake(), HELD_SECONDS)
   await page.goto(origin)
   await page.click("[data-test=listen]")
   await page
@@ -174,7 +179,7 @@ async function text(page: Page, test: string): Promise<string> {
 
 /**
  * Clicks at BPM from FIRST_CLICK_SECONDS, drum hits at PATTERN_MS from each click after
- * FIRST_HIT_SECONDS until TONE_SECONDS, then a sustained A2 tone for the tuner.
+ * FIRST_HIT_SECONDS until TONE_SECONDS, then a sustained A2 tone for the tuner, to the take's end.
  */
 function syntheticTake(): Float32Array {
   const framesPerBeat = (60 / BPM) * SAMPLE_RATE
@@ -188,10 +193,9 @@ function syntheticTake(): Float32Array {
       mix(signal, drum(SAMPLE_RATE, beat), Math.round(at + (offsetMs / 1000) * SAMPLE_RATE))
   }
   const start = Math.round(TONE_SECONDS * SAMPLE_RATE)
-  const end = Math.round((TONE_SECONDS + TONE_LENGTH_SECONDS) * SAMPLE_RATE)
-  for (let i = start; i < end; i++) {
+  for (let i = start; i < signal.length; i++) {
     const seconds = (i - start) / SAMPLE_RATE
-    const fade = Math.min(1, seconds / 0.02, (end - i) / SAMPLE_RATE / 0.02)
+    const fade = Math.min(1, seconds / 0.02)
     signal[i]! += 0.25 * fade * Math.sin(2 * Math.PI * 110 * seconds)
   }
   return signal
