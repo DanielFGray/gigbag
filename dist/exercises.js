@@ -65,8 +65,7 @@ const GRACE_STROKES = { none: 0, flam: 1, drag: 2 };
  * One slot of a pattern. `hand` is the sticking letter: it is what the lyrics
  * spell, what `invert` swaps, and the hand of the grace strokes. `piece` names
  * the limb or kit piece this stroke plays instead of its hand's mapped piece: a
- * limb plays that limb's voice, a voice plays that piece whatever the mapping
- * (unset plays the hand's mapped piece, so an unstroked pair stays one mapping).
+ * limb plays that limb's voice, a voice plays that piece whatever the mapping.
  * `accent` plays the stroke loud, `grace` puts one or two grace strokes of the
  * opposite hand on the same piece before it, and `diddle` plays the slot as two
  * strokes of `hand` (the accent on the first).
@@ -241,7 +240,7 @@ export function exercise({ title, tempo, meter = COMMON_TIME, bars, limbs = "RH+
 export function mapLimbs(source, limbs, voices) {
     return voices === undefined ? { ...source, limbs } : { ...source, limbs, voices: { ...source.voices, ...voices } };
 }
-/** A number of slots one bar of this meter and subdivision needs, or an {@link AlphaTexError}. */
+/** The number of slots one bar of this meter and subdivision needs, or an {@link AlphaTexError}. */
 const barSlots = Effect.fnUntraced(function* (meter, subdivision) {
     const { perQuarter } = SUBDIVISION_INFO[subdivision];
     const slots = (meter.numerator * 4 * perQuarter) / meter.denominator;
@@ -295,9 +294,9 @@ const texString = (text) => `"${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"')
  *
  * It first reads the exercise against the model, so a value built by hand
  * cannot carry a meter alphaTab rejects, and fails with {@link AlphaTexError}
- * when it does not fit. It then fails with {@link AlphaTexError} when an
- * exercise needs at least one bar, a bar does not fill its meter exactly, or
- * the meter cannot be filled evenly with a bar's subdivision.
+ * when it does not fit. It fails the same way when the exercise has no bar, a
+ * bar does not fill its meter exactly, or a bar's subdivision cannot fill the
+ * meter evenly.
  */
 export const toAlphaTex = Effect.fnUntraced(function* (source) {
     const checked = yield* Schema.decodeEffect(Exercise)(source).pipe(Effect.mapError((cause) => new AlphaTexError({ message: cause.message, cause })));
@@ -321,8 +320,7 @@ export const toAlphaTex = Effect.fnUntraced(function* (source) {
             used.add(voiceOf(checked, slot));
             for (const beat of [...graceBeats(checked, slot), ...mainBeats(checked, slot, bar.subdivision)]) {
                 beats.push(beat.token);
-                if (beat.lyric !== null)
-                    lyrics.push(beat.lyric);
+                lyrics.push(beat.lyric);
             }
         }
         bars.push(beats.join(" "));

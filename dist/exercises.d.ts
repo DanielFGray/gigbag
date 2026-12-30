@@ -98,8 +98,7 @@ export type Grace = typeof Grace.Type;
  * One slot of a pattern. `hand` is the sticking letter: it is what the lyrics
  * spell, what `invert` swaps, and the hand of the grace strokes. `piece` names
  * the limb or kit piece this stroke plays instead of its hand's mapped piece: a
- * limb plays that limb's voice, a voice plays that piece whatever the mapping
- * (unset plays the hand's mapped piece, so an unstroked pair stays one mapping).
+ * limb plays that limb's voice, a voice plays that piece whatever the mapping.
  * `accent` plays the stroke loud, `grace` puts one or two grace strokes of the
  * opposite hand on the same piece before it, and `diddle` plays the slot as two
  * strokes of `hand` (the accent on the first).
@@ -336,9 +335,9 @@ export declare function mapLimbs(source: Exercise, limbs: LimbPair, voices?: Par
  *
  * It first reads the exercise against the model, so a value built by hand
  * cannot carry a meter alphaTab rejects, and fails with {@link AlphaTexError}
- * when it does not fit. It then fails with {@link AlphaTexError} when an
- * exercise needs at least one bar, a bar does not fill its meter exactly, or
- * the meter cannot be filled evenly with a bar's subdivision.
+ * when it does not fit. It fails the same way when the exercise has no bar, a
+ * bar does not fill its meter exactly, or a bar's subdivision cannot fill the
+ * meter evenly.
  */
 export declare const toAlphaTex: (source: {
     readonly title: string;
