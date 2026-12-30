@@ -21,7 +21,7 @@ Score practice (a take graded against a score for timing and pitch) is designed 
 
 Apps install the kit as a git dependency on a tag (`"gigbag.js": "git+…#vX.Y.Z"`), so container builds see it like any other package. For local work across both repos, `bun link gigbag.js` (without `--save`) in the app replaces the installed copy with a symlink until the next install.
 
-`alphaTabAssetUrls()` and `StaticScoreFrame` follow the app's Vite `base`, when it is a path such as `/app/`.
+`alphaTabAssetUrls()` and `StaticScoreFrame` follow the app's Vite `base`: a path such as `/app/`, or a relative one such as `./`.
 
 alphaTab comes from the kit's fork of CoderLine/alphaTab: apps point their `@coderline/alphatab` dependency at a fork release tarball (`https://github.com/DanielFGray/alphaTab/releases/download/v<version>-dfg.<n>/coderline-alphatab-<version>-dfg.<n>.tgz`), which carries the kit's customizations in its own build. `gigbag.js/charts/score-chart` needs `1.9.0-dfg.11` or later: an older release does not say which repeat pass a bar is on, so stacked verses would all read as the first.
 

@@ -19,6 +19,6 @@ export interface AlphaTabAssetUrls {
  * `player.soundFont`), for files the `gigbag.js/vite` plugin serves.
  * `scriptFile` must be absolute: alphaTab loads it inside a worker started from
  * a blob URL, where a relative URL has no base to resolve against.
- * Call it in the browser only; it reads `location`.
+ * Call it in the browser only; it reads `document`.
  */
-export declare function alphaTabAssetUrls(origin?: string): AlphaTabAssetUrls;
+export declare function alphaTabAssetUrls(pageUrl?: string): AlphaTabAssetUrls;
