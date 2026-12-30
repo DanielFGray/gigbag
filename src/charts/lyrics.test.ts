@@ -435,8 +435,12 @@ describe("pasted text the chart parser would read as syntax", () => {
     expect(importPasted(exportChords(stored), "G")).toBe(stored)
   })
 
-  test("a bracketed word that names a chord stays words through a copy and paste", () => {
-    for (const pasted of ["[A]\nWords", "G\n[A] (x2)\nWords", "[B4]"]) {
+  test("a bracketed repeat mark is words, not a section", () => {
+    expect(importPasted("[x2]\n[N.C.]")).toBe("(x2)\n(N.C.)")
+  })
+
+  test("bracketed text that names a chord survives a copy and paste", () => {
+    for (const pasted of ["[A]\nWords", "G\n[A] (x2)\nWords", "[F#m]\nWords"]) {
       const stored = importPasted(pasted, "G")
       expect(importPasted(exportChords(stored), "G")).toBe(stored)
     }

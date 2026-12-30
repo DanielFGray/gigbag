@@ -387,8 +387,9 @@ export function exportChords(source, shownKey) {
         if (text) {
             if (chordsOnly && !chords)
                 out.push("");
-            // Words the importer would take for a chord row were typed in brackets, as `[A]` is,
-            // which it kept as `(A)`: written in brackets again, they stay words.
+            // Words the importer would take for a chord row were typed in brackets, as `[A] (x2)` is,
+            // which it kept as `(A) (x2)`: written in brackets again, they stay words. A
+            // lone `(A)` is read back as section A: a chart that stored a section as words gets it back.
             out.push(isChordLine(text) ? text.replaceAll("(", "[").replaceAll(")", "]") : text);
         }
         else if (items.length === 0)
@@ -458,9 +459,18 @@ function placeChords(lyrics, chords) {
     }
     return result + escapeLyrics(lyrics.slice(at));
 }
+/**
+ * The label of a header line, or null. A line that is one bracketed label is a
+ * header even when the label names a chord, since a section may be called `A`
+ * or `B1`: chords over words are not bracketed. A repeat or other chart symbol
+ * in brackets (`[x2]`) is not one. Without brackets, `A:` stays words.
+ */
 function sectionHeader(line) {
-    const match = /^\s*\[([^\]]+)\]\s*$/.exec(line) ?? /^\s*([A-Za-z][A-Za-z -]*\d*)\s*:\s*$/.exec(line);
-    return match && !isChordLine(match[1]) ? match[1].trim() : null;
+    const bracketed = /^\s*\[([^\]]+)\]\s*$/.exec(line)?.[1].trim();
+    if (bracketed !== undefined)
+        return bracketed.split(/\s+/).every((t) => CHART_SYMBOL.test(t)) ? null : bracketed;
+    const named = /^\s*([A-Za-z][A-Za-z -]*\d*)\s*:\s*$/.exec(line)?.[1];
+    return named !== undefined && !isChordLine(named) ? named.trim() : null;
 }
 /**
  * True for a line of ASCII tab (`e|--0--3h5--|`): an optional string name,
