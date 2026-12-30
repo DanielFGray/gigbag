@@ -1,4 +1,5 @@
 import { Duration, Effect, Queue, Schema, Scope, Stream } from "effect"
+import { servedPath } from "../index.ts"
 import { ACCENT_GAIN, BEAT_GAIN, CLICK_ONSET_SECONDS, clickWaveform } from "./click.ts"
 import { type Click, type Clicks, playOrder } from "./clicks.ts"
 import { EnvelopeBuilder } from "./envelope.ts"
@@ -175,7 +176,7 @@ const hearMic = (
       reportedLatencyMs: reportedSeconds * 1000,
     })
     yield* attempt("The browser could not load the audio processor.", () =>
-      context.audioWorklet.addModule(CAPTURE_WORKLET_PATH),
+      context.audioWorklet.addModule(servedPath(CAPTURE_WORKLET_PATH)),
     )
 
     const session = new Session(plan)

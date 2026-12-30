@@ -4,11 +4,14 @@ export const ALPHATAB_PACKAGE = "@coderline/alphatab"
 export const ALPHATAB_BASE = "/alphatab/"
 
 /**
- * The path the page asks for those files at: `ALPHATAB_BASE` under the app's
- * Vite `base`, which Vite writes into `import.meta.env`. It is `/` where Vite
- * did not build or serve this module.
+ * The path the page asks for a file the Vite plugin serves: its root path under
+ * the app's Vite `base`, which Vite writes into `import.meta.env`. It is `/`
+ * where Vite did not build or serve this module.
  */
-export const alphaTabPath = (): string => `${import.meta.env?.BASE_URL ?? "/"}${ALPHATAB_BASE.slice(1)}`
+export const servedPath = (path: `/${string}`): string => `${import.meta.env?.BASE_URL ?? "/"}${path.slice(1)}`
+
+/** `ALPHATAB_BASE` under the app's Vite `base`. */
+export const alphaTabPath = (): string => servedPath(ALPHATAB_BASE)
 
 export interface AlphaTabAssetUrls {
   readonly scriptFile: string

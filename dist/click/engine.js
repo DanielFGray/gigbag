@@ -1,4 +1,5 @@
 import { Duration, Effect, Queue, Schema, Stream } from "effect";
+import { servedPath } from "../index.js";
 import { ACCENT_GAIN, BEAT_GAIN, CLICK_ONSET_SECONDS, clickWaveform } from "./click.js";
 import { playOrder } from "./clicks.js";
 import { EnvelopeBuilder } from "./envelope.js";
@@ -103,7 +104,7 @@ const hearMic = (context, plan, micId, emit) => Effect.gen(function* () {
         device: track?.label || "the default microphone",
         reportedLatencyMs: reportedSeconds * 1000,
     });
-    yield* attempt("The browser could not load the audio processor.", () => context.audioWorklet.addModule(CAPTURE_WORKLET_PATH));
+    yield* attempt("The browser could not load the audio processor.", () => context.audioWorklet.addModule(servedPath(CAPTURE_WORKLET_PATH)));
     const session = new Session(plan);
     const envelope = new EnvelopeBuilder(plan.sampleRate, plan.startFrame);
     let pendingLevels = "";

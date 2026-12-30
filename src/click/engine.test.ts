@@ -78,6 +78,29 @@ describe("clickTrack", () => {
     expect(context.closed).toBe(true)
   })
 
+  it("loads the capture worklet from below the app's Vite base", async () => {
+    const mic = installFakeMic()
+    const loaded: Array<string> = []
+    Object.assign(mic.context, {
+      audioWorklet: { addModule: (url: string) => Promise.resolve(void loaded.push(url)) },
+    })
+    const base = process.env.BASE_URL
+    process.env.BASE_URL = "/sub/"
+    try {
+      await Effect.runPromise(
+        clickTrack({ clicks: finiteClicks(1), listen: true }).pipe(
+          Stream.takeUntil((event) => event._tag === "Started"),
+          Stream.runDrain,
+        ),
+      )
+      await Effect.runPromise(Deferred.await(mic.open))
+    } finally {
+      if (base === undefined) delete process.env.BASE_URL
+      else process.env.BASE_URL = base
+    }
+    expect(loaded).toEqual(["/sub/gigbag/capture-worklet.js"])
+  })
+
   it("ends a finite run only once its last click has sounded in full", async () => {
     const started = performance.now()
     let closedAt = 0
