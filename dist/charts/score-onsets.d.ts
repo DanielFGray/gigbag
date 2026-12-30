@@ -25,8 +25,13 @@ export type ScoreOnset = {
      * rings on into the next bar sounds only as long as the click does.
      */
     readonly durationMs: number;
-    /** The master bar, counted from 0, the run ends in. What is written after it plays past the run. */
-    readonly lastBar: number;
+    /**
+     * The written beats that play from this onset until the run ends, on the
+     * pass this onset is played in. A jump or an alternate ending can sound a
+     * written bar again inside the run, so what plays past the end is decided
+     * per pass, not per written bar.
+     */
+    readonly due: ReadonlySet<model.Beat>;
     /** The written beats these notes come from: one per voice and staff that plays here. */
     readonly beats: ReadonlyArray<model.Beat>;
     /**

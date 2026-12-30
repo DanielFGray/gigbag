@@ -222,11 +222,23 @@ describe("gradePitch", () => {
     // With the run over both bars the slide is due inside it and graded, as "a slide over a bar line" above expects.
   })
 
+  test("a slide a jump plays twice is graded on the pass whose destination is due inside the run", () => {
+    const read = readPhrase("\\tempo 120 . \\jump fine r.2 3.3{sl}.2 | 5.3.1 | \\jump dacapoalfine 0.6.1", null)
+    if (!("score" in read)) throw new Error(read.problems.map((p) => p.message).join("; "))
+    const onsets = scoreOnsets(read.score, { track: 0, speed: 1 }) // plays bars 0 1 2 0, the written slide with them
+    expect(onsets.map((onset) => onset.atMs)).toEqual([1000, 4000, 7000])
+    // Each take holds the start pitch, so the slide's target is never reached.
+    const hold = [heardNote(1000, 58), heardNote(7000, 58)]
+    const grades = gradePitch(alignTake([1000, 7000], onsets), hold)
+    expect(grades[0]).toMatchObject({ verdict: "right", targetReached: false }) // the pass at 1000 ms slides into bar 2, inside the run
+    expect(grades[2]).toMatchObject({ verdict: "right", targetReached: null }) // the pass at 7000 ms is cut by the run's end
+  })
+
   test("a glide past the run's end does not decide a sibling glide's grade", () => {
-    const read = readPhrase("\\tempo 120 . (3.3{b 4} 0.5{sl}).4 | (5.3 2.4).4", null)
+    const read = readPhrase("\\tempo 120 . (3.3{b 4} 0.5{sl}).4 | (5.3 3.5).4", null)
     if (!("score" in read)) throw new Error(read.problems.map((p) => p.message).join("; "))
     const run = scoreOnsets(read.score, { track: 0, bars: { first: 0, last: 0 }, speed: 1 })
-    expect(run[0]!.pitches).toEqual([45, 58]) // the slide's destination C3 starts no onset and lies past the run
+    expect(run[0]!.pitches).toEqual([45, 58]) // the slide's destination C3 starts no onset and is due past the run
     const bend = [heardNote(0, 58), heardNote(0, 45)]
     const reached = [...bend, heardNote(200, 60)]
     expect(gradePitch(alignTake([0], run), reached)[0]).toMatchObject({ verdict: "right", targetReached: true })

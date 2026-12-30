@@ -93,9 +93,10 @@ function glidesOf(onset: ScoreOnset): ReadonlyArray<Glide> {
     const isGrace = note.beat.graceType !== model.GraceType.None
     let from = pitch
     for (let part: model.Note | null = note; part !== null; part = nextPart(part)) {
-      // What is written after the run plays past its end: the click has
-      // stopped by then, so its glides ask for a pitch nothing waits for.
-      if (part.beat.voice.bar.index > onset.lastBar) break
+      // What plays past the run's end asks for a pitch the click stops before
+      // it is due. A jump can sound the same written chain again inside the
+      // run, so the onset carries the beats due on its own pass.
+      if (part !== note && !onset.due.has(part.beat)) break
       const at = part.realValueWithoutHarmonic
       if (continuesSlide(part) && !part.isTieDestination) glides.push({ pitch, from, target: at, standsIn: isGrace })
       const maxBend = part.bendPoints?.reduce((max, point) => Math.max(max, point.value), 0) ?? 0
