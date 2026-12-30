@@ -6,6 +6,7 @@
  */
 import { join } from "node:path"
 import { chromium } from "playwright-core"
+import { exitOnSignal } from "../exit-on-signal.ts"
 import type { BenchResult, BenchRun } from "./page.ts"
 
 const dist = join(import.meta.dir, "../../node_modules/@coderline/alphatab/dist")
@@ -28,6 +29,7 @@ const server = Bun.serve({
   },
 })
 const slowdown = Number(process.env.CPU_SLOWDOWN ?? 1)
+exitOnSignal()
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium" })
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } })

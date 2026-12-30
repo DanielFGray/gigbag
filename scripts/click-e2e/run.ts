@@ -20,6 +20,7 @@ import { CAPTURE_WORKLET_PATH, captureWorkletSource } from "../../src/click/capt
 import { ACCENT_GAIN, BEAT_GAIN } from "../../src/click/click.ts"
 import { ENVELOPE_FLOOR_DB, type Envelope, envelopeDb } from "../../src/click/envelope.ts"
 import { drum, mix, mixClick, noise, SAMPLE_RATE } from "../../src/click/synth.ts"
+import { exitOnSignal } from "../exit-on-signal.ts"
 import { FIRST_CLICK_SECONDS, installSyntheticMic } from "./synthetic-mic.ts"
 
 const BPM = 100
@@ -56,6 +57,7 @@ const server = Bun.serve({
         })
   },
 })
+exitOnSignal()
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium",
   args: [
