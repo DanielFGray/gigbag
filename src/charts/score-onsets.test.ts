@@ -144,6 +144,19 @@ describe("scoreOnsets", () => {
     })
   })
 
+  test("a note that rings past the run's end sounds only as long as the run does", () => {
+    const slide = "\\tempo 120 . r.2 3.3{sl}.2 | 5.3.1" // the legato slide runs on into bar 2
+    expect(
+      scoreOnsets(scoreOf(slide), options({ bars: { first: 0, last: 1 } })).map((onset) => onset.durationMs),
+    ).toEqual([3000])
+    expect(scoreOnsets(scoreOf(slide), options()).map((onset) => onset.durationMs)).toEqual([1000])
+    const tie = "\\tempo 120 . r.2 0.6.2 | 0.6{t}.1"
+    expect(
+      scoreOnsets(scoreOf(tie), options({ bars: { first: 0, last: 1 } })).map((onset) => onset.durationMs),
+    ).toEqual([3000])
+    expect(scoreOnsets(scoreOf(tie), options()).map((onset) => onset.durationMs)).toEqual([1000])
+  })
+
   test("a run the score never plays has no onsets", () => {
     expect(timeline("0.6.1", { bars: { first: 3, last: 4 } })).toEqual([])
   })
