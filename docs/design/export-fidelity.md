@@ -20,6 +20,10 @@ From `1.9.0-dfg.4`, so that a reload plays the same:
 - `r { empty }`: a placeholder beat that shows no rest. It holds changes such as a volume in an otherwise empty bar, and keeps an empty last bar.
 - `\articulation "Unnamed 25" 25`: a percussion key that has no articulation.
 
+From `1.9.0-dfg.8`, so that a reload keeps what a Guitar Pro 7 save writes:
+
+- `\tempo (120 linear)`: a tempo change that alphaTab marks linear. A quoted `"linear"` is a label. The flag changes no MIDI event, so the check does not see it; a test in the fork covers it.
+
 ## What the fork changes at load
 
 Both change what a file plays, compared with `1.9.0-dfg.3`:
