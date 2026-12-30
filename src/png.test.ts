@@ -96,3 +96,14 @@ test("a font file that is not there fails instead of drawing nothing", async () 
     expect(error._tag).toBe("ScoreRenderError")
   }
 })
+
+test("leading and repeated spaces keep their width", async () => {
+  // The mark at the left edge makes the ink's width tell where the last letter ends.
+  const end = async (text: string) => {
+    const png = await draw(band(`<rect width="1" height="1"/><text y="60">${text}</text>`))
+    return png.ink(0, png.height).width
+  }
+  const space = (await end("H H")) - (await end("HH"))
+  // Three leading spaces and two more between the letters than "H H" has.
+  expect((await end("   H   H")) - (await end("H H"))).toBeGreaterThan(space * 4)
+})

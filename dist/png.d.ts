@@ -5,9 +5,11 @@ export interface PngOptions {
     /** alphaTab's `dist/font` folder, which holds Bravura.otf. */
     readonly fontDirectory: string;
     /**
-     * Font files for the titles, fret numbers and other words. No system fonts
-     * are read, so a score draws the same on every machine. A family the score
-     * asks for (Arial and Georgia by default) and these files lack is drawn in the
+     * TrueType or OpenType files (.ttf, .otf, .ttc) for the titles, fret numbers
+     * and other words. resvg skips any other file, a web font (.woff, .woff2)
+     * included, without an error, and leaves the words out. No system fonts are
+     * read, so a score draws the same on every machine. A family the score asks
+     * for (Arial and Georgia by default) and these files lack is drawn in the
      * first of them; give bold and italic files to have those styles.
      */
     readonly textFonts: readonly [string, ...Array<string>];

@@ -9,9 +9,11 @@ export interface PngOptions {
   /** alphaTab's `dist/font` folder, which holds Bravura.otf. */
   readonly fontDirectory: string
   /**
-   * Font files for the titles, fret numbers and other words. No system fonts
-   * are read, so a score draws the same on every machine. A family the score
-   * asks for (Arial and Georgia by default) and these files lack is drawn in the
+   * TrueType or OpenType files (.ttf, .otf, .ttc) for the titles, fret numbers
+   * and other words. resvg skips any other file, a web font (.woff, .woff2)
+   * included, without an error, and leaves the words out. No system fonts are
+   * read, so a score draws the same on every machine. A family the score asks
+   * for (Arial and Georgia by default) and these files lack is drawn in the
    * first of them; give bold and italic files to have those styles.
    */
   readonly textFonts: readonly [string, ...Array<string>]
@@ -51,11 +53,12 @@ export const renderScorePngPromise = (score: StaticScore, options: PngOptions): 
 
 /**
  * The score as SVG that resvg draws as a browser would. resvg reads no
- * `@font-face`, so the music font goes by its own family name; see also
- * {@link placed}.
+ * `@font-face`, so the music font goes by its own family name. It ignores the
+ * CSS `white-space` too, so `xml:space` keeps the spaces alphaTab writes, as in
+ * " = 90" after a tempo's note. See also {@link placed}.
  */
 const resvgSvg = (score: StaticScore): string =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${score.width} ${score.height}" width="${score.width}" height="${score.height}" style="font-size:${score.musicFontSize}px"><style>.at{font-family:Bravura}</style>${score.parts.map(placed).join("")}</svg>`
+  `<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" viewBox="0 0 ${score.width} ${score.height}" width="${score.width}" height="${score.height}" style="font-size:${score.musicFontSize}px"><style>.at{font-family:Bravura}</style>${score.parts.map(placed).join("")}</svg>`
 
 /**
  * One band as a group. resvg clips a nested `<svg>` to its box whatever its

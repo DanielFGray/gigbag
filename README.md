@@ -39,7 +39,7 @@ const png =
   })
 ```
 
-`textFonts` are the only fonts for titles, fret numbers and other words: no system fonts are read, so a container needs no font setup and every machine draws the same picture. The score asks for Arial and Georgia; a family the files lack is drawn in the first file. To keep serif titles beside sans numbers, give files for both and name their families in `settings.display.resources` when rendering the SVG.
+`textFonts` are the only fonts for titles, fret numbers and other words: no system fonts are read, so a container needs no font setup and every machine draws the same picture. They must be TrueType or OpenType files (`.ttf`, `.otf`, `.ttc`): resvg skips a web font (`.woff`, `.woff2`) or any other file without an error, and the PNG has no words or fret numbers. The score asks for Arial and Georgia; a family the files lack is drawn in the first file. To keep serif titles beside sans numbers, give files for both and name their families in `settings.display.resources` when rendering the SVG.
 
 ## Score player
 

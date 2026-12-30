@@ -29,10 +29,11 @@ export const renderScorePng = Effect.fnUntraced(function* (score, options) {
 export const renderScorePngPromise = (score, options) => Effect.runPromise(renderScorePng(score, options));
 /**
  * The score as SVG that resvg draws as a browser would. resvg reads no
- * `@font-face`, so the music font goes by its own family name; see also
- * {@link placed}.
+ * `@font-face`, so the music font goes by its own family name. It ignores the
+ * CSS `white-space` too, so `xml:space` keeps the spaces alphaTab writes, as in
+ * " = 90" after a tempo's note. See also {@link placed}.
  */
-const resvgSvg = (score) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${score.width} ${score.height}" width="${score.width}" height="${score.height}" style="font-size:${score.musicFontSize}px"><style>.at{font-family:Bravura}</style>${score.parts.map(placed).join("")}</svg>`;
+const resvgSvg = (score) => `<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" viewBox="0 0 ${score.width} ${score.height}" width="${score.width}" height="${score.height}" style="font-size:${score.musicFontSize}px"><style>.at{font-family:Bravura}</style>${score.parts.map(placed).join("")}</svg>`;
 /**
  * One band as a group. resvg clips a nested `<svg>` to its box whatever its
  * `overflow` says, and it ignores the CSS `font` shorthand alphaTab writes, so
