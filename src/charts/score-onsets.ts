@@ -7,7 +7,7 @@
  * exactly: repeats and alternate endings in play order, tied notes as one
  * note, grace notes before their beat, strums, and tempo changes.
  */
-import { midi, type model } from "@coderline/alphatab"
+import { midi, model } from "@coderline/alphatab"
 import { countInBeats } from "../click/click.ts"
 import type { Click, Clicks } from "../click/clicks.ts"
 import { MERGE_SECONDS } from "../click/listener.ts"
@@ -25,7 +25,11 @@ export type ScoreOnset = {
   readonly pitches: ReadonlyArray<number>
   /** How long the longest of them sounds, in ms at the practice speed; a tie lengthens it. */
   readonly durationMs: number
-  /** The written beats these notes come from: one per voice and staff that plays here. */
+  /**
+   * The written beats these notes come from: one per voice and staff that
+   * starts an attack here, or re-strikes a held note here (a trill or tremolo).
+   * A beat that only rings on is not listed.
+   */
   readonly beats: ReadonlyArray<model.Beat>
   /**
    * Whether these notes may start without an attack a mic can hear: every one
@@ -66,23 +70,30 @@ export function scoreOnsets(score: model.Score, options: ScoreOnsetOptions): Rea
   for (let i = Math.max(0, from - 1); i <= Math.min(slices.length - 1, to + 1); i++) {
     const slice = slices[i]!
     for (const beatSlice of beatSlicesOf(slice)) {
-      const beats = beatSlice.highlightedBeats.map((item) => item.beat).filter((beat) => trackOf(beat) === track)
-      const home = beats.some((beat) => beat.voice.bar.index !== slice.masterBar.index) ? i + 1 : i
-      if (beats.length === 0 || home < from || home > to) continue
       const start = slice.start + beatSlice.start
       const end = slice.start + beatSlice.end
       const notes = played.notes.filter((note) => note.start >= start && note.start < end)
       // A beat of rests or of tied notes starts nothing.
       if (notes.length === 0) continue
+      const sounded = soundedBeats(beatSlice, track, notes)
+      const beats = sounded.map(({ beat }) => beat)
+      const home = beats.some((beat) => beat.voice.bar.index !== slice.masterBar.index) ? i + 1 : i
+      if (beats.length === 0 || home < from || home > to) continue
       const first = Math.min(...notes.map((note) => note.start))
-      const starting = startingNotes(beatSlice).filter((note) => trackOf(note.beat) === track)
+      const starting = sounded
+        .filter(({ starts }) => starts)
+        .flatMap(({ beat }) => beat.notes)
+        .filter((note) => !note.isTieDestination)
       onsets.push({
         atMs: time(first),
         pitches: [...new Set(notes.map((note) => note.key))].sort((a, b) => a - b),
         durationMs: Math.max(...notes.map((note) => time(note.start + note.length) - time(note.start))),
         beats,
-        // None starts here when alphaTab re-strikes a held note (a trill, a tremolo): those are attacks.
-        legato: starting.length > 0 && starting.every((note) => isLegato(note, slurred)),
+        // A re-strike of a held note (a trill, a tremolo) is an attack, not legato.
+        legato:
+          !sounded.some(({ starts }) => !starts) &&
+          starting.length > 0 &&
+          starting.every((note) => isLegato(note, slurred)),
         tick: start,
         barTick: beatSlice.start,
       })
@@ -249,15 +260,75 @@ function beatSlicesOf(slice: midi.MasterBarTickLookup): ReadonlyArray<midi.BeatT
   return out
 }
 
+/** A written beat that sounds an attack in a beat slice, and whether it starts here rather than re-strikes a held note. */
+type SoundedBeat = { readonly beat: model.Beat; readonly starts: boolean }
+
 /**
- * The written notes that start in a beat slice. Its beats include those still
- * ringing from before, and a tied note only rings on.
+ * The written beats of `track` that attack in a beat slice: beats starting an
+ * attack here, then held beats whose trill, tremolo, ornament or rasgueado
+ * re-strikes a note here. Beats that only ring on, rests and tied notes sound
+ * nothing here.
  */
-const startingNotes = (slice: midi.BeatTickLookup): ReadonlyArray<model.Note> =>
-  slice.highlightedBeats
-    .filter((item) => item.playbackStart >= slice.start && item.playbackStart < slice.end)
-    .flatMap((item) => item.beat.notes)
-    .filter((note) => !note.isTieDestination)
+const soundedBeats = (
+  slice: midi.BeatTickLookup,
+  track: number,
+  notes: ReadonlyArray<PlayedNote>,
+): ReadonlyArray<SoundedBeat> => {
+  const items = slice.highlightedBeats.filter((item) => trackOf(item.beat) === track)
+  const starts = items
+    .filter((item) => item.playbackStart >= slice.start && item.playbackStart < slice.end && attacks(item.beat))
+    .map((item): SoundedBeat => ({ beat: item.beat, starts: true }))
+  const restarts = items
+    .filter((item) => item.playbackStart < slice.start && reStrikes(item.beat, notes))
+    .map((item): SoundedBeat => ({ beat: item.beat, starts: false }))
+  return [...starts, ...restarts]
+}
+
+/** Whether alphaTab's generator starts at least one note from `beat`. */
+const attacks = (beat: model.Beat): boolean =>
+  !beat.isRest &&
+  (beat.deadSlapped ||
+    beat.isTremolo ||
+    beat.hasRasgueado ||
+    beat.notes.some(
+      (note) =>
+        (note.isTrill && !beat.voice.bar.staff.isPercussion) ||
+        note.ornament !== model.NoteOrnament.None ||
+        (!note.isTieDestination &&
+          (note.slideOrigin === null || note.slideOrigin.slideOutType !== model.SlideOutType.Legato)),
+    ))
+
+/** Whether a held beat's effect produces another note in this slice. */
+const reStrikes = (beat: model.Beat, notes: ReadonlyArray<PlayedNote>): boolean => {
+  if (beat.isRest) return false
+  if (!beat.isTremolo && !beat.hasRasgueado && !beat.notes.some(hasReStrike)) return false
+  const keys = reStrikeKeys(beat)
+  return notes.some((note) => keys.has(note.key))
+}
+
+const hasReStrike = (note: model.Note): boolean => note.isTrill || note.ornament !== model.NoteOrnament.None
+
+/** The MIDI keys a held beat's re-strikes sound. */
+function reStrikeKeys(beat: model.Beat): ReadonlySet<number> {
+  const keys = new Set<number>()
+  for (const note of beat.notes) {
+    const key = note.calculateRealValue(true, true)
+    if (beat.isTremolo || beat.hasRasgueado) keys.add(key)
+    if (note.isTrill) {
+      keys.add(key)
+      keys.add(note.stringTuning + note.trillFret)
+    }
+    if (note.ornament !== model.NoteOrnament.None) {
+      keys.add(key)
+      keys.add(key - 1)
+      keys.add(key + (ORNAMENT_UP[key % 12] ?? 2))
+    }
+  }
+  return keys
+}
+
+/** alphaTab's ornament steps up by pitch class (down is always one semitone). */
+const ORNAMENT_UP = [2, 2, 2, 1, 1, 2, 2, 2, 2, 2, 1, 1] as const
 
 const isLegato = (note: model.Note, slurred: ReadonlySet<model.Beat>): boolean =>
   note.isHammerPullDestination ||

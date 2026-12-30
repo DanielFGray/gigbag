@@ -99,6 +99,25 @@ describe("scoreOnsets", () => {
     expect(chord?.beats.map((beat) => beat.notes.length)).toEqual([2])
   })
 
+  test("an onset's beats are only the written beats that start its notes, not those still sounding", () => {
+    const beatsOf = (tex: string) =>
+      scoreOnsets(scoreOf(`\\tempo 120 . ${tex}`), options()).map((onset) =>
+        onset.beats.map((beat) => `${beat.voice.index}:${beat.index}`),
+      )
+    // Voice 2's whole note still sounds at 500 ms, but only voice 1's second quarter starts there.
+    expect(beatsOf("\\voice 0.6.4 2.6.4 \\voice 0.1.1")).toEqual([["0:0", "1:0"], ["0:1"]])
+    // A rest in another voice starts nothing either.
+    expect(beatsOf("\\voice 0.6.4 2.6.4 3.6.4 5.6.4 \\voice r.2 0.5.2")).toEqual([
+      ["0:0"],
+      ["0:1"],
+      ["0:2", "1:1"],
+      ["0:3"],
+    ])
+    // A trill or tremolo later stroke comes from the held beat that re-strikes it.
+    expect(beatsOf("\\voice 0.6{tp 3}.1 \\voice r.2 r.2")).toEqual([["0:0"], ["0:0"]])
+    expect(beatsOf("\\voice 0.6{tr 2}.1 \\voice r.2 r.2")).toEqual([["0:0"], ["0:0"]])
+  })
+
   describe("legato marks an onset that may start without an attack", () => {
     /** One mark per onset: `L` legato, `.` plainly attacked. */
     const marks = (tex: string, track = 0) => {

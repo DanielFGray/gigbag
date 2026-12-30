@@ -7,7 +7,7 @@
  * exactly: repeats and alternate endings in play order, tied notes as one
  * note, grace notes before their beat, strums, and tempo changes.
  */
-import { type model } from "@coderline/alphatab";
+import { model } from "@coderline/alphatab";
 import type { Clicks } from "../click/clicks.ts";
 import { type BarSpan } from "./score-bars.ts";
 export type ScoreOnset = {
@@ -21,7 +21,11 @@ export type ScoreOnset = {
     readonly pitches: ReadonlyArray<number>;
     /** How long the longest of them sounds, in ms at the practice speed; a tie lengthens it. */
     readonly durationMs: number;
-    /** The written beats these notes come from: one per voice and staff that plays here. */
+    /**
+     * The written beats these notes come from: one per voice and staff that
+     * starts an attack here, or re-strikes a held note here (a trill or tremolo).
+     * A beat that only rings on is not listed.
+     */
     readonly beats: ReadonlyArray<model.Beat>;
     /**
      * Whether these notes may start without an attack a mic can hear: every one
