@@ -23,6 +23,7 @@ import { SpeedInput } from "../../src/player/speed-input.tsx"
 import { TrackSelect } from "../../src/player/track-select.tsx"
 import { useScorePlayer } from "../../src/player/use-score-player.ts"
 import { ZoomControl } from "../../src/player/zoom-control.tsx"
+import { unreadableScore } from "../unreadable-score.ts"
 import { SCORE_ACCEPT, type ScoreEntry } from "./score-files.ts"
 
 /** What a take's JSON file holds. */
@@ -133,8 +134,7 @@ function Recorder() {
       next = await load(file, listed)
     } catch (error) {
       if (token !== choice.current) return
-      const why = error instanceof Error ? error.message : String(error)
-      setFailure(`${file.name} could not be read as a score. ${why}. Choose another copy or a different file.`)
+      setFailure(unreadableScore(file.name, error))
       return
     }
     if (token !== choice.current) return

@@ -2,6 +2,7 @@ import { useState } from "react"
 import { createRoot } from "react-dom/client"
 import { NotationEditor, type PadPlacement } from "../../src/editor/notation-editor.tsx"
 import { openScore, saveScore, type OpenScore } from "../../src/editor/score-io.ts"
+import { unreadableScore } from "../unreadable-score.ts"
 
 /** A riff and a groove to start on, eight bars each so that the page scrolls on a phone. */
 const SAMPLE = String.raw`\tempo 100
@@ -76,8 +77,7 @@ function Page() {
       setProblem(null)
     } catch (error) {
       console.error(error)
-      const why = error instanceof Error ? error.message : String(error)
-      setProblem(`${file.name} could not be read as a score. ${why}. Choose another copy or a different file.`)
+      setProblem(unreadableScore(file.name, error))
     }
   }
 
