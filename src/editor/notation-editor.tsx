@@ -107,8 +107,7 @@ const DRAG_SLOP = 8
  * Tap a slot to put the cursor there, and write with the pad: frets or drum pieces, rests, note values, ties,
  * ghost notes, accents and dynamics. The pad floats by the note, under the bar where there is no room beside it,
  * or docks under the score. Drag a placed note to another beat or string (a drum hit to another beat). The keys of
- * `TabEditor` work too. The staff is drawn as the file shows it, plus tab for a part with strings. alphaTab draws
- * accents on standard notation only, so on a tab-only staff the status line is what names them. Browser only.
+ * `TabEditor` work too. The staff is drawn as the file shows it, plus tab for a part with strings. Browser only.
  *
  * Only the first voice of a bar is edited. A note in a second voice is drawn, but the cursor does not find it: a
  * drum hit there reads as not hit, and its piece writes another in the first voice.
