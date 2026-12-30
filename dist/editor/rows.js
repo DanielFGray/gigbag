@@ -4,19 +4,7 @@
  * edits serve both. Rows count from 1 at the top.
  */
 import { importer, model, Settings } from "@coderline/alphatab";
-/** The pieces a drum staff always offers: the name shown, and the name alphaTex reads. */
-const KIT = [
-    ["Crash", "crashhighhit"],
-    ["Ride", "ridemiddle"],
-    ["Hi-hat", "hihatclosed"],
-    ["Open hat", "hihatopen"],
-    ["Tom 1", "hightomhit"],
-    ["Tom 2", "midtomhit"],
-    ["Snare", "snarehit"],
-    ["Floor tom", "lowtomhit"],
-    ["Kick", "kickhit"],
-    ["Hat pedal", "pedalhihathit"],
-];
+import { KIT } from "../drums.js";
 /**
  * A name for each other piece a file can play, by articulation number. alphaTab's
  * `elementType` is one name for a whole instrument (38, 37 and 91 are all "Snare"),
@@ -110,7 +98,7 @@ const OTHER_PIECES = {
 };
 /** alphaTab does not export its articulation table, so it is read from a text that names each piece of the kit. */
 function kit() {
-    return (loaded ??= KIT.map(([name, tex]) => {
+    return (loaded ??= Object.values(KIT).map(({ name, tex }) => {
         const score = importer.ScoreLoader.loadAlphaTex(`\\track "Drums" \\instrument percussion \\articulation defaults ${tex}.4 |`, new Settings());
         return { name, articulation: score.tracks[0].percussionArticulations[0] };
     }));
