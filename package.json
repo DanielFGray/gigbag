@@ -26,6 +26,10 @@
       "types": "./dist/static.d.ts",
       "default": "./dist/static.js"
     },
+    "./exercises": {
+      "types": "./dist/exercises.d.ts",
+      "default": "./dist/exercises.js"
+    },
     "./charts/*": {
       "types": "./dist/charts/*.d.ts",
       "default": "./dist/charts/*.js"
