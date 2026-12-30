@@ -237,6 +237,19 @@ describe("chartFromScore", () => {
     )?.text
   }
 
+  it("keeps a section named like a chord as a section in the stored chart", () => {
+    expect(importPasted(sections("G", "C")!)).toBe(
+      [
+        "{start_of_verse: A}",
+        "[|]  [G]      [|]",
+        "{end_of_verse}",
+        "{start_of_verse: B}",
+        "[|]  [C]      [|]",
+        "{end_of_verse}",
+      ].join("\n"),
+    )
+  })
+
   it("leaves the chords after a section header to that section, restated", () => {
     expect(sections("C G", "G G C G")).toBe("[A]\n| C     | G     |\n[B]\n| G     |       | C     | G     |")
     expect(sections("G G", "G G")).toBe("[A]\n| G     |       |\n[B]\n| G     |       |")
