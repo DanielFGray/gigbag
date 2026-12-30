@@ -15,7 +15,7 @@
  * also saves a screenshot of the tuner and trace.
  */
 import { join } from "node:path"
-import { chromium, type Page } from "playwright-core"
+import { chromium, errors, type Page } from "playwright-core"
 import { CAPTURE_WORKLET_PATH, captureWorkletSource } from "../../src/click/capture-worklet.ts"
 import { ACCENT_GAIN, BEAT_GAIN } from "../../src/click/click.ts"
 import { ENVELOPE_FLOOR_DB, type Envelope, envelopeDb } from "../../src/click/envelope.ts"
@@ -168,6 +168,10 @@ try {
     .catch(() => failures.push("the tuner and the trace did not both show the A2"))
   console.log(`tuner: ${await text(page, "tuner-note")} (${await text(page, "tuner-status")})`)
   if (process.env.SHOTS !== undefined) await page.screenshot({ path: join(process.env.SHOTS, "pitch.png") })
+} catch (error) {
+  // A page too busy to answer is a failed run: report it with the checks that failed before it.
+  if (!(error instanceof errors.TimeoutError)) throw error
+  failures.push(`the page did not answer in time (too busy, or what was asked for is not on it): ${error.message}`)
 } finally {
   await browser.close()
   void server.stop(true)
