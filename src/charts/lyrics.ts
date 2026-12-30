@@ -126,8 +126,9 @@ export function renderLyrics(source: string, shownKey?: string | null): Readonly
 /**
  * A moved chord whose root `spellNote` gives a plain name (Fb, Cb, E#, B#),
  * named plainly unless the shown key holds that note: the IV of Gb is Cb, and
- * a minor key also holds its raised 7th, the B# of C#m. The slash bass is spelled from the new root by its interval in
- * the `written` chord, which the moved name may have lost (B#/E for B/D#).
+ * a minor key also holds its raised 7th, the B# of C#m. The slash bass is
+ * spelled from the new root by its interval in the `written` chord, which the
+ * moved name may have lost (B#/E for B/D#).
  */
 function plainNatural(moved: string, written: string, shownKey: string): string {
   const chord = Chord.parse(moved)
