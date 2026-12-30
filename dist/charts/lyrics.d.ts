@@ -55,7 +55,8 @@ export type ChartLine = ReadonlyArray<ChartItem>;
  * ChordSheetJS moves every chord by the interval between the written key and
  * the shown key and keeps each chord's quality, so a shown key in the other
  * mode gives the same chords moved by that interval. A chart with no written
- * key cannot move and is returned as written.
+ * key, or one that names no pitch (`do`, `H2`, `1`), cannot move and is
+ * returned as written.
  *
  * ChordSheetJS moves only the names it parses, and it parses neither `6/9`,
  * slash tones such as `(b9/b13)` nor a group's bracket. So it is given each
