@@ -22,7 +22,7 @@ From `1.9.0-dfg.4`, so that a reload plays the same:
 
 From `1.9.0-dfg.8`, so that a reload keeps what a Guitar Pro 7 save writes:
 
-- `\tempo (120 linear)`: a tempo change that alphaTab marks linear. A quoted `"linear"` is a label. The flag changes no MIDI event, so the check does not see it; a test in the fork covers it.
+- `\tempo (120 linear)`: a tempo change that alphaTab marks linear. A quoted `"linear"` is a label. The flag changes no MIDI event, so the check does not see it; a test in the fork and one in `src/editor/score-io.test.ts` cover it.
 
 ## What the fork changes at load
 
