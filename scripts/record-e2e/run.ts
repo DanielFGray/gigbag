@@ -196,13 +196,19 @@ try {
     const cdp = await context.newCDPSession(page)
     const touch = (type: "touchStart" | "touchMove" | "touchEnd", touchPoints: Array<{ x: number; y: number }>) =>
       cdp.send("Input.dispatchTouchEvent", { type, touchPoints })
-    const stopped = page.evaluate(() => new Promise((done) => addEventListener("scrollend", done, { once: true })))
+    // The scrollIntoView above can deliver its scrollend late, so only one from further down ends the swipe.
+    await page.evaluate((start) => {
+      addEventListener("scrollend", () => {
+        if (scrollY > start) document.body.dataset.swiped = ""
+      })
+    }, before)
     await touch("touchStart", [from])
     for (let up = 20; up <= 280; up += 20) await touch("touchMove", [{ x: from.x, y: from.y - up }])
     await touch("touchEnd", [])
     // A tap while the page still coasts only stops it.
-    await stopped
-    expect((await page.evaluate(() => scrollY)) > before, "a swipe did not scroll the page")
+    await page.waitForSelector("body[data-swiped]").catch((cause) => {
+      throw new Error("a swipe did not scroll the page", { cause })
+    })
     expect((await text(page, "passage")).startsWith("Bars 2–3"), "a swipe on the score lost the selection")
     expect(await highlighted(page), "a swipe on the score lost the highlight")
 
