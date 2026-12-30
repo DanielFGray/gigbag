@@ -248,7 +248,9 @@ export function isLiteralEnd(directiveName: string): boolean {
  * `[Verse 1]` into a section.
  *
  * Round trip: importPasted(exportChords(source, key), key) is byte-equal for
- * every chart importPasted makes. For a chart the drag editor wrote, the
+ * every chart importPasted makes, but one: words that are one chord name in
+ * brackets that do not match (`[A}`) are stored as `(A)`, exported as `[A]`
+ * and read back as section A. For a chart the drag editor wrote, the
  * labelled sections keep the same anchor text and the drawn chart is the same.
  */
 export function importPasted(text: string, writtenKey?: string | null): string {
@@ -331,7 +333,8 @@ export function importPasted(text: string, writtenKey?: string | null): string {
  * chose, which is the argument `importPasted` takes.
  *
  * Round trip: importPasted(exportChords(source, key), key) is byte-equal for
- * every chart importPasted makes. For a chart the drag editor wrote, the
+ * every chart importPasted makes, with the one exception named there. For a
+ * chart the drag editor wrote, the
  * labelled sections keep the same anchor text and the drawn chart is the same.
  */
 export function exportChords(source: string, shownKey?: string | null): string {
@@ -422,8 +425,9 @@ export function exportChords(source: string, shownKey?: string | null): string {
     if (chords) out.push(chords)
     if (text) {
       if (chordsOnly && !chords) out.push("")
-      // Words the importer would take for a chord row were typed in brackets, as `[A]` is,
-      // which it kept as `(A)`: written in brackets again, they stay words.
+      // Words the importer would take for a chord row were typed in brackets, as `[A] (x2)` is,
+      // which it kept as `(A) (x2)`: written in brackets again, they stay words. A
+      // lone `(A)` is read back as section A: a chart that stored a section as words gets it back.
       out.push(isChordLine(text) ? text.replaceAll("(", "[").replaceAll(")", "]") : text)
     } else if (items.length === 0) out.push("")
     chordsOnly = chords !== "" && text === ""
@@ -497,9 +501,17 @@ function placeChords(lyrics: string, chords: ReadonlyArray<{ column: number; cho
   return result + escapeLyrics(lyrics.slice(at))
 }
 
+/**
+ * The label of a header line, or null. A line that is one bracketed label is a
+ * header even when the label names a chord, since a section may be called `A`
+ * or `B1`: chords over words are not bracketed. A repeat or other chart symbol
+ * in brackets (`[x2]`) is not one. Without brackets, `A:` stays words.
+ */
 function sectionHeader(line: string): string | null {
-  const match = /^\s*\[([^\]]+)\]\s*$/.exec(line) ?? /^\s*([A-Za-z][A-Za-z -]*\d*)\s*:\s*$/.exec(line)
-  return match && !isChordLine(match[1]!) ? match[1]!.trim() : null
+  const bracketed = /^\s*\[([^\]]+)\]\s*$/.exec(line)?.[1]!.trim()
+  if (bracketed !== undefined) return bracketed.split(/\s+/).every((t) => CHART_SYMBOL.test(t)) ? null : bracketed
+  const named = /^\s*([A-Za-z][A-Za-z -]*\d*)\s*:\s*$/.exec(line)?.[1]
+  return named !== undefined && !isChordLine(named) ? named.trim() : null
 }
 
 /**

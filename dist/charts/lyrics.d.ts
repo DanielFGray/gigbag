@@ -114,7 +114,9 @@ export declare function isLiteralEnd(directiveName: string): boolean;
  * `[Verse 1]` into a section.
  *
  * Round trip: importPasted(exportChords(source, key), key) is byte-equal for
- * every chart importPasted makes. For a chart the drag editor wrote, the
+ * every chart importPasted makes, but one: words that are one chord name in
+ * brackets that do not match (`[A}`) are stored as `(A)`, exported as `[A]`
+ * and read back as section A. For a chart the drag editor wrote, the
  * labelled sections keep the same anchor text and the drawn chart is the same.
  */
 export declare function importPasted(text: string, writtenKey?: string | null): string;
@@ -135,7 +137,8 @@ export declare function importPasted(text: string, writtenKey?: string | null): 
  * chose, which is the argument `importPasted` takes.
  *
  * Round trip: importPasted(exportChords(source, key), key) is byte-equal for
- * every chart importPasted makes. For a chart the drag editor wrote, the
+ * every chart importPasted makes, with the one exception named there. For a
+ * chart the drag editor wrote, the
  * labelled sections keep the same anchor text and the drawn chart is the same.
  */
 export declare function exportChords(source: string, shownKey?: string | null): string;
