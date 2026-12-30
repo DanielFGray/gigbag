@@ -21,13 +21,15 @@ const LATENCY_SECONDS = 0.3
 /**
  * Every take the page then records hears `take`, whose click at
  * FIRST_CLICK_SECONDS reaches the mic LATENCY_SECONDS after the engine's first
- * click sounds. Call it before the page navigates.
+ * click sounds. With `heldSeconds` the mic then repeats the take's last
+ * `heldSeconds` until the page closes, so a page that runs late still hears them.
+ * Call it before the page navigates.
  */
-export async function installSyntheticMic(page: Page, take: Float32Array): Promise<void> {
+export async function installSyntheticMic(page: Page, take: Float32Array, heldSeconds = 0): Promise<void> {
   const body = Buffer.from(take.buffer, take.byteOffset, take.byteLength)
   await page.route(`**${TAKE_PATH}`, (route) => route.fulfill({ body }))
   await page.addInitScript(
-    ({ path, takeDelaySeconds, sampleRate }) => {
+    ({ path, takeDelaySeconds, sampleRate, heldSeconds }) => {
       const loaded = fetch(path)
         .then((response) => response.arrayBuffer())
         .then((bytes) => new Float32Array(bytes))
@@ -57,6 +59,11 @@ export async function installSyntheticMic(page: Page, take: Float32Array): Promi
         mic = undefined
         const source = new AudioBufferSourceNode(node.context, { buffer: take })
         source.connect(node)
+        if (heldSeconds > 0) {
+          source.loop = true
+          source.loopStart = take.duration - heldSeconds
+          source.loopEnd = take.duration
+        }
         // A slow page can reach here after the take was due: join it part-way, still in time with the clicks.
         const due = when + takeDelaySeconds
         const at = Math.max(due, node.context.currentTime + 0.05)
@@ -68,6 +75,7 @@ export async function installSyntheticMic(page: Page, take: Float32Array): Promi
       // From the start of the click's waveform, which is when the engine starts its source, to the take's first frame.
       takeDelaySeconds: CLICK_ONSET_SECONDS + LATENCY_SECONDS - FIRST_CLICK_SECONDS,
       sampleRate: SAMPLE_RATE,
+      heldSeconds,
     },
   )
 }
