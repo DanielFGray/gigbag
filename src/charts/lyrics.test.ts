@@ -229,6 +229,14 @@ describe("renderLyrics", () => {
     expect(renderLyrics(source, "A")).toEqual(renderLyrics(source))
   })
 
+  test("a chart whose key names no pitch is shown as written", () => {
+    // Lower-case and all-capitals solfege, a number, a numeral, and text that is no key.
+    for (const key of ["do", "DO", "1", "IV", "H2"]) {
+      const source = `{key: ${key}}\n[F]a`
+      expect(renderLyrics(source, "G")).toEqual(renderLyrics(source))
+    }
+  })
+
   test("a solfege name that cannot be transposed is left as written", () => {
     // Lower-case and all-capitals solfege, alone or as a bass, beside names that do move.
     const source = "{key: F}\n[do]a [DO]b [(reb)]c [Sol/mi]d [Do]e [F]f"

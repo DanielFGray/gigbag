@@ -51,7 +51,8 @@ export type ChartLine = ReadonlyArray<ChartItem>
  * ChordSheetJS moves every chord by the interval between the written key and
  * the shown key and keeps each chord's quality, so a shown key in the other
  * mode gives the same chords moved by that interval. A chart with no written
- * key cannot move and is returned as written.
+ * key, or one that names no pitch (`do`, `H2`, `1`), cannot move and is
+ * returned as written.
  *
  * ChordSheetJS moves only the names it parses, and it parses neither `6/9`,
  * slash tones such as `(b9/b13)` nor a group's bracket. So it is given each
@@ -64,7 +65,7 @@ export function renderLyrics(source: string, shownKey?: string | null): Readonly
   const stored = new ChordProParser().parse(source)
   const names = new Map<ChordLyricsPair, ReturnType<typeof splitName>>()
   const song =
-    stored.key && shownKey && shownKey !== stored.key
+    stored.key && shownKey && shownKey !== stored.key && hasPitch(stored.key)
       ? stored
           .mapItems((item) => {
             if (item instanceof Literal) return new Literal("")
@@ -124,6 +125,15 @@ export function renderLyrics(source: string, shownKey?: string | null): Readonly
   })
   closePhrase()
   return lines
+}
+
+/**
+ * True when ChordSheetJS can move a chart from `key`. It parses no key in some
+ * text (`H2`), and in other text a key with no pitch (`do`, `1`, `IV`), and
+ * throws on changing from either.
+ */
+function hasPitch(key: string): boolean {
+  return typeof Key.parse(key)?.grade === "number"
 }
 
 /**
