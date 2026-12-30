@@ -14,7 +14,7 @@ import { Chord, ChordLyricsPair, ChordProParser, Literal, Tag } from "chordsheet
 import type { MusicalKey } from "./key.ts"
 import { anchorLine, enclosingSection, inPhrase, parseDoc } from "./doc.ts"
 import { readScoreLink, type ScoreLinkReading } from "./score-link.ts"
-import { spell } from "./spelling.ts"
+import { findSlashBass, readNote, spell, spellNote } from "./spelling.ts"
 
 /**
  * One drawable piece of a chart line. `start` and `end` are its range in the
@@ -59,12 +59,16 @@ export type ChartLine = ReadonlyArray<ChartItem>
  */
 export function renderLyrics(source: string, shownKey?: string | null): ReadonlyArray<ChartLine> {
   const stored = new ChordProParser().parse(source)
+  const names = new Map<ChordLyricsPair, ReturnType<typeof splitName>>()
   const song =
     stored.key && shownKey && shownKey !== stored.key
       ? stored
-          .mapItems((item) =>
-            item instanceof ChordLyricsPair ? item.set({ chords: splitName(item.chords).stem }) : item,
-          )
+          .mapItems((item) => {
+            if (!(item instanceof ChordLyricsPair)) return item
+            const name = splitName(item.chords)
+            names.set(item, name)
+            return item.set({ chords: name.stem })
+          })
           .changeKey(shownKey)
       : stored
   const writtenIn = song === stored ? {} : { writtenIn: stored.key! }
@@ -108,7 +112,7 @@ export function renderLyrics(source: string, shownKey?: string | null): Readonly
         item instanceof Literal
           ? written
           : song !== stored && item instanceof ChordLyricsPair && written instanceof ChordLyricsPair
-            ? item.set({ chords: splitName(written.chords).restore(item.chords) })
+            ? item.set({ chords: names.get(written)!.restore(item.chords) })
             : item
       const shown = toItem(drawn, start, offset)
       return item instanceof Tag && isTabStart(item.name) ? shown.map((i) => ({ ...i, ...writtenIn })) : shown
@@ -171,6 +175,12 @@ export function suggestedChords(key: string): ReadonlyArray<string> {
  */
 export function isChordName(name: string): boolean {
   if (name === "" || /[[\]\s\p{Cc}]/u.test(name)) return false
+  let depth = 0
+  for (const character of name) {
+    if (character === "(") depth += 1
+    if (character === ")" && --depth < 0) return false
+  }
+  if (depth !== 0) return false
   if (NO_CHORD.test(name) || Chord.parse(name) !== null) return true
   // A group's bracket and a chart symbol are chord-line tokens, not chords.
   return bareName(name) === name && !CHART_SYMBOL.test(name) && isChordToken(name)
@@ -587,9 +597,6 @@ function bareName(token: string): string {
   return name.slice(0, end)
 }
 
-/** A name's root, what follows it, and its slash bass. */
-const NAME_PARTS = /^([A-G][#b♯♭]*)(.*?)(\/[A-G][#b♯♭]*)?$/
-
 /** A suffix that makes ChordSheetJS read a minor chord: `m7`, not `maj7`. It spells the bass by it. */
 const MINOR_SUFFIX = /^m(?!a)/
 
@@ -602,15 +609,29 @@ const MINOR_SUFFIX = /^m(?!a)/
 function splitName(written: string): { readonly stem: string; readonly restore: (moved: string) => string } {
   const token = written.trim()
   const name = bareName(token)
-  const parts = isChordToken(token) ? NAME_PARTS.exec(name) : null
-  if (parts === null) return { stem: written, restore: (moved) => moved }
-  const [, root, suffix = "", bass = ""] = parts
+  const root = isChordToken(token) ? readNote(name, 0) : null
+  if (root === null) return { stem: written, restore: (moved) => moved }
+  const bass = findSlashBass(name, root.end)
+  const suffix = name.slice(root.end, bass?.at)
+  const rootName = name.slice(0, root.end)
+  const bassName = bass === null ? "" : name.slice(bass.at + 1)
+  // ChordSheetJS cannot reliably move notes with repeated accidentals. Use
+  // their equivalent pitch with at most one accidental before transposing.
+  const stemRoot = rootName.length > 2 ? spellNote(root.pitchClass, 0, rootName) : rootName
+  const stemBass = bass === null ? "" : "/" + (bassName.length > 2 ? spellNote(bass.pitchClass, 0, bassName) : bassName)
   const open = token.length - token.replace(/^\(+/, "").length
   return {
-    stem: root + (MINOR_SUFFIX.test(suffix) ? "m" : "") + bass,
+    stem: stemRoot + (MINOR_SUFFIX.test(suffix) ? "m" : "") + stemBass,
     restore: (moved) => {
-      const [, movedRoot, , movedBass = ""] = NAME_PARTS.exec(moved)!
-      return token.slice(0, open) + movedRoot + suffix + movedBass + token.slice(open + name.length)
+      const movedRoot = readNote(moved, 0)!
+      const movedBass = findSlashBass(moved, movedRoot.end)
+      return (
+        token.slice(0, open) +
+        moved.slice(0, movedRoot.end) +
+        suffix +
+        (movedBass === null ? "" : moved.slice(movedBass.at)) +
+        token.slice(open + name.length)
+      )
     },
   }
 }

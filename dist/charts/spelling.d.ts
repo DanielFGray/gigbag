@@ -33,3 +33,19 @@ export declare function spellNote(pitch: PitchClass, step: number, key: string):
  * or a power chord on its root, which only leaves out the third.
  */
 export declare function unchanged(sounding: string, name: string): boolean;
+/** Reads a letter A-G with an optional accidental, as a root or a slash bass. */
+export declare function readNote(text: string, at: number): {
+    pitchClass: PitchClass;
+    end: number;
+    letter: string;
+} | null;
+/**
+ * Finds the bass note a slash introduces, or null when the name has none. The `/9`
+ * of `6/9` and the `/7` of `m6/7` name a tone, so only a note running to the end
+ * of the name counts.
+ */
+export declare function findSlashBass(name: string, from: number): {
+    pitchClass: PitchClass;
+    at: number;
+    letter: string;
+} | null;

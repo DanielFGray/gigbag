@@ -83,6 +83,10 @@ describe("names ChordSheetJS does not parse", () => {
     ])
   })
 
+  test("move notes written with repeated accidentals", () => {
+    expect(shown(["F6/9/Bbb", "F6/9/B♭♭", "F6/9/A##", "Fbb6/9"])).toEqual(["G6/9/B", "G6/9/B", "G6/9/C#", "F6/9"])
+  })
+
   test("move inside a bracketed group, which keeps its brackets", () => {
     expect(shown(["(Bb", "F6/9", "C)", "(F6/9)", "(F7(9)"])).toEqual(["(C", "G6/9", "D)", "(G6/9)", "(G7(9)"])
   })
