@@ -22,7 +22,8 @@ import { type Placement } from "./placement.ts";
  *   LOUDEST_BAND. The flux is then the same at any input gain.
  * - Placement looks for the note start in the span the detecting windows
  *   cover, in short windows (about 5 ms): where the sound, or the error of a
- *   linear predictor fitted to the sound before, first rises (placement.ts).
+ *   linear predictor fitted to the sound before, first rises over what came
+ *   just before (placement.ts).
  *
  * The papers are in ATTRIBUTIONS.md.
  *

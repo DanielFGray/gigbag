@@ -63,3 +63,43 @@ it.each([0.001, 0])("hears a chord rolled over 60 ms as one note, from its first
   expect(onsets).toHaveLength(firstStrings.length)
   onsets.forEach((onset, s) => expect(Math.abs(onset - firstStrings[s]!)).toBeLessThan(SAMPLE_RATE / 1000))
 })
+
+const heard = (signal: Float32Array): Array<number> => {
+  const listener = new Listener(SAMPLE_RATE)
+  const onsets: Array<number> = []
+  for (let i = 0; i < signal.length; i += 128) onsets.push(...placed(listener.push(signal.subarray(i, i + 128), i)))
+  return onsets
+}
+
+/** How far, in ms, the onset nearest each start lies from it. */
+const errorsMs = (onsets: ReadonlyArray<number>, starts: ReadonlyArray<number>) =>
+  starts.map((start) => Math.min(...onsets.map((onset) => (Math.abs(onset - start) / SAMPLE_RATE) * 1000)))
+
+// The attack's power ripples once a cycle while it rises, and a cycle of these notes is as long as the attack.
+it.each([0.001, 0])("places a slowly swelling low note at its start, not on a later cycle (noise %p)", (level) => {
+  const pitches = [55, 61.7, 73.4, 110]
+  const signal = noise(SAMPLE_RATE * 5, level, 5)
+  const starts = pitches.map((_, i) => Math.round((1 + i * 0.7) * SAMPLE_RATE) + i * 97)
+  pitches.forEach((pitchHz, i) => mix(signal, bassNote(SAMPLE_RATE, pitchHz), starts[i]!))
+  errorsMs(heard(signal), starts).forEach((error) => expect(error).toBeLessThan(2))
+})
+
+// Struck again, a note is no louder than it was a moment before and brings no new partials.
+it("places a note struck again after a short dip where it is struck", () => {
+  const ramp = (x: number) => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, x)))
+  const starts = Array.from({ length: 8 }, (_, i) => Math.round((0.5 + 0.6 * i) * SAMPLE_RATE) + i * 137)
+  const signal = noise(SAMPLE_RATE * 6, 0.001, 7)
+  const low = 10 ** (-9 / 20)
+  // A held tone, damped by 9 dB over 35 ms before each strike and back at its level 5 ms after it.
+  for (let i = starts[0]!; i < starts.at(-1)! + 0.6 * SAMPLE_RATE; i++) {
+    const note = starts.findLastIndex((start) => i >= start)
+    const attack = ramp((i - starts[note]!) / (0.005 * SAMPLE_RATE))
+    const next = starts[note + 1] ?? Number.POSITIVE_INFINITY
+    const damp = 1 - (1 - low) * ramp((i - next) / (0.035 * SAMPLE_RATE) + 1)
+    const gain = (note === 0 ? attack : low + (1 - low) * attack) * damp
+    let tone = 0
+    for (let h = 1; h <= 32; h++) tone += Math.sin((2 * Math.PI * 110 * h * i) / SAMPLE_RATE + h * h) / h
+    signal[i]! += 0.15 * gain * tone
+  }
+  errorsMs(heard(signal), starts).forEach((error) => expect(error).toBeLessThan(10))
+})
