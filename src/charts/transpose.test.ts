@@ -97,3 +97,25 @@ describe("names ChordSheetJS does not parse", () => {
     expect(shownInC).toEqual(["Dbm/A#", "Dbm6/9/A#"])
   })
 })
+
+describe("a natural note outside the shown key", () => {
+  // The oracle above covers the notes a key holds, such as Cb in Gb: those stay.
+  test.each([
+    { to: "Bb", written: ["B", "Bm", "B/D#", "/B"], shown: ["E", "Em", "E/G#", "/E"] },
+    { to: "F#", written: ["B", "B/D#"], shown: ["C", "C/E"] },
+  ])("is shown in $to by its plain name", ({ to, written, shown }) => {
+    expect(shownRoots(chartIn("F", written), to)).toEqual([...shown])
+  })
+})
+
+describe("the raised 7th of a minor key", () => {
+  // C#m and F#m raise their 7th to B# and E#. In Cm and Fm it is B and E.
+  test.each([
+    { to: "C#m", shown: ["B#dim", "B#dim7", "/B#"] },
+    { to: "F#m", shown: ["E#dim", "E#dim7", "/E#"] },
+    { to: "Cm", shown: ["Bdim", "Bdim7", "/B"] },
+    { to: "Fm", shown: ["Edim", "Edim7", "/E"] },
+  ])("is spelled on the letter below the tonic in $to", ({ to, shown }) => {
+    expect(shownRoots(chartIn("Am", ["G#dim", "G#dim7", "/G#"]), to)).toEqual([...shown])
+  })
+})

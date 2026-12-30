@@ -9,6 +9,7 @@ import { join } from "node:path"
 import { chromium } from "playwright-core"
 import { CAPTURE_WORKLET_PATH, captureWorkletSource } from "../../src/click/capture-worklet.ts"
 import { mixClick, noise, SAMPLE_RATE } from "../../src/click/synth.ts"
+import { exitOnSignal } from "../exit-on-signal.ts"
 import type { Decoded, OpusPage } from "./opus-page.ts"
 import { FIRST_CLICK_SECONDS, installSyntheticMic } from "./synthetic-mic.ts"
 
@@ -44,6 +45,7 @@ const server = Bun.serve({
         })
   },
 })
+exitOnSignal()
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium",
   args: [

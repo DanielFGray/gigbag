@@ -13,6 +13,7 @@ import { chromium, type Page, type Route } from "playwright-core"
 import { ACCENT_GAIN } from "../../src/click/click.ts"
 import { mixClick, noise, SAMPLE_RATE } from "../../src/click/synth.ts"
 import { toWav } from "../click-e2e/wav.ts"
+import { exitOnSignal } from "../exit-on-signal.ts"
 import { serveRecorder } from "../record-takes/server.ts"
 
 const PHONE = { width: 390, height: 780 }
@@ -30,16 +31,7 @@ const dir = mkdtempSync(join(tmpdir(), "gigbag-record-e2e-"))
 const takesDir = join(dir, "takes")
 const failures: Array<string> = []
 const expect = (ok: boolean, what: string) => void (ok || failures.push(what))
-// A signal ends the run whatever it is waiting for. Playwright's own handlers only ask the browser to close and leave
-// the process running; exiting takes the server with it and makes Playwright kill the browser without waiting for it.
-for (const [signal, code] of [
-  ["SIGINT", 130],
-  ["SIGTERM", 143],
-] as const)
-  process.on(signal, () => {
-    rmSync(dir, { recursive: true, force: true })
-    process.exit(code)
-  })
+exitOnSignal(() => rmSync(dir, { recursive: true, force: true }))
 try {
   const mic = join(dir, "mic.wav")
   writeFileSync(mic, toWav(clicks(60), SAMPLE_RATE))

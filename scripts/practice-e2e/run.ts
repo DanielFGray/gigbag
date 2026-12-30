@@ -27,6 +27,7 @@ import type { ScoreTakeReport } from "../../src/charts/score-report.ts"
 import { MARK_COLOURS, MISSED_TEXT } from "../../src/charts/take-marks.ts"
 import { mix, mixClick, noise, pluck, SAMPLE_RATE } from "../../src/click/synth.ts"
 import { toWav } from "../click-e2e/wav.ts"
+import { exitOnSignal } from "../exit-on-signal.ts"
 import { servePage } from "../serve-page.ts"
 
 const BEAT_SECONDS = 0.5
@@ -43,6 +44,7 @@ const server = await servePage(join(import.meta.dir, "page.tsx"), "Practice", 0)
 const origin = `http://localhost:${server.port}`
 
 const dir = mkdtempSync(join(tmpdir(), "gigbag-practice-"))
+exitOnSignal(() => rmSync(dir, { recursive: true, force: true }))
 try {
   const wav = join(dir, "take.wav")
   writeFileSync(wav, toWav(syntheticTake(), SAMPLE_RATE))

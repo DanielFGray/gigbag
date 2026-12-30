@@ -6,6 +6,7 @@
 import { join } from "node:path"
 import { chromium, type Page } from "playwright-core"
 import { read, tabStaff } from "../../src/editor/entry-session.ts"
+import { exitOnSignal } from "../exit-on-signal.ts"
 
 /** A key's new drawing must be done within this, at the median. */
 const MAX_MEDIAN_RENDER_MS = 150
@@ -33,6 +34,7 @@ const server = Bun.serve({
         )
   },
 })
+exitOnSignal()
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium" })
 const shots = process.env.SHOTS
 try {

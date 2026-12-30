@@ -59,7 +59,8 @@ export type ChartLine = ReadonlyArray<ChartItem>;
  *
  * ChordSheetJS moves only the names it parses, and it parses neither `6/9`,
  * slash tones such as `(b9/b13)` nor a group's bracket. So it is given each
- * name's stem, and the rest is put back as written (`splitName`). It also
+ * name's stem, and the rest is put back as written (`splitName`). It also gives
+ * a natural note the shown key's accidental, which `plainNatural` undoes, and
  * transposes the lines of tab and grid sections, which are drawn as written,
  * so it is given those empty.
  */
