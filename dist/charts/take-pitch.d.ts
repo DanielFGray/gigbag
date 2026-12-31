@@ -42,7 +42,8 @@ export interface ClockedTake {
  * (docs/design/score-practice.md, "Pitch") and puts its note times on the
  * take's click clock, after the measured latency, like an aligned onset's
  * `playedMs`. The model and wasm files are served under `/gigbag/pitch/`, and
- * the worker at `/gigbag/pitch-worker.js`, by the kit's Vite plugin. The
+ * the worker at `/gigbag/pitch-worker.js`, by the kit's Vite plugin, both
+ * below the app's Vite `base`. The
  * take's WAV is the mono 16-bit PCM `TakeRecorder` writes. Nothing here runs
  * on a server: it touches `Worker` only when called in the browser.
  */

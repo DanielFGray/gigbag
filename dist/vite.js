@@ -21,7 +21,8 @@ import { ALPHATAB_BASE, ALPHATAB_PACKAGE } from "./index.js";
  *
  * In a build, the worker, the worklet and the core module they import go to
  * `/alphatab/<content hash>/`, and alphaTab's module is rewritten to start them
- * from there. Their names are fixed by alphaTab, so without the hash folder a
+ * from there. Vite writes the URLs, so they follow the app's `base`, a relative
+ * one too. Their names are fixed by alphaTab, so without the hash folder a
  * browser that cached an older copy would run an old worker beside a new main
  * thread after an alphaTab upgrade.
  *
@@ -98,8 +99,16 @@ export function alphaTabAssets() {
         async transform(code, id) {
             if (!isBuild || path.normalize(id.split("?", 1)[0]) !== path.join(dist, ENTRY_MODULE))
                 return;
-            const dir = `${base}${await hashedDir()}/`;
-            return { code: rewriteWorkerUrls(code, dir), map: null };
+            const dir = await hashedDir();
+            const urls = new Map();
+            for (const name of WORKER_FILES) {
+                const source = await readFile(path.join(dist, name));
+                const ref = this.emitFile({ type: "asset", fileName: `${dir}/${name}`, source });
+                // Vite's own marker for the URL of an emitted file. The documented `import.meta.ROLLUP_FILE_URL_<id>` comes
+                // out garbled in an app build with a relative base (Vite 8.3.7).
+                urls.set(name, `"__VITE_ASSET__${ref}__"`);
+            }
+            return { code: rewriteWorkerUrls(code, (name) => urls.get(name)), map: null };
         },
         async generateBundle() {
             // The server build never starts workers or draws notation.
@@ -113,32 +122,28 @@ export function alphaTabAssets() {
             for (const [name, source] of await list()) {
                 this.emitFile({ type: "asset", fileName: `alphatab/${name}`, source: await readFile(source) });
             }
-            const dir = await hashedDir();
-            for (const name of WORKER_FILES) {
-                this.emitFile({ type: "asset", fileName: `${dir}/${name}`, source: await readFile(path.join(dist, name)) });
-            }
         },
     };
 }
 /**
- * Points alphaTab's worker and worklet URLs at `dir`. alphaTab builds them as
- * `new URL("./alphaTab.worker.mjs", import.meta.url)`; an absolute path in
- * place of the relative one makes them independent of where the bundle puts
- * alphaTab's module. The base becomes `"" + import.meta.url`, the form Vite
+ * Replaces alphaTab's worker and worklet URLs with `urlOf(name)`, a JavaScript
+ * expression. alphaTab builds them as
+ * `new URL("./alphaTab.worker.mjs", import.meta.url)`, relative to wherever the
+ * bundle puts its module. The base becomes `"" + import.meta.url`, the form Vite
  * writes in its own output: Vite's worker plugin bundles any
- * `new Worker(new URL("<literal>", import.meta.url))`, and would look for the
- * absolute path in the public folder, where these files never are.
+ * `new Worker(new URL("<literal>", import.meta.url))`, and would replace these
+ * files with bundles of its own.
  *
  * Throws when a URL is missing, so an alphaTab release that changes how it
  * starts workers fails the build instead of the player.
  */
-export function rewriteWorkerUrls(code, dir) {
+export function rewriteWorkerUrls(code, urlOf) {
     let out = code;
     for (const name of ["alphaTab.worker.mjs", "alphaTab.worklet.mjs"]) {
         const relative = `"./${name}", import.meta.url`;
         if (!out.includes(relative))
             throw new Error(`gigbag: ${ENTRY_MODULE} no longer loads ${relative}`);
-        out = out.replaceAll(relative, `"${dir}${name}", "" + import.meta.url`);
+        out = out.replaceAll(relative, `${urlOf(name)}, "" + import.meta.url`);
     }
     return out;
 }

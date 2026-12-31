@@ -6,6 +6,7 @@
  * take still there after a reload. Run with `bun run e2e:playground`; it needs /usr/bin/chromium, or
  * CHROMIUM=<path>. SHOTS=<dir> saves screenshots.
  */
+import { rmSync } from "node:fs"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -13,6 +14,7 @@ import { chromium, type Locator, type Page } from "playwright-core"
 import { mix, mixClick, noise, pluck, SAMPLE_RATE } from "../../src/click/synth.ts"
 import { openScore, saveScore, type OpenScore } from "../../src/editor/score-io.ts"
 import { toWav } from "../click-e2e/wav.ts"
+import { exitOnSignal } from "../exit-on-signal.ts"
 import { servePlayground } from "../playground/server.ts"
 
 const failures: Array<string> = []
@@ -22,6 +24,7 @@ const check = (what: string, got: unknown, expected: unknown) => {
 }
 const server = await servePlayground(0)
 const dir = await mkdtemp(join(tmpdir(), "gigbag-playground-"))
+exitOnSignal(() => rmSync(dir, { recursive: true, force: true }))
 const microphone = join(dir, "take.wav")
 await writeFile(microphone, toWav(syntheticTake(), SAMPLE_RATE))
 const browser = await chromium.launch({
@@ -58,10 +61,18 @@ try {
   await page.waitForFunction(() => document.querySelector("[data-part=cursor]") !== null, null, { timeout: 20_000 })
 
   const status = () => page.textContent("[data-part=status]")
-  const statusIs = (text: string) =>
-    page.waitForFunction((wanted) => document.querySelector("[data-part=status]")?.textContent === wanted, text, {
-      timeout: 5000,
-    })
+  /** A timeout names the status it found, which tells a dropped touch from one that landed elsewhere. */
+  const statusIs = async (text: string) => {
+    try {
+      await page.waitForFunction(
+        (wanted) => document.querySelector("[data-part=status]")?.textContent === wanted,
+        text,
+        { timeout: 5000 },
+      )
+    } catch (cause) {
+      throw new Error(`the status is "${await status()}", expected "${text}"`, { cause })
+    }
+  }
   const key = (name: string) =>
     page.getByRole("toolbar", { name: "Entry pad" }).getByRole("button", { name, exact: true })
   const press = async (name: string) => key(name).tap()

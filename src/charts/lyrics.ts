@@ -10,11 +10,11 @@
  * Pure and free of the DOM, so the server and the browser share it.
  */
 import { isBarMark } from "./bar-mark.ts"
-import { Chord, ChordLyricsPair, ChordProParser, Literal, Tag } from "chordsheetjs"
+import { Chord, ChordLyricsPair, ChordProParser, Key, Literal, Tag } from "chordsheetjs"
 import type { MusicalKey } from "./key.ts"
 import { anchorLine, enclosingSection, inPhrase, parseDoc } from "./doc.ts"
 import { readScoreLink, type ScoreLinkReading } from "./score-link.ts"
-import { spell } from "./spelling.ts"
+import { findSlashBass, readNote, spell, spellNote } from "./spelling.ts"
 
 /**
  * One drawable piece of a chart line. `start` and `end` are its range in the
@@ -51,11 +51,31 @@ export type ChartLine = ReadonlyArray<ChartItem>
  * ChordSheetJS moves every chord by the interval between the written key and
  * the shown key and keeps each chord's quality, so a shown key in the other
  * mode gives the same chords moved by that interval. A chart with no written
- * key cannot move and is returned as written.
+ * key, or one that names no pitch (`do`, `H2`, `1`), cannot move and is
+ * returned as written.
+ *
+ * ChordSheetJS moves only the names it parses, and it parses neither `6/9`,
+ * slash tones such as `(b9/b13)` nor a group's bracket. So it is given each
+ * name's stem, and the rest is put back as written (`splitName`). It also gives
+ * a natural note the shown key's accidental, which `plainNatural` undoes, and
+ * transposes the lines of tab and grid sections, which are drawn as written,
+ * so it is given those empty.
  */
 export function renderLyrics(source: string, shownKey?: string | null): ReadonlyArray<ChartLine> {
   const stored = new ChordProParser().parse(source)
-  const song = stored.key && shownKey && shownKey !== stored.key ? stored.changeKey(shownKey) : stored
+  const names = new Map<ChordLyricsPair, ReturnType<typeof splitName>>()
+  const song =
+    stored.key && shownKey && shownKey !== stored.key && hasPitch(stored.key)
+      ? stored
+          .mapItems((item) => {
+            if (item instanceof Literal) return new Literal("")
+            if (!(item instanceof ChordLyricsPair)) return item
+            const name = splitName(item.chords)
+            names.set(item, name)
+            return item.set({ chords: name.stem })
+          })
+          .changeKey(shownKey)
+      : stored
   const writtenIn = song === stored ? {} : { writtenIn: stored.key! }
   const lines: Array<ChartLine> = []
   // The phrase whose lines are being read, from its start line to its end line.
@@ -86,20 +106,69 @@ export function renderLyrics(source: string, shownKey?: string | null): Readonly
         phrase = { name: item.label || item.value, tex: [], start, end: offset }
         return []
       }
-      if (phrase && item instanceof Literal) {
-        phrase.tex.push(item.string)
+      if (phrase && written instanceof Literal) {
+        phrase.tex.push(written.string)
         phrase.end = offset
         return []
       }
       if (item instanceof Tag && item.isSectionEnd()) closePhrase()
       // ChordSheetJS transposes chord names in a tab line too; tab is shown as written, chords and frets alike.
-      const shown = toItem(item instanceof Literal ? written : item, start, offset)
+      let drawn = item instanceof Literal ? written : item
+      if (song !== stored && item instanceof ChordLyricsPair && written instanceof ChordLyricsPair) {
+        const name = names.get(written)!
+        drawn = item.set({ chords: name.restore(plainNatural(item.chords, name.stem, shownKey!)) })
+      }
+      const shown = toItem(drawn, start, offset)
       return item instanceof Tag && isTabStart(item.name) ? shown.map((i) => ({ ...i, ...writtenIn })) : shown
     })
     if (items.length > 0 || (line.items.length === 0 && !phrase)) lines.push(items)
   })
   closePhrase()
   return lines
+}
+
+/**
+ * True when ChordSheetJS can move a chart from `key`. It parses no key in some
+ * text (`H2`), and in other text a key with no pitch (`do`, `1`, `IV`), and
+ * throws on changing from either.
+ */
+function hasPitch(key: string): boolean {
+  return typeof Key.parse(key)?.grade === "number"
+}
+
+/**
+ * A moved chord whose root `spellNote` gives a plain name (Fb, Cb, E#, B#),
+ * named plainly unless the shown key holds that note: the IV of Gb is Cb, and
+ * a minor key also holds its raised 7th, the B# of C#m. The slash bass is
+ * spelled from the new root by its interval in the `written` chord, which the
+ * moved name may have lost (B#/E for B/D#).
+ */
+function plainNatural(moved: string, written: string, shownKey: string): string {
+  const chord = Chord.parse(moved)
+  // A slash bass written alone has no root.
+  const note = chord?.root ?? chord?.bass
+  if (!chord || !note) return moved
+  const name = note.toString({ showMinor: false })
+  // A solfège name (Si, Fab) is no letter note, and is left as it is.
+  const read = readNote(name, 0)
+  if (read?.end !== name.length) return moved
+  const plain = spellNote(read.pitchClass, 0, name)
+  if (plain === name || note.isDiatonicInContext(Key.parse(shownKey)!) || isRaisedSeventh(name, shownKey)) return moved
+  const natural = Key.parse(plain)!
+  if (!chord.root) return chord.set({ bass: natural }).toString()
+  const from = Chord.parse(written)!
+  const bass = from.bass ? chord.bass!.respellForTransposition(from.bass, from.root!, natural) : null
+  return chord.set({ root: natural, bass }).toString()
+}
+
+/** True for the 7th of a minor key raised a semitone, on the letter below the tonic's. */
+function isRaisedSeventh(name: string, key: string): boolean {
+  const letters = "CDEFGAB"
+  return (
+    key.endsWith("m") &&
+    name[0] === letters[(letters.indexOf(key[0]!) + 6) % 7] &&
+    readNote(name, 0)!.pitchClass === (readNote(key, 0)!.pitchClass + 11) % 12
+  )
 }
 
 /** The distinct chord names of a rendered chart, in the order each first appears. */
@@ -150,11 +219,19 @@ export function suggestedChords(key: string): ReadonlyArray<string> {
 /**
  * Whether `name` can be written between `[` and `]` in a chart as one chord:
  * no brackets, whitespace or control characters, which would change the line
- * around it, and a name ChordSheetJS reads as a chord.
+ * around it, and a name ChordSheetJS or `isChordToken` reads as a chord.
  */
 export function isChordName(name: string): boolean {
   if (name === "" || /[[\]\s\p{Cc}]/u.test(name)) return false
-  return NO_CHORD.test(name) || Chord.parse(name) !== null
+  let depth = 0
+  for (const character of name) {
+    if (character === "(") depth += 1
+    if (character === ")" && --depth < 0) return false
+  }
+  if (depth !== 0) return false
+  if (NO_CHORD.test(name) || Chord.parse(name) !== null) return true
+  // A group's bracket and a chart symbol are chord-line tokens, not chords.
+  return bareName(name) === name && !CHART_SYMBOL.test(name) && isChordToken(name)
 }
 
 /** No chord on this beat. ChordSheetJS does not parse it, so the chart reader and the sheet accept it by spelling. */
@@ -229,7 +306,9 @@ export function isLiteralEnd(directiveName: string): boolean {
  * `[Verse 1]` into a section.
  *
  * Round trip: importPasted(exportChords(source, key), key) is byte-equal for
- * every chart importPasted makes. For a chart the drag editor wrote, the
+ * every chart importPasted makes, but one: words that are one chord name in
+ * brackets that do not match (`[A}`) are stored as `(A)`, exported as `[A]`
+ * and read back as section A. For a chart the drag editor wrote, the
  * labelled sections keep the same anchor text and the drawn chart is the same.
  */
 export function importPasted(text: string, writtenKey?: string | null): string {
@@ -312,7 +391,8 @@ export function importPasted(text: string, writtenKey?: string | null): string {
  * chose, which is the argument `importPasted` takes.
  *
  * Round trip: importPasted(exportChords(source, key), key) is byte-equal for
- * every chart importPasted makes. For a chart the drag editor wrote, the
+ * every chart importPasted makes, with the one exception named there. For a
+ * chart the drag editor wrote, the
  * labelled sections keep the same anchor text and the drawn chart is the same.
  */
 export function exportChords(source: string, shownKey?: string | null): string {
@@ -403,8 +483,9 @@ export function exportChords(source: string, shownKey?: string | null): string {
     if (chords) out.push(chords)
     if (text) {
       if (chordsOnly && !chords) out.push("")
-      // Words the importer would take for a chord row were typed in brackets, as `[A]` is,
-      // which it kept as `(A)`: written in brackets again, they stay words.
+      // Words the importer would take for a chord row were typed in brackets, as `[A] (x2)` is,
+      // which it kept as `(A) (x2)`: written in brackets again, they stay words. A
+      // lone `(A)` is read back as section A: a chart that stored a section as words gets it back.
       out.push(isChordLine(text) ? text.replaceAll("(", "[").replaceAll(")", "]") : text)
     } else if (items.length === 0) out.push("")
     chordsOnly = chords !== "" && text === ""
@@ -478,9 +559,17 @@ function placeChords(lyrics: string, chords: ReadonlyArray<{ column: number; cho
   return result + escapeLyrics(lyrics.slice(at))
 }
 
+/**
+ * The label of a header line, or null. A line that is one bracketed label is a
+ * header even when the label names a chord, since a section may be called `A`
+ * or `B1`: chords over words are not bracketed. A repeat or other chart symbol
+ * in brackets (`[x2]`) is not one. Without brackets, `A:` stays words.
+ */
 function sectionHeader(line: string): string | null {
-  const match = /^\s*\[([^\]]+)\]\s*$/.exec(line) ?? /^\s*([A-Za-z][A-Za-z -]*\d*)\s*:\s*$/.exec(line)
-  return match && !isChordLine(match[1]!) ? match[1]!.trim() : null
+  const bracketed = /^\s*\[([^\]]+)\]\s*$/.exec(line)?.[1]!.trim()
+  if (bracketed !== undefined) return bracketed.split(/\s+/).every((t) => CHART_SYMBOL.test(t)) ? null : bracketed
+  const named = /^\s*([A-Za-z][A-Za-z -]*\d*)\s*:\s*$/.exec(line)?.[1]
+  return named !== undefined && !isChordLine(named) ? named.trim() : null
 }
 
 /**
@@ -554,6 +643,61 @@ function bareName(token: string): string {
     end -= 1
   }
   return name.slice(0, end)
+}
+
+/** A suffix that makes ChordSheetJS read a minor chord: `m7`, not `maj7`. It spells the bass by it. */
+const MINOR_SUFFIX = /^m(?!a)/
+
+/**
+ * A written chord as two parts: `stem`, the root, minor mark and bass, which
+ * ChordSheetJS can move, and `restore`, which puts the rest of the name and
+ * any group bracket back around the moved stem. Text that is no chord name is
+ * its own stem, or has an empty one and stays as written when ChordSheetJS
+ * cannot move it.
+ */
+function splitName(written: string): { readonly stem: string; readonly restore: (moved: string) => string } {
+  const token = written.trim()
+  const name = bareName(token)
+  const root = isChordToken(token) ? readNote(name, 0) : null
+  if (root === null) {
+    return canTranspose(token) ? { stem: written, restore: (moved) => moved } : { stem: "", restore: () => written }
+  }
+  const bass = findSlashBass(name, root.end)
+  const suffix = name.slice(root.end, bass?.at)
+  const rootName = name.slice(0, root.end)
+  const bassName = bass === null ? "" : name.slice(bass.at + 1)
+  // ChordSheetJS cannot reliably move notes with repeated accidentals. Use
+  // their equivalent pitch with at most one accidental before transposing.
+  const stemRoot = rootName.length > 2 ? spellNote(root.pitchClass, 0, rootName) : rootName
+  const stemBass = bass === null ? "" : "/" + (bassName.length > 2 ? spellNote(bass.pitchClass, 0, bassName) : bassName)
+  const open = token.length - token.replace(/^\(+/, "").length
+  return {
+    stem: stemRoot + (MINOR_SUFFIX.test(suffix) ? "m" : "") + stemBass,
+    restore: (moved) => {
+      const movedRoot = readNote(moved, 0)!
+      const movedBass = findSlashBass(moved, movedRoot.end)
+      return (
+        token.slice(0, open) +
+        moved.slice(0, movedRoot.end) +
+        suffix +
+        (movedBass === null ? "" : moved.slice(movedBass.at)) +
+        token.slice(open + name.length)
+      )
+    },
+  }
+}
+
+/**
+ * False for a name ChordSheetJS reads as a chord and then throws on moving: it
+ * reads solfege in any case but can only move it written `Do`, not `do` or `DO`.
+ */
+function canTranspose(name: string): boolean {
+  try {
+    Chord.parse(name)?.transpose(1)
+    return true
+  } catch {
+    return false
+  }
 }
 
 /**

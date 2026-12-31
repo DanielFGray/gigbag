@@ -2,6 +2,7 @@ import { keyOfChords } from "./lyrics.js";
 import { noteInKey } from "./numeral.js";
 import { TICKS_PER_QUARTER } from "./score-bars.js";
 import { beatTicks, inferChords } from "./score-chords.js";
+import { playScore } from "./score-play.js";
 import { spell, unchanged } from "./spelling.js";
 /**
  * The score as chords over lyrics, or null when it has neither. The chords are
@@ -151,34 +152,17 @@ function layout(played, chords, lines) {
     chordLinesBefore(Infinity);
     return out.join("\n");
 }
-/** The master bars in playing order: one level of repeats, with alternate endings. */
+/**
+ * The master bars in playing order, as alphaTab plays them: repeats, alternate
+ * endings and jump directions included. `pass` is alphaTab's 0-based repeat
+ * pass, not how often the bar was heard: after a D.S. a repeat is on its last.
+ */
 export function playedBars(score) {
-    const bars = score.masterBars;
-    const out = [];
-    let at = 0;
-    let start = 0;
-    let pass = 0;
-    for (let i = 0; i < bars.length; i++) {
-        const bar = bars[i];
-        if (bar.isRepeatStart && i !== start) {
-            start = i;
-            pass = 0;
-        }
-        const skipped = bar.alternateEndings !== 0 && (bar.alternateEndings & (1 << pass)) === 0;
-        if (!skipped) {
-            out.push({ bar, at, pass });
-            at += bar.calculateDuration();
-        }
-        if (bar.repeatCount > 0 && pass < bar.repeatCount - 1) {
-            pass++;
-            i = start - 1;
-        }
-        else if (bar.repeatCount > 0) {
-            pass = 0;
-            start = i + 1;
-        }
-    }
-    return out;
+    return playScore(score).masterBars.map(({ masterBar, start, repeatPass }) => ({
+        bar: masterBar,
+        at: start,
+        pass: repeatPass,
+    }));
 }
 /** The chords the author named, on any track, in playing order; the first one wins a shared tick. */
 export function namedChords(score, played) {

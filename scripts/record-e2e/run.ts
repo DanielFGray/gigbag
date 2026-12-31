@@ -13,6 +13,7 @@ import { chromium, type Page, type Route } from "playwright-core"
 import { ACCENT_GAIN } from "../../src/click/click.ts"
 import { mixClick, noise, SAMPLE_RATE } from "../../src/click/synth.ts"
 import { toWav } from "../click-e2e/wav.ts"
+import { exitOnSignal } from "../exit-on-signal.ts"
 import { serveRecorder } from "../record-takes/server.ts"
 
 const PHONE = { width: 390, height: 780 }
@@ -30,6 +31,7 @@ const dir = mkdtempSync(join(tmpdir(), "gigbag-record-e2e-"))
 const takesDir = join(dir, "takes")
 const failures: Array<string> = []
 const expect = (ok: boolean, what: string) => void (ok || failures.push(what))
+exitOnSignal(() => rmSync(dir, { recursive: true, force: true }))
 try {
   const mic = join(dir, "mic.wav")
   writeFileSync(mic, toWav(clicks(60), SAMPLE_RATE))
@@ -196,13 +198,19 @@ try {
     const cdp = await context.newCDPSession(page)
     const touch = (type: "touchStart" | "touchMove" | "touchEnd", touchPoints: Array<{ x: number; y: number }>) =>
       cdp.send("Input.dispatchTouchEvent", { type, touchPoints })
-    const stopped = page.evaluate(() => new Promise((done) => addEventListener("scrollend", done, { once: true })))
+    // The scrollIntoView above can deliver its scrollend late, so only one from further down ends the swipe.
+    await page.evaluate((start) => {
+      addEventListener("scrollend", () => {
+        if (scrollY > start) document.body.dataset.swiped = ""
+      })
+    }, before)
     await touch("touchStart", [from])
     for (let up = 20; up <= 280; up += 20) await touch("touchMove", [{ x: from.x, y: from.y - up }])
     await touch("touchEnd", [])
     // A tap while the page still coasts only stops it.
-    await stopped
-    expect((await page.evaluate(() => scrollY)) > before, "a swipe did not scroll the page")
+    await page.waitForSelector("body[data-swiped]").catch((cause) => {
+      throw new Error("a swipe did not scroll the page", { cause })
+    })
     expect((await text(page, "passage")).startsWith("Bars 2–3"), "a swipe on the score lost the selection")
     expect(await highlighted(page), "a swipe on the score lost the highlight")
 

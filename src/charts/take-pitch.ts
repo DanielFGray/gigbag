@@ -1,3 +1,4 @@
+import { servedPath } from "../index.ts"
 import type { RecordedTake } from "../click/recording.ts"
 import type { PitchNote } from "./pitch-notes.ts"
 
@@ -30,12 +31,14 @@ export async function transcribeAudio(
   sampleRate: number,
   options: TranscribeOptions = {},
 ): Promise<ReadonlyArray<PitchNote>> {
-  const worker = new Worker(options.workerUrl ?? PITCH_WORKER_PATH, { type: "module" })
+  const worker = new Worker(options.workerUrl ?? servedPath(PITCH_WORKER_PATH), { type: "module" })
+  // The worker resolves a relative URL against its own file, not the page, so the defaults go to it whole.
+  const served = (path: `/${string}`) => new URL(servedPath(path), location.href).href
   const request: PitchWorkerRequest = {
     samples: samples.slice(),
     sampleRate,
-    modelUrl: options.modelUrl ?? PITCH_MODEL_PATH,
-    wasmPath: options.wasmPath ?? PITCH_WASM_PATH,
+    modelUrl: options.modelUrl ?? served(PITCH_MODEL_PATH),
+    wasmPath: options.wasmPath ?? served(PITCH_WASM_PATH),
   }
   return new Promise((resolve, reject) => {
     worker.onmessage = (event: MessageEvent<PitchWorkerMessage>) => {
@@ -69,7 +72,8 @@ export interface ClockedTake {
  * (docs/design/score-practice.md, "Pitch") and puts its note times on the
  * take's click clock, after the measured latency, like an aligned onset's
  * `playedMs`. The model and wasm files are served under `/gigbag/pitch/`, and
- * the worker at `/gigbag/pitch-worker.js`, by the kit's Vite plugin. The
+ * the worker at `/gigbag/pitch-worker.js`, by the kit's Vite plugin, both
+ * below the app's Vite `base`. The
  * take's WAV is the mono 16-bit PCM `TakeRecorder` writes. Nothing here runs
  * on a server: it touches `Worker` only when called in the browser.
  */

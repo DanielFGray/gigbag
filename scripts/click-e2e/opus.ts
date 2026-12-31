@@ -1,17 +1,17 @@
 /**
  * Encodes takes to Opus in Chromium, decodes the files and checks that each click is where the report's clock
- * puts it: a take recorded through the fake microphone, which plays clicks as a speaker would put them into the
- * mic, and a synthetic take at 44.1 kHz, which the encoder has to resample. Part of `bun run e2e`; it needs
- * /usr/bin/chromium, or CHROMIUM=<path>. SHOTS=<folder> also saves the two files.
+ * puts it: a take recorded through a synthetic microphone (synthetic-mic.ts), which plays clicks as a speaker would
+ * put them into the mic, and a synthetic take at 44.1 kHz, which the encoder has to resample. Part of `bun run e2e`;
+ * it needs /usr/bin/chromium, or CHROMIUM=<path>. SHOTS=<folder> also saves the two files.
  */
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { chromium } from "playwright-core"
 import { CAPTURE_WORKLET_PATH, captureWorkletSource } from "../../src/click/capture-worklet.ts"
 import { mixClick, noise, SAMPLE_RATE } from "../../src/click/synth.ts"
+import { exitOnSignal } from "../exit-on-signal.ts"
 import type { Decoded, OpusPage } from "./opus-page.ts"
-import { toWav } from "./wav.ts"
+import { FIRST_CLICK_SECONDS, installSyntheticMic } from "./synthetic-mic.ts"
 
 /** At 100 BPM a beat is 0.6 s, longer than the longest latency the count-in looks for. */
 const BPM = 100
@@ -28,60 +28,54 @@ const CHECKED = [1, 4, 7].map((beat) => beat * BEAT_SECONDS)
 const TOLERANCE_MS = 2
 const BITS_PER_SECOND = 32_000
 
-const dir = mkdtempSync(join(tmpdir(), "gigbag-opus-e2e-"))
 const failures: Array<string> = []
+const built = await Bun.build({ entrypoints: [join(import.meta.dir, "opus-page.ts")], target: "browser" })
+if (!built.success) throw new AggregateError(built.logs, "the test page did not build")
+const script = await built.outputs[0]!.text()
+const server = Bun.serve({
+  port: 0,
+  fetch: (request) => {
+    const { pathname } = new URL(request.url)
+    if (pathname === CAPTURE_WORKLET_PATH)
+      return new Response(captureWorkletSource(), { headers: { "content-type": "text/javascript" } })
+    return pathname === "/page.js"
+      ? new Response(script, { headers: { "content-type": "text/javascript" } })
+      : new Response(`<!doctype html><script type="module" src="/page.js"></script>`, {
+          headers: { "content-type": "text/html" },
+        })
+  },
+})
+exitOnSignal()
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium",
+  args: [
+    "--use-fake-ui-for-media-stream",
+    "--use-fake-device-for-media-stream",
+    "--autoplay-policy=no-user-gesture-required",
+  ],
+})
 try {
-  const mic = join(dir, "mic.wav")
-  writeFileSync(mic, toWav(clicks(30), SAMPLE_RATE))
-  const built = await Bun.build({ entrypoints: [join(import.meta.dir, "opus-page.ts")], target: "browser" })
-  if (!built.success) throw new AggregateError(built.logs, "the test page did not build")
-  const script = await built.outputs[0]!.text()
-  const server = Bun.serve({
-    port: 0,
-    fetch: (request) => {
-      const { pathname } = new URL(request.url)
-      if (pathname === CAPTURE_WORKLET_PATH)
-        return new Response(captureWorkletSource(), { headers: { "content-type": "text/javascript" } })
-      return pathname === "/page.js"
-        ? new Response(script, { headers: { "content-type": "text/javascript" } })
-        : new Response(`<!doctype html><script type="module" src="/page.js"></script>`, {
-            headers: { "content-type": "text/html" },
-          })
-    },
-  })
-  const browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium",
-    args: [
-      "--use-fake-ui-for-media-stream",
-      "--use-fake-device-for-media-stream",
-      `--use-file-for-fake-audio-capture=${mic}`,
-      "--autoplay-policy=no-user-gesture-required",
-    ],
-  })
-  try {
-    const page = await browser.newPage()
-    page.on("pageerror", (error) => failures.push(`page error: ${error.message}`))
-    await page.goto(`http://localhost:${server.port}`)
-    await page.waitForFunction(() => "recordTake" in window)
+  const page = await browser.newPage()
+  page.on("pageerror", (error) => failures.push(`page error: ${error.message}`))
+  await installSyntheticMic(page, clicks(30))
+  await page.goto(`http://localhost:${server.port}`)
+  await page.waitForFunction(() => "recordTake" in window)
 
-    const recorded = await page.evaluate(
-      ([bpm, lastBeat, around]) => (window as unknown as OpusPage).recordTake(bpm, lastBeat, around),
-      [BPM, LAST_BEAT, CHECKED] as const,
-    )
-    check("recorded", recorded, CHECKED)
+  const recorded = await page.evaluate(
+    ([bpm, lastBeat, around]) => (window as unknown as OpusPage).recordTake(bpm, lastBeat, around),
+    [BPM, LAST_BEAT, CHECKED] as const,
+  )
+  check("recorded", recorded, CHECKED)
 
-    const times = [0.5, 1.75, 3]
-    const synthetic = await page.evaluate(
-      ([rate, around]) => (window as unknown as OpusPage).syntheticTake(rate, around),
-      [44_100, times] as const,
-    )
-    check("44.1 kHz", synthetic, times)
-  } finally {
-    await browser.close()
-    void server.stop(true)
-  }
+  const times = [0.5, 1.75, 3]
+  const synthetic = await page.evaluate(
+    ([rate, around]) => (window as unknown as OpusPage).syntheticTake(rate, around),
+    [44_100, times] as const,
+  )
+  check("44.1 kHz", synthetic, times)
 } finally {
-  rmSync(dir, { recursive: true, force: true })
+  await browser.close()
+  void server.stop(true)
 }
 for (const failure of failures) console.error(`FAIL ${failure}`)
 process.exitCode = failures.length === 0 ? 0 : 1
@@ -103,9 +97,10 @@ function check(name: string, decoded: Decoded, expected: ReadonlyArray<number>):
     writeFileSync(join(process.env.SHOTS, `${name.replaceAll(" ", "")}.ogg`), Buffer.from(decoded.base64, "base64"))
 }
 
-/** Clicks at BPM from the start. */
+/** Clicks at BPM from FIRST_CLICK_SECONDS. */
 function clicks(seconds: number): Float32Array {
   const signal = noise(seconds * SAMPLE_RATE, 0.001, 11)
-  for (let at = 0; at < signal.length; at += BEAT_SECONDS * SAMPLE_RATE) mixClick(signal, Math.round(at), 0.5)
+  for (let at = FIRST_CLICK_SECONDS * SAMPLE_RATE; at < signal.length; at += BEAT_SECONDS * SAMPLE_RATE)
+    mixClick(signal, Math.round(at), 0.5)
   return signal
 }

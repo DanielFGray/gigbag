@@ -47,6 +47,23 @@ describe("rhythmLabels", () => {
     expect(tagsOf(tex)).toEqual([["first note of a run"], ...Array(15).fill([])])
   })
 
+  test("a tremolo under another voice's eighths reads the stroke positions", () => {
+    const tex = "\\tempo 120 . \\voice 0.6.1{tp 3} \\voice r.8 r.8 r.8 r.8 r.8 r.8 r.8 r.8"
+    const labels = labelsOf(tex)
+    expect(labels.map((label) => label.place)).toEqual([
+      "on the beat",
+      "offbeat 8th",
+      "on the beat",
+      "offbeat 8th",
+      "on the beat",
+      "offbeat 8th",
+      "on the beat",
+      "offbeat 8th",
+    ])
+    expect(labels.map((label) => label.tags)).toEqual([["first note of a run"], ...Array(7).fill([])])
+    expect(labels.map((label) => label.cell)).toEqual([null, ...Array(6).fill("even"), null])
+  })
+
   test("eighth triplets after a quarter: the second and third notes sit at the triplet positions", () => {
     const tex = "\\tempo 120 . 0.6.4 0.6.8{tu 3} 0.6.8{tu 3} 0.6.8{tu 3} 0.6.4"
     expect(placesOf(tex)).toEqual(["on the beat", "on the beat", "triplet 2nd", "triplet 3rd", "on the beat"])

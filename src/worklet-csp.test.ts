@@ -1,13 +1,13 @@
-import { expect, test } from "bun:test"
+import { expect, onTestFinished, test } from "bun:test"
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import path from "node:path"
-import { chromium } from "playwright-core"
+import { CHROMIUM, withChromium } from "../test/chromium.ts"
+import { exitOnSignal } from "../scripts/exit-on-signal.ts"
 import { alphaTabAssets } from "./vite.ts"
 import { CAPTURE_WORKLET_PATH } from "./click/capture-worklet.ts"
 
-const CHROMIUM = process.env.CHROMIUM ?? "/usr/bin/chromium"
 const CSP = "default-src 'self'; script-src 'self'"
 
 /**
@@ -34,8 +34,14 @@ test.skipIf(!existsSync(CHROMIUM))(
         response.end("<!doctype html>")
       }
     })
-    const browser = await chromium.launch({ executablePath: CHROMIUM })
-    try {
+    const removeRoot = () => rmSync(root, { recursive: true, force: true })
+    const releaseSignals = exitOnSignal(removeRoot)
+    onTestFinished(() => {
+      server.close()
+      removeRoot()
+      releaseSignals()
+    })
+    await withChromium(async (browser) => {
       writeFileSync(path.join(root, "index.html"), `<script type="module" src="./main.js"></script>`)
       writeFileSync(path.join(root, "main.js"), `console.log("app")\n`)
       const { build } = await import("vite")
@@ -64,11 +70,7 @@ test.skipIf(!existsSync(CHROMIUM))(
         )
       expect(await load("file")).toBe("loaded")
       expect(await load("blob")).toContain("Failed to load worklet module")
-    } finally {
-      await browser.close()
-      server.close()
-      rmSync(root, { recursive: true, force: true })
-    }
+    })
   },
   120_000,
 )

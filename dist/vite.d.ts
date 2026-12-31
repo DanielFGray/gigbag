@@ -12,7 +12,8 @@ import { type Plugin } from "vite";
  *
  * In a build, the worker, the worklet and the core module they import go to
  * `/alphatab/<content hash>/`, and alphaTab's module is rewritten to start them
- * from there. Their names are fixed by alphaTab, so without the hash folder a
+ * from there. Vite writes the URLs, so they follow the app's `base`, a relative
+ * one too. Their names are fixed by alphaTab, so without the hash folder a
  * browser that cached an older copy would run an old worker beside a new main
  * thread after an alphaTab upgrade.
  *
@@ -31,18 +32,18 @@ import { type Plugin } from "vite";
  */
 export declare function alphaTabAssets(): Plugin;
 /**
- * Points alphaTab's worker and worklet URLs at `dir`. alphaTab builds them as
- * `new URL("./alphaTab.worker.mjs", import.meta.url)`; an absolute path in
- * place of the relative one makes them independent of where the bundle puts
- * alphaTab's module. The base becomes `"" + import.meta.url`, the form Vite
+ * Replaces alphaTab's worker and worklet URLs with `urlOf(name)`, a JavaScript
+ * expression. alphaTab builds them as
+ * `new URL("./alphaTab.worker.mjs", import.meta.url)`, relative to wherever the
+ * bundle puts its module. The base becomes `"" + import.meta.url`, the form Vite
  * writes in its own output: Vite's worker plugin bundles any
- * `new Worker(new URL("<literal>", import.meta.url))`, and would look for the
- * absolute path in the public folder, where these files never are.
+ * `new Worker(new URL("<literal>", import.meta.url))`, and would replace these
+ * files with bundles of its own.
  *
  * Throws when a URL is missing, so an alphaTab release that changes how it
  * starts workers fails the build instead of the player.
  */
-export declare function rewriteWorkerUrls(code: string, dir: string): string;
+export declare function rewriteWorkerUrls(code: string, urlOf: (name: string) => string): string;
 /**
  * Published name (relative to `/alphatab/`) to file on disk, for every file the
  * app serves from the alphaTab `dist` folder.

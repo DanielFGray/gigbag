@@ -144,6 +144,9 @@ export function createScorePlayer(api, options = {}, now = () => performance.now
         api.settings.player.playerMode = PlayerMode.EnabledSynthesizer;
         update({ sound: "loading" });
         api.updateSettings();
+        // alphaTab replaced its cursor layers with the player, so the selection has to be marked again.
+        if (highlighted)
+            api.highlightPlaybackRange(highlighted.start, highlighted.end);
     };
     const startPlay = () => {
         if (state.sound === "ready")
@@ -252,7 +255,7 @@ export function createScorePlayer(api, options = {}, now = () => performance.now
         api.clearPlaybackRangeHighlight();
         setSelection(null);
     };
-    // Selects whole bars and makes them the range; null drops the selection.
+    // Selects whole bars, marks them and makes them the range; null drops the selection.
     const select = (span) => {
         if (state.status !== "ready")
             return;
@@ -270,7 +273,8 @@ export function createScorePlayer(api, options = {}, now = () => performance.now
         finishedRounds = 0;
         setRange(range);
         setSelection(beatSpanOf(first.beat, last.beat));
-        return [first.beat, last.beat];
+        // A range set by ticks draws no box when another bar follows it: alphaTab finds no beat at its end.
+        api.highlightPlaybackRange(first.beat, last.beat);
     };
     // The beats of the drawn track that the keys and the selection can reach: the drawn bars only.
     const playableBeats = () => {
@@ -622,10 +626,7 @@ export function createScorePlayer(api, options = {}, now = () => performance.now
             const bar = beat.voice.bar.masterBar.index;
             const from = tappedBar;
             tappedBar = from === null ? bar : null;
-            const ends = select({ first: Math.min(from ?? bar, bar), last: Math.max(from ?? bar, bar) });
-            // alphaTab draws what was dragged over; a tap has to ask for its highlight.
-            if (ends)
-                api.highlightPlaybackRange(...ends);
+            select({ first: Math.min(from ?? bar, bar), last: Math.max(from ?? bar, bar) });
             options.onSelectionChange?.(state.selection);
         },
         setBars: (span) => {

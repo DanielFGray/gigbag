@@ -42,6 +42,17 @@ describe("opening and saving a score", () => {
     expect(firstBar(openScore(saved.name, saved.bytes).score)).toEqual([[35], [38], [49]])
   })
 
+  // The fork adds `linear` to \tempo. Playback is the same without it, so only the saved flag shows the loss.
+  test("a gradual tempo change is still gradual after saving as alphaTex", () => {
+    const opened = openScore("ramp.alphatex", bytesOf(String.raw`\tempo 90 . 3.3.1 | \tempo (120 linear) 3.3.1`))
+    const saved = saveScore(opened.score, opened.format, "ramp.alphatex")
+    const tempos = openScore(saved.name, saved.bytes).score.masterBars.flatMap((bar) => bar.tempoAutomations)
+    expect(tempos.map(({ value, isLinear }) => ({ value, isLinear }))).toEqual([
+      { value: 90, isLinear: false },
+      { value: 120, isLinear: true },
+    ])
+  })
+
   test("a file alphaTab cannot read is refused", () => {
     expect(() => openScore("notes.gp5", bytesOf("not a score"))).toThrow()
   })

@@ -1,13 +1,12 @@
-import { expect, test } from "bun:test"
+import { expect, onTestFinished, test } from "bun:test"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import { chromium } from "playwright-core"
+import { exitOnSignal } from "../../scripts/exit-on-signal.ts"
+import { withChromium } from "../../test/chromium.ts"
 import { alphaTabAssets } from "../vite.ts"
-
-const CHROMIUM = process.env.CHROMIUM ?? "/usr/bin/chromium"
 
 type Middleware = (req: IncomingMessage, res: ServerResponse, next: (error?: unknown) => void) => void
 
@@ -37,11 +36,17 @@ test("the plugin's pitch worker transcribes a tone in Chromium", async () => {
     }),
   )
   const root = mkdtempSync(path.join(tmpdir(), "gigbag-pitch-worker-"))
-  try {
-    const entry = path.join(root, "entry.ts")
-    writeFileSync(
-      entry,
-      `import { transcribeTake } from ${JSON.stringify(path.join(import.meta.dir, "take-pitch.ts"))}
+  const removeRoot = () => rmSync(root, { recursive: true, force: true })
+  const releaseSignals = exitOnSignal(removeRoot)
+  onTestFinished(() => {
+    server.close()
+    removeRoot()
+    releaseSignals()
+  })
+  const entry = path.join(root, "entry.ts")
+  writeFileSync(
+    entry,
+    `import { transcribeTake } from ${JSON.stringify(path.join(import.meta.dir, "take-pitch.ts"))}
 ;(globalThis as any).run = async () => {
   const bytes = new Uint8Array(await (await fetch("/tone.wav")).arrayBuffer())
   return transcribeTake({
@@ -53,35 +58,28 @@ test("the plugin's pitch worker transcribes a tone in Chromium", async () => {
   })
 }
 `,
-    )
-    const pageBuild = await Bun.build({ entrypoints: [entry], target: "browser" })
-    if (!pageBuild.success) throw new AggregateError(pageBuild.logs, "the pitch test page did not build")
-    files.set("/page.js", ["text/javascript", await pageBuild.outputs[0]!.text()])
-    await new Promise<void>((resolve) => server.listen(0, "localhost", resolve))
-    const origin = `http://localhost:${(server.address() as AddressInfo).port}`
-    const browser = await chromium.launch({ executablePath: CHROMIUM })
-    try {
-      const page = await browser.newPage()
-      const errors: Array<string> = []
-      page.on("pageerror", (error) => errors.push(error.message))
-      await page.goto(origin)
-      const notes = await page.evaluate(() => (globalThis as unknown as { run: () => Promise<unknown> }).run())
-      expect(errors).toEqual([])
-      const heard = notes as Array<{ atMs: number; durationMs: number; pitch: number; contourCents: number[] }>
-      expect(heard.length).toBeGreaterThan(0)
-      const a4 = heard.find((note) => note.pitch === 69)
-      expect(a4).toBeDefined()
-      expect(Math.abs(a4!.atMs)).toBeLessThan(200)
-      expect(a4!.durationMs).toBeGreaterThan(800)
-      const median = [...a4!.contourCents].sort((a, b) => a - b)[a4!.contourCents.length >> 1]!
-      expect(Math.abs(median)).toBeLessThan(20)
-    } finally {
-      await browser.close()
-    }
-  } finally {
-    server.close()
-    rmSync(root, { recursive: true, force: true })
-  }
+  )
+  const pageBuild = await Bun.build({ entrypoints: [entry], target: "browser" })
+  if (!pageBuild.success) throw new AggregateError(pageBuild.logs, "the pitch test page did not build")
+  files.set("/page.js", ["text/javascript", await pageBuild.outputs[0]!.text()])
+  await new Promise<void>((resolve) => server.listen(0, "localhost", resolve))
+  const origin = `http://localhost:${(server.address() as AddressInfo).port}`
+  await withChromium(async (browser) => {
+    const page = await browser.newPage()
+    const errors: Array<string> = []
+    page.on("pageerror", (error) => errors.push(error.message))
+    await page.goto(origin)
+    const notes = await page.evaluate(() => (globalThis as unknown as { run: () => Promise<unknown> }).run())
+    expect(errors).toEqual([])
+    const heard = notes as Array<{ atMs: number; durationMs: number; pitch: number; contourCents: number[] }>
+    expect(heard.length).toBeGreaterThan(0)
+    const a4 = heard.find((note) => note.pitch === 69)
+    expect(a4).toBeDefined()
+    expect(Math.abs(a4!.atMs)).toBeLessThan(200)
+    expect(a4!.durationMs).toBeGreaterThan(800)
+    const median = [...a4!.contourCents].sort((a, b) => a - b)[a4!.contourCents.length >> 1]!
+    expect(Math.abs(median)).toBeLessThan(20)
+  })
 }, 120_000)
 
 /** A 1.2 s 440 Hz mono 16-bit WAV at 48 kHz: the worker must resample it to the model's 22.05 kHz. */

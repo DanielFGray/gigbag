@@ -69,3 +69,53 @@ describe("transposition against a letter-name oracle", () => {
     }
   })
 })
+
+describe("names ChordSheetJS does not parse", () => {
+  const shown = (chords: ReadonlyArray<string>) => shownRoots(chartIn("F", chords), "G")
+
+  test("move their root and bass and keep the rest as written", () => {
+    expect(shown(["F6/9", "Bb6/9/D", "F7(b9/b13)", "F6/9/A", "Dm7/9"])).toEqual([
+      "G6/9",
+      "C6/9/E",
+      "G7(b9/b13)",
+      "G6/9/B",
+      "Em7/9",
+    ])
+  })
+
+  test("move notes written with repeated accidentals", () => {
+    expect(shown(["F6/9/Bbb", "F6/9/B♭♭", "F6/9/A##", "Fbb6/9"])).toEqual(["G6/9/B", "G6/9/B", "G6/9/C#", "F6/9"])
+  })
+
+  test("move inside a bracketed group, which keeps its brackets", () => {
+    expect(shown(["(Bb", "F6/9", "C)", "(F6/9)", "(F7(9)"])).toEqual(["(C", "G6/9", "D)", "(G6/9)", "(G7(9)"])
+  })
+
+  test("a minor chord's bass is spelled as ChordSheetJS spells it under a plain minor chord", () => {
+    // Without the minor mark the bass under this chord would be spelled Bb.
+    const shownInC = shownRoots(chartIn("G", ["G#m/F", "G#m6/9/F"]), "C")
+    expect(shownInC).toEqual(["Dbm/A#", "Dbm6/9/A#"])
+  })
+})
+
+describe("a natural note outside the shown key", () => {
+  // The oracle above covers the notes a key holds, such as Cb in Gb: those stay.
+  test.each([
+    { to: "Bb", written: ["B", "Bm", "B/D#", "/B"], shown: ["E", "Em", "E/G#", "/E"] },
+    { to: "F#", written: ["B", "B/D#"], shown: ["C", "C/E"] },
+  ])("is shown in $to by its plain name", ({ to, written, shown }) => {
+    expect(shownRoots(chartIn("F", written), to)).toEqual([...shown])
+  })
+})
+
+describe("the raised 7th of a minor key", () => {
+  // C#m and F#m raise their 7th to B# and E#. In Cm and Fm it is B and E.
+  test.each([
+    { to: "C#m", shown: ["B#dim", "B#dim7", "/B#"] },
+    { to: "F#m", shown: ["E#dim", "E#dim7", "/E#"] },
+    { to: "Cm", shown: ["Bdim", "Bdim7", "/B"] },
+    { to: "Fm", shown: ["Edim", "Edim7", "/E"] },
+  ])("is spelled on the letter below the tonic in $to", ({ to, shown }) => {
+    expect(shownRoots(chartIn("Am", ["G#dim", "G#dim7", "/G#"]), to)).toEqual([...shown])
+  })
+})

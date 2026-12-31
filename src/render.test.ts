@@ -52,3 +52,17 @@ test("a render alphaTab skips fails with ScoreRenderError instead of waiting", a
   const error = await Effect.runPromise(renderScoreSvg({ _tag: "AlphaTex", tex }, { width: 0 }).pipe(Effect.flip))
   expect(error._tag).toBe("ScoreRenderError")
 })
+
+test("a staff that shows only tab draws each kind of accent", async () => {
+  // ac, hac and ten are alphaTex for an accent, a heavy accent and a tenuto.
+  const score = await render(`\\track \\staff {tabs} . :4 0.6{ac} 2.5{hac} 2.4{ten} 0.3`, 800)
+  const svg = score.parts.map((p) => p.svg).join("")
+  // The SMuFL accent, marcato and tenuto marks above a note, as the SVG writes them.
+  for (const mark of [0xe4a0, 0xe4ac, 0xe4a4]) expect(svg.split(`&#${mark};`).length - 1).toBe(1)
+})
+
+test("alphaTex bytes shorter than a Guitar Pro version field load as a score", async () => {
+  const bytes = new TextEncoder().encode("3.3.4 4.3.4")
+  const score = await Effect.runPromise(renderScoreSvg({ _tag: "ScoreFile", bytes }, { width: 600 }))
+  expect(score.parts.length).toBeGreaterThan(0)
+})

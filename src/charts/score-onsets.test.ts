@@ -118,6 +118,35 @@ describe("scoreOnsets", () => {
     expect(beatsOf("\\voice 0.6{tr 2}.1 \\voice r.2 r.2")).toEqual([["0:0"], ["0:0"]])
   })
 
+  test("trill and tremolo strokes through ties keep their pitches and source beat", () => {
+    const trill = "\\tempo 120 . 0.6{tr 2 32}.2 0.6{t}.2"
+    expect(timeline(trill)).toEqual(["0:40,42", "1000:40,42"])
+    const tremolo = "\\tempo 120 . 0.6.1{tp 3} | 0.6{t}.1"
+    const run = options({ bars: { first: 1, last: 1 } })
+    const onsets = scoreOnsets(scoreOf(tremolo), run)
+    expect(
+      onsets.map(({ atMs, pitches, beats, position }) => ({
+        atMs,
+        pitches,
+        sourceBars: beats.map((beat) => beat.voice.bar.index),
+        bar: position.bar.index,
+      })),
+    ).toEqual([{ atMs: 0, pitches: [40], sourceBars: [0], bar: 1 }])
+  })
+
+  test("delayed strum strings in another voice's slices keep their source beat", () => {
+    const tex = "\\tempo 120 . \\voice (0.6 2.5 2.4 1.3 0.2 0.1).1{bd} \\voice 0.1.64 r.64 r.32 r.16 r.8 r.4 r.2"
+    const onsets = scoreOnsets(scoreOf(tex), options())
+    expect(onsets.map(({ pitches, beats }) => [pitches, beats.map((beat) => beat.voice.index)])).toEqual([
+      [
+        [40, 47, 64],
+        [0, 1],
+      ],
+      [[52, 56], [0]],
+      [[59, 64], [0]],
+    ])
+  })
+
   describe("legato marks an onset that may start without an attack", () => {
     /** One mark per onset: `L` legato, `.` plainly attacked. */
     const marks = (tex: string, track = 0) => {
@@ -161,6 +190,19 @@ describe("scoreOnsets", () => {
       // The other voice's rests split the held note, so its second half starts no written note.
       expect(marks("\\voice 0.6{tp 3}.1 \\voice r.2 r.2")).toBe("..")
     })
+  })
+
+  test("a note that rings past the run's end sounds only as long as the run does", () => {
+    const slide = "\\tempo 120 . r.2 3.3{sl}.2 | 5.3.1" // the legato slide runs on into bar 2
+    expect(
+      scoreOnsets(scoreOf(slide), options({ bars: { first: 0, last: 1 } })).map((onset) => onset.durationMs),
+    ).toEqual([3000])
+    expect(scoreOnsets(scoreOf(slide), options()).map((onset) => onset.durationMs)).toEqual([1000])
+    const tie = "\\tempo 120 . r.2 0.6.2 | 0.6{t}.1"
+    expect(
+      scoreOnsets(scoreOf(tie), options({ bars: { first: 0, last: 1 } })).map((onset) => onset.durationMs),
+    ).toEqual([3000])
+    expect(scoreOnsets(scoreOf(tie), options()).map((onset) => onset.durationMs)).toEqual([1000])
   })
 
   test("a run the score never plays has no onsets", () => {

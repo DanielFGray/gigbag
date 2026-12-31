@@ -1,17 +1,8 @@
-/**
- * What a score asks a player to play, in time: each moment one or more notes
- * start, with their pitches, in milliseconds from the start of a run of bars.
- * The score practice view pairs these with the notes the click engine hears.
- *
- * alphaTab's MIDI generator does the reading, so the onsets follow playback
- * exactly: repeats and alternate endings in play order, tied notes as one
- * note, grace notes before their beat, strums, and tempo changes.
- */
-import { midi, model } from "@coderline/alphatab";
 import { countInBeats } from "../click/click.js";
 import { MERGE_SECONDS } from "../click/listener.js";
 import { beatGroups, clickOptionsOfTimeSignature } from "../click/timing.js";
 import { barTimeSignature, TICKS_PER_QUARTER, ticksPerBeatOf } from "./score-bars.js";
+import { playScore } from "./score-play.js";
 /** The onsets of `track` over `bars`, in play order. Empty when the run never plays. */
 export function scoreOnsets(score, options) {
     const run = playRun(score, options);
@@ -21,42 +12,70 @@ export function scoreOnsets(score, options) {
     const { track } = options;
     const slurred = beatsUnderSlurs(score.tracks[track]);
     const onsets = [];
+    const endMs = time(slices[to].end);
+    /** Each written beat of the track at the played tick it starts on, in play order; all of them before the run's end. */
+    const beatStarts = [];
     // A grace note before a bar's first beat sounds in the previous bar's slice:
     // look one slice either side, and keep the onsets whose beats belong to the run.
     for (let i = Math.max(0, from - 1); i <= Math.min(slices.length - 1, to + 1); i++) {
         const slice = slices[i];
         for (const beatSlice of beatSlicesOf(slice)) {
+            if (i <= to) {
+                for (const item of beatSlice.highlightedBeats) {
+                    // A beat still ringing from before is listed with its own earlier
+                    // start, and was recorded in the slice it starts in.
+                    if (trackOf(item.beat) === track &&
+                        item.playbackStart >= beatSlice.start &&
+                        item.playbackStart < beatSlice.end) {
+                        beatStarts.push({ beat: item.beat, at: slice.start + item.playbackStart });
+                    }
+                }
+            }
+            const highlighted = beatSlice.highlightedBeats.map((item) => item.beat).filter((beat) => trackOf(beat) === track);
+            // Cursor slices determine run ownership independently of the MIDI source.
+            const home = highlighted.some((beat) => beat.voice.bar.index !== slice.masterBar.index) ? i + 1 : i;
+            if (highlighted.length === 0 || home < from || home > to)
+                continue;
             const start = slice.start + beatSlice.start;
             const end = slice.start + beatSlice.end;
             const notes = played.notes.filter((note) => note.start >= start && note.start < end);
             // A beat of rests or of tied notes starts nothing.
             if (notes.length === 0)
                 continue;
-            const sounded = soundedBeats(beatSlice, track, notes);
-            const beats = sounded.map(({ beat }) => beat);
-            const home = beats.some((beat) => beat.voice.bar.index !== slice.masterBar.index) ? i + 1 : i;
-            if (beats.length === 0 || home < from || home > to)
-                continue;
             const first = Math.min(...notes.map((note) => note.start));
-            const starting = sounded
-                .filter(({ starts }) => starts)
-                .flatMap(({ beat }) => beat.notes)
-                .filter((note) => !note.isTieDestination);
+            const starting = notes.filter(({ source }) => source.beatStart >= start && source.beatStart < end);
+            const startingBeats = [...new Set(starting.map(({ source }) => source.beat))];
+            const beats = [...new Set([...startingBeats, ...notes.map(({ source }) => source.beat)])];
+            const source = starting[0]?.source;
+            const frame = source?.playedBar ?? slice;
+            const writtenTick = source === undefined ? start : source.beatStart - source.beat.playbackStart + source.beat.displayStart;
+            const atMs = time(first);
             onsets.push({
-                atMs: time(first),
+                atMs,
                 pitches: [...new Set(notes.map((note) => note.key))].sort((a, b) => a - b),
-                durationMs: Math.max(...notes.map((note) => time(note.start + note.length) - time(note.start))),
+                durationMs: Math.min(Math.max(...notes.map((note) => time(note.start + note.length) - time(note.start))), endMs - atMs),
                 beats,
-                // A re-strike of a held note (a trill, a tremolo) is an attack, not legato.
-                legato: !sounded.some(({ starts }) => !starts) &&
-                    starting.length > 0 &&
-                    starting.every((note) => isLegato(note, slurred)),
+                startingBeats,
+                position: { bar: frame.masterBar, start: frame.start, writtenTick },
+                // None starts here when alphaTab re-strikes a held note (a trill, a tremolo): those are attacks.
+                legato: starting.length === notes.length &&
+                    starting.every(({ source }) => source.note !== null && isLegato(source.note, slurred)),
                 tick: start,
                 barTick: beatSlice.start,
             });
         }
     }
-    return onsets;
+    // One map for the whole run: each due check is a lookup in it, so the cost
+    // grows with the run's beats, not with each onset's share of them.
+    const due = new Map();
+    for (const { beat, at } of beatStarts) {
+        const ticks = due.get(beat);
+        if (ticks === undefined)
+            due.set(beat, [at]);
+        else
+            ticks.push(at);
+    }
+    return onsets.map((onset) => ({ ...onset, due }));
 }
 /** Onsets that the listener hears as one note, in time order: each within MERGE_SECONDS of the group's first. */
 export function attackGroups(written) {
@@ -169,31 +188,6 @@ function playRun(score, { track, bars, speed }) {
     const zero = msAt(first.start);
     return { played, slices, first, from, to, time: (tick) => (msAt(tick) - zero) / speed };
 }
-/** alphaTab's playback of the score: the notes of `track`, the tempo changes, and the slices in play order. */
-function playScore(score, track) {
-    const notes = [];
-    const tempos = [];
-    const generator = new midi.MidiFileGenerator(score, null, {
-        addNote: (noteTrack, start, length, key) => {
-            if (noteTrack === track)
-                notes.push({ start, length, key });
-        },
-        addTempo: (tick, bpm) => {
-            tempos.push({ tick, bpm });
-        },
-        addTimeSignature: () => { },
-        addRest: () => { },
-        addControlChange: () => { },
-        addProgramChange: () => { },
-        addNoteBend: () => { },
-        addBend: () => { },
-        finishTrack: () => { },
-        addTickShift: () => { },
-        addMetronome: () => { },
-    });
-    generator.generate();
-    return { notes, tempos, masterBars: generator.tickLookup.masterBars };
-}
 /** A master bar slice's beat slices, in order. Their ticks are counted from the slice's start. */
 function beatSlicesOf(slice) {
     const out = [];
@@ -201,62 +195,6 @@ function beatSlicesOf(slice) {
         out.push(beat);
     return out;
 }
-/**
- * The written beats of `track` that attack in a beat slice: beats starting an
- * attack here, then held beats whose trill, tremolo, ornament or rasgueado
- * re-strikes a note here. Beats that only ring on, rests and tied notes sound
- * nothing here.
- */
-const soundedBeats = (slice, track, notes) => {
-    const items = slice.highlightedBeats.filter((item) => trackOf(item.beat) === track);
-    const starts = items
-        .filter((item) => item.playbackStart >= slice.start && item.playbackStart < slice.end && attacks(item.beat))
-        .map((item) => ({ beat: item.beat, starts: true }));
-    const restarts = items
-        .filter((item) => item.playbackStart < slice.start && reStrikes(item.beat, notes))
-        .map((item) => ({ beat: item.beat, starts: false }));
-    return [...starts, ...restarts];
-};
-/** Whether alphaTab's generator starts at least one note from `beat`. */
-const attacks = (beat) => !beat.isRest &&
-    (beat.deadSlapped ||
-        beat.isTremolo ||
-        beat.hasRasgueado ||
-        beat.notes.some((note) => (note.isTrill && !beat.voice.bar.staff.isPercussion) ||
-            note.ornament !== model.NoteOrnament.None ||
-            (!note.isTieDestination &&
-                (note.slideOrigin === null || note.slideOrigin.slideOutType !== model.SlideOutType.Legato))));
-/** Whether a held beat's effect produces another note in this slice. */
-const reStrikes = (beat, notes) => {
-    if (beat.isRest)
-        return false;
-    if (!beat.isTremolo && !beat.hasRasgueado && !beat.notes.some(hasReStrike))
-        return false;
-    const keys = reStrikeKeys(beat);
-    return notes.some((note) => keys.has(note.key));
-};
-const hasReStrike = (note) => note.isTrill || note.ornament !== model.NoteOrnament.None;
-/** The MIDI keys a held beat's re-strikes sound. */
-function reStrikeKeys(beat) {
-    const keys = new Set();
-    for (const note of beat.notes) {
-        const key = note.calculateRealValue(true, true);
-        if (beat.isTremolo || beat.hasRasgueado)
-            keys.add(key);
-        if (note.isTrill) {
-            keys.add(key);
-            keys.add(note.stringTuning + note.trillFret);
-        }
-        if (note.ornament !== model.NoteOrnament.None) {
-            keys.add(key);
-            keys.add(key - 1);
-            keys.add(key + (ORNAMENT_UP[key % 12] ?? 2));
-        }
-    }
-    return keys;
-}
-/** alphaTab's ornament steps up by pitch class (down is always one semitone). */
-const ORNAMENT_UP = [2, 2, 2, 1, 1, 2, 2, 2, 2, 2, 1, 1];
 const isLegato = (note, slurred) => note.isHammerPullDestination ||
     note.slideOrigin !== null ||
     note.isLeftHandTapped ||

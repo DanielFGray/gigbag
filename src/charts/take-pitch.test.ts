@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { PitchNote } from "./pitch-notes.ts"
-import { notesOnTakeClock, pcmWav } from "./take-pitch.ts"
+import { notesOnTakeClock, type PitchWorkerRequest, pcmWav, transcribeAudio } from "./take-pitch.ts"
 
 test("pcmWav reads a 16-bit mono WAV's samples and rate", () => {
   const pcm = new Int16Array([0, 16384, -32768])
@@ -36,4 +36,39 @@ test("notesOnTakeClock moves audio times onto the click clock after latency", ()
     1000,
   )
   expect(moved!).toEqual({ ...note, atMs: 100 + (1000 - 5000) - 20 })
+})
+
+test("transcribeAudio asks for the worker, model and wasm below the app's Vite base", async () => {
+  const asked: Array<string> = []
+  const originalWorker = globalThis.Worker
+  const base = process.env.BASE_URL
+  const page = location.href
+  // The test DOM's page is about:blank, which no path resolves against.
+  ;(window as unknown as { happyDOM: { setURL: (url: string) => void } }).happyDOM.setURL("https://example.com/sub/")
+  globalThis.Worker = class {
+    onmessage: ((event: { data: unknown }) => void) | null = null
+    constructor(url: string) {
+      asked.push(url)
+    }
+    postMessage(request: PitchWorkerRequest) {
+      asked.push(request.modelUrl, request.wasmPath)
+      queueMicrotask(() => this.onmessage!({ data: { type: "done", notes: [] } }))
+    }
+    terminate() {}
+  } as unknown as typeof Worker
+  process.env.BASE_URL = "/sub/"
+  try {
+    await transcribeAudio(new Float32Array(1), 48_000)
+  } finally {
+    globalThis.Worker = originalWorker
+    ;(window as unknown as { happyDOM: { setURL: (url: string) => void } }).happyDOM.setURL(page)
+    if (base === undefined) delete process.env.BASE_URL
+    else process.env.BASE_URL = base
+  }
+  // The worker resolves a relative URL against its own file, so it gets the model and wasm URLs whole.
+  expect(asked).toEqual([
+    "/sub/gigbag/pitch-worker.js",
+    "https://example.com/sub/gigbag/pitch/model/model.json",
+    "https://example.com/sub/gigbag/pitch/wasm/",
+  ])
 })

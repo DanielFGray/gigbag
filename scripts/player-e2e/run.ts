@@ -8,6 +8,7 @@
  */
 import { join } from "node:path"
 import { chromium, type Page } from "playwright-core"
+import { exitOnSignal } from "../exit-on-signal.ts"
 
 const PLAY_MS = 5000
 /** The host may render for a discrete change (playing, sound ready); a position event must not render it. */
@@ -36,6 +37,7 @@ const server = Bun.serve({
         })
   },
 })
+exitOnSignal()
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium",
   args: ["--autoplay-policy=no-user-gesture-required"],

@@ -21,11 +21,11 @@ Score practice (a take graded against a score for timing and pitch) is designed 
 
 Apps install the kit as a git dependency on a tag (`"gigbag.js": "git+…#vX.Y.Z"`), so container builds see it like any other package. For local work across both repos, `bun link gigbag.js` (without `--save`) in the app replaces the installed copy with a symlink until the next install.
 
-`alphaTabAssetUrls()` and `StaticScoreFrame` follow the app's Vite `base`, when it is a path such as `/app/`.
+`alphaTabAssetUrls()` and `StaticScoreFrame` follow the app's Vite `base`: a path such as `/app/`, or a relative one such as `./`.
 
-alphaTab comes from the kit's fork of CoderLine/alphaTab: apps point their `@coderline/alphatab` dependency at a fork release tarball (`https://github.com/DanielFGray/alphaTab/releases/download/v<version>-dfg.<n>/coderline-alphatab-<version>-dfg.<n>.tgz`), which carries the kit's customizations in its own build.
+alphaTab comes from the kit's fork of CoderLine/alphaTab: apps point their `@coderline/alphatab` dependency at a fork release tarball (`https://github.com/DanielFGray/alphaTab/releases/download/v<version>-dfg.<n>/coderline-alphatab-<version>-dfg.<n>.tgz`), which carries the kit's customizations in its own build. `gigbag.js/charts/score-chart` needs `1.9.0-dfg.11` or later: an older release does not say which repeat pass a bar is on, so stacked verses would all read as the first. The score onset reader needs 1.9.0-dfg.12 or later for MIDI note source attribution.
 
-`gigbag.js/click/engine` loads its audio worklet from `/gigbag/capture-worklet.js`, a file the `gigbag.js/vite` plugin serves in development and emits in a build. A page that sets a Content-Security-Policy needs nothing beyond `script-src 'self'`: a worklet falls under `script-src`, not `worker-src`, and a same-origin file is covered by `'self'`.
+`gigbag.js/click/engine` loads its audio worklet from `/gigbag/capture-worklet.js` under the app's Vite `base`, a file the `gigbag.js/vite` plugin serves in development and emits in a build. A page that sets a Content-Security-Policy needs nothing beyond `script-src 'self'`: a worklet falls under `script-src`, not `worker-src`, and a same-origin file is covered by `'self'`.
 
 ## PNG previews
 
@@ -50,7 +50,7 @@ const png =
 
 `useClickTrack` returns the live pitch apart from the take in the same way, as `pitch`: pass it to `Tuner` (`gigbag.js/click/tuner`) and `PitchTrace` (`gigbag.js/click/pitch-trace`), which draws it against written notes such as `scoreOnsets`.
 
-A finished take's pitch is graded by basic-pitch in a browser worker: `transcribeTake` (`gigbag.js/charts/take-pitch`) reads a `RecordedTake` and returns its notes on the take's click clock after latency; `gradePitch` (`gigbag.js/charts/score-pitch`) grades each aligned onset for pitch, chord notes, bend/slide target, vibrato and cents, dropping overtone false notes. `alignTake` takes a played note with the pitches heard at it (`attachPitches` builds them) and adds a pitch mismatch cost. The Vite plugin bundles the worker and serves its model and wasm files under `/gigbag/pitch/`; a page's Content-Security-Policy must allow WebAssembly (`'wasm-unsafe-eval'` in `script-src`) for the model to run.
+A finished take's pitch is graded by basic-pitch in a browser worker: `transcribeTake` (`gigbag.js/charts/take-pitch`) reads a `RecordedTake` and returns its notes on the take's click clock after latency; `gradePitch` (`gigbag.js/charts/score-pitch`) grades each aligned onset for pitch, chord notes, bend/slide target, vibrato and cents, dropping overtone false notes. `alignTake` takes a played note with the pitches heard at it (`attachPitches` builds them) and adds a pitch mismatch cost. The Vite plugin bundles the worker and serves its model and wasm files under `/gigbag/pitch/`, all below the app's Vite `base`; a page's Content-Security-Policy must allow WebAssembly (`'wasm-unsafe-eval'` in `script-src`) for the model to run.
 
 Without a score to grade against, `readTake` (`gigbag.js/charts/take`) reads the rhythm of a take and `onsetPitches` (`gigbag.js/charts/onset-pitches`) reads each of its notes as a single note, a two-note shape or a chord. `takeTab` (`gigbag.js/charts/take-tab`) writes both as tab, with ties, rests, a string and fret for each pitch and a name above each chord. `nameChord` (`gigbag.js/charts/chord-name`) names a chord, and `takeTex` (`charts/take`) writes such names above a slash staff ([take rhythm and pitches](docs/design/take-rhythm.md)).
 

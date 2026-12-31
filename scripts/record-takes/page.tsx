@@ -23,6 +23,7 @@ import { SpeedInput } from "../../src/player/speed-input.tsx"
 import { TrackSelect } from "../../src/player/track-select.tsx"
 import { useScorePlayer } from "../../src/player/use-score-player.ts"
 import { ZoomControl } from "../../src/player/zoom-control.tsx"
+import { unreadableScore } from "../unreadable-score.ts"
 import { SCORE_ACCEPT, type ScoreEntry } from "./score-files.ts"
 
 /** What a take's JSON file holds. */
@@ -131,9 +132,9 @@ function Recorder() {
     let next: Omit<Loaded, "choice">
     try {
       next = await load(file, listed)
-    } catch {
+    } catch (error) {
       if (token !== choice.current) return
-      setFailure(`${file.name} could not be read as a score. Choose a Guitar Pro, MusicXML or alphaTex file.`)
+      setFailure(unreadableScore(file.name, error))
       return
     }
     if (token !== choice.current) return

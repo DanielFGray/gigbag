@@ -228,6 +228,30 @@ describe("renderLyrics", () => {
     const source = importPasted("G\nHello", null)
     expect(renderLyrics(source, "A")).toEqual(renderLyrics(source))
   })
+
+  test("a chart whose key names no pitch is shown as written", () => {
+    // Lower-case and all-capitals solfege, a number, a numeral, and text that is no key.
+    for (const key of ["do", "DO", "1", "IV", "H2"]) {
+      const source = `{key: ${key}}\n[F]a`
+      expect(renderLyrics(source, "G")).toEqual(renderLyrics(source))
+    }
+  })
+
+  test("a solfege name that cannot be transposed is left as written", () => {
+    // Lower-case and all-capitals solfege, alone or as a bass, beside names that do move.
+    const source = "{key: F}\n[do]a [DO]b [(reb)]c [Sol/mi]d [Do]e [F]f"
+    const shown = renderLyrics(source, "G")
+      .flat()
+      .flatMap((item) => (item.kind === "pair" ? [item.chord] : []))
+    expect(shown).toEqual(["do", "DO", "(reb)", "Sol/mi", "Re", "G"])
+  })
+
+  test("solfege in the lines of a tab or grid section does not stop the chart transposing", () => {
+    for (const section of ["tab", "grid"]) {
+      const source = `{key: F}\n{start_of_${section}}\n| do . |\n{end_of_${section}}\n[F]a`
+      expect(chartChords(renderLyrics(source, "G"))).toEqual(["G"])
+    }
+  })
 })
 
 describe("suggestedChords", () => {
@@ -435,8 +459,12 @@ describe("pasted text the chart parser would read as syntax", () => {
     expect(importPasted(exportChords(stored), "G")).toBe(stored)
   })
 
-  test("a bracketed word that names a chord stays words through a copy and paste", () => {
-    for (const pasted of ["[A]\nWords", "G\n[A] (x2)\nWords", "[B4]"]) {
+  test("a bracketed repeat mark is words, not a section", () => {
+    expect(importPasted("[x2]\n[N.C.]")).toBe("(x2)\n(N.C.)")
+  })
+
+  test("bracketed text that names a chord survives a copy and paste", () => {
+    for (const pasted of ["[A]\nWords", "G\n[A] (x2)\nWords", "[F#m]\nWords"]) {
       const stored = importPasted(pasted, "G")
       expect(importPasted(exportChords(stored), "G")).toBe(stored)
     }
@@ -489,8 +517,29 @@ describe("isChordName", () => {
     for (const name of ["F#m7", "C/E", "Bb", "Dsus4", "Am(add9)", "N.C.", "NC"]) expect(isChordName(name)).toBe(true)
   })
 
+  test("accepts the chord names ChordSheetJS does not parse", () => {
+    for (const name of ["C6/9", "F7(b9/b13)", "C6/9/E", "F6/9/Bbb"]) expect(isChordName(name), name).toBe(true)
+  })
+
   test("refuses names that would change the line around them or are not chords", () => {
-    for (const name of ["", "A]B", "A B", "[C", "A\nB", "A\tB", "xyz!"]) expect(isChordName(name)).toBe(false)
+    for (const name of [
+      "",
+      "A]B",
+      "A B",
+      "[C",
+      "A\nB",
+      "A\tB",
+      "xyz!",
+      "(G",
+      "C6/9)",
+      "F(",
+      "F7(",
+      "F6/9(",
+      "F)(9",
+      "|",
+      "x2",
+    ])
+      expect(isChordName(name)).toBe(false)
   })
 })
 

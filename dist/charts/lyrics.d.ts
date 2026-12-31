@@ -55,7 +55,15 @@ export type ChartLine = ReadonlyArray<ChartItem>;
  * ChordSheetJS moves every chord by the interval between the written key and
  * the shown key and keeps each chord's quality, so a shown key in the other
  * mode gives the same chords moved by that interval. A chart with no written
- * key cannot move and is returned as written.
+ * key, or one that names no pitch (`do`, `H2`, `1`), cannot move and is
+ * returned as written.
+ *
+ * ChordSheetJS moves only the names it parses, and it parses neither `6/9`,
+ * slash tones such as `(b9/b13)` nor a group's bracket. So it is given each
+ * name's stem, and the rest is put back as written (`splitName`). It also gives
+ * a natural note the shown key's accidental, which `plainNatural` undoes, and
+ * transposes the lines of tab and grid sections, which are drawn as written,
+ * so it is given those empty.
  */
 export declare function renderLyrics(source: string, shownKey?: string | null): ReadonlyArray<ChartLine>;
 /** The distinct chord names of a rendered chart, in the order each first appears. */
@@ -70,7 +78,7 @@ export declare function suggestedChords(key: string): ReadonlyArray<string>;
 /**
  * Whether `name` can be written between `[` and `]` in a chart as one chord:
  * no brackets, whitespace or control characters, which would change the line
- * around it, and a name ChordSheetJS reads as a chord.
+ * around it, and a name ChordSheetJS or `isChordToken` reads as a chord.
  */
 export declare function isChordName(name: string): boolean;
 /** `{start_of_tab}` and its short form `{sot}`. */
@@ -110,7 +118,9 @@ export declare function isLiteralEnd(directiveName: string): boolean;
  * `[Verse 1]` into a section.
  *
  * Round trip: importPasted(exportChords(source, key), key) is byte-equal for
- * every chart importPasted makes. For a chart the drag editor wrote, the
+ * every chart importPasted makes, but one: words that are one chord name in
+ * brackets that do not match (`[A}`) are stored as `(A)`, exported as `[A]`
+ * and read back as section A. For a chart the drag editor wrote, the
  * labelled sections keep the same anchor text and the drawn chart is the same.
  */
 export declare function importPasted(text: string, writtenKey?: string | null): string;
@@ -131,7 +141,8 @@ export declare function importPasted(text: string, writtenKey?: string | null): 
  * chose, which is the argument `importPasted` takes.
  *
  * Round trip: importPasted(exportChords(source, key), key) is byte-equal for
- * every chart importPasted makes. For a chart the drag editor wrote, the
+ * every chart importPasted makes, with the one exception named there. For a
+ * chart the drag editor wrote, the
  * labelled sections keep the same anchor text and the drawn chart is the same.
  */
 export declare function exportChords(source: string, shownKey?: string | null): string;
