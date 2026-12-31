@@ -99,6 +99,54 @@ describe("scoreOnsets", () => {
     expect(chord?.beats.map((beat) => beat.notes.length)).toEqual([2])
   })
 
+  test("an onset's beats are only the written beats that start its notes, not those still sounding", () => {
+    const beatsOf = (tex: string) =>
+      scoreOnsets(scoreOf(`\\tempo 120 . ${tex}`), options()).map((onset) =>
+        onset.beats.map((beat) => `${beat.voice.index}:${beat.index}`),
+      )
+    // Voice 2's whole note still sounds at 500 ms, but only voice 1's second quarter starts there.
+    expect(beatsOf("\\voice 0.6.4 2.6.4 \\voice 0.1.1")).toEqual([["0:0", "1:0"], ["0:1"]])
+    // A rest in another voice starts nothing either.
+    expect(beatsOf("\\voice 0.6.4 2.6.4 3.6.4 5.6.4 \\voice r.2 0.5.2")).toEqual([
+      ["0:0"],
+      ["0:1"],
+      ["0:2", "1:1"],
+      ["0:3"],
+    ])
+    // A trill or tremolo later stroke comes from the held beat that re-strikes it.
+    expect(beatsOf("\\voice 0.6{tp 3}.1 \\voice r.2 r.2")).toEqual([["0:0"], ["0:0"]])
+    expect(beatsOf("\\voice 0.6{tr 2}.1 \\voice r.2 r.2")).toEqual([["0:0"], ["0:0"]])
+  })
+
+  test("trill and tremolo strokes through ties keep their pitches and source beat", () => {
+    const trill = "\\tempo 120 . 0.6{tr 2 32}.2 0.6{t}.2"
+    expect(timeline(trill)).toEqual(["0:40,42", "1000:40,42"])
+    const tremolo = "\\tempo 120 . 0.6.1{tp 3} | 0.6{t}.1"
+    const run = options({ bars: { first: 1, last: 1 } })
+    const onsets = scoreOnsets(scoreOf(tremolo), run)
+    expect(
+      onsets.map(({ atMs, pitches, beats, position }) => ({
+        atMs,
+        pitches,
+        sourceBars: beats.map((beat) => beat.voice.bar.index),
+        bar: position.bar.index,
+      })),
+    ).toEqual([{ atMs: 0, pitches: [40], sourceBars: [0], bar: 1 }])
+  })
+
+  test("delayed strum strings in another voice's slices keep their source beat", () => {
+    const tex = "\\tempo 120 . \\voice (0.6 2.5 2.4 1.3 0.2 0.1).1{bd} \\voice 0.1.64 r.64 r.32 r.16 r.8 r.4 r.2"
+    const onsets = scoreOnsets(scoreOf(tex), options())
+    expect(onsets.map(({ pitches, beats }) => [pitches, beats.map((beat) => beat.voice.index)])).toEqual([
+      [
+        [40, 47, 64],
+        [0, 1],
+      ],
+      [[52, 56], [0]],
+      [[59, 64], [0]],
+    ])
+  })
+
   describe("legato marks an onset that may start without an attack", () => {
     /** One mark per onset: `L` legato, `.` plainly attacked. */
     const marks = (tex: string, track = 0) => {

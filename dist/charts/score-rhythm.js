@@ -19,7 +19,7 @@ export function rhythmLabels(onsets) {
     const attackedTicks = new Set(onsets.map((onset) => onset.tick));
     // The labels see only the bars their onsets name: a beat beyond the last onset's bar is not written as far as they know, so it is not "empty" there.
     const last = onsets.at(-1);
-    const horizon = last === undefined ? 0 : last.tick - attacksOf(last)[0].playbackStart + barOf(last).calculateDuration();
+    const horizon = last === undefined ? 0 : last.position.start + last.position.bar.calculateDuration();
     // A grace note is squeezed in beside the beat, not on it: it stays out of the gap chain, so its neighbours measure past it.
     const grace = onsets.map(isGrace);
     const before = new Array(onsets.length);
@@ -37,17 +37,16 @@ export function rhythmLabels(onsets) {
             plain = i;
     }
     return onsets.map((onset, i) => {
-        const beat = attacksOf(onset)[0];
-        const bar = barOf(onset);
+        const { bar, start, writtenTick } = onset.position;
         const meter = barTimeSignature(bar);
         const unit = ticksPerBeatOf(meter);
         const { beatsPerBar, subdivision } = clickOptionsOfTimeSignature(meter);
         // A pick-up bar is written short; its onsets sit where the full bar it stands for puts them, like the click counts them.
         const shift = bar.isAnacrusis ? beatsPerBar * unit - bar.calculateDuration() : 0;
         // The written grid the beat sits on: a plain beat's written position is its display start (an on-beat grace squeezes the played span before it, and a grace alphaTab pulls before its bar displays at its bar's start), while a grace note reads where it attacks.
-        const offset = mod((grace[i] ? beat.playbackStart : beat.displayStart) + shift, unit);
+        const offset = mod((grace[i] ? onset.tick : writtenTick) - start + shift, unit);
         const place = placeInBeat(offset, unit, subdivision === 3);
-        const previous = attacksOf(onset).map((attacking) => attacking.previousBeat);
+        const previous = onset.startingBeats.map((attacking) => attacking.previousBeat);
         const tags = [];
         if (previous.some((prev) => prev?.isRest === true))
             tags.push("after a rest");
@@ -57,15 +56,15 @@ export function rhythmLabels(onsets) {
             tags.push("after a long note");
         }
         // The next beat position, in the played frame the onsets' ticks count in: a squeezed attack sounds late by its grace's length, and a pulled grace early.
-        const nextBeat = onset.tick + unit - mod(beat.playbackStart + shift, unit);
+        const nextBeat = onset.tick + unit - mod(onset.tick - start + shift, unit);
         if (place !== "on the beat" && nextBeat < horizon && !attackedTicks.has(nextBeat))
             tags.push("syncopated");
         if (i === 0)
             tags.push("first note of a run");
         // The written gaps: the played tick of a beat an on-beat grace squeezes runs late by the squeeze, so the chain reads each onset's written position.
-        const at = writtenTick(onset);
-        const gapBefore = before[i] === undefined ? undefined : at - writtenTick(onsets[before[i]]);
-        const gapAfter = after[i] === undefined ? undefined : writtenTick(onsets[after[i]]) - at;
+        const at = writtenTick;
+        const gapBefore = before[i] === undefined ? undefined : at - onsets[before[i]].position.writtenTick;
+        const gapAfter = after[i] === undefined ? undefined : onsets[after[i]].position.writtenTick - at;
         return { place, tags, cell: grace[i] ? null : cellOf(gapBefore, gapAfter, place) };
     });
 }
@@ -108,39 +107,9 @@ const cellOf = (gapBefore, gapAfter, place) => {
         return "triplet feel";
     return gapBefore > gapAfter ? "long-short" : "short-long";
 };
-/**
- * The onset's beats that start a note here, so the labels read the voice that
- * plays the attack: `ScoreOnset.beats` also lists beats that other voices only
- * sound through, and a beat of tied notes or of rests starts nothing.
- */
-const attacksOf = (onset) => {
-    const here = onset.beats.filter((beat) => beat.playbackStart === onset.barTick);
-    const attacking = here.filter((beat) => !beat.isRest && beat.notes.length > 0 && !beat.notes.every((note) => note.isTieDestination));
-    // A grace note that alphaTab pulls before its own bar sounds at the end of the previous slice, so no beat of it matches `barTick`; among the rest, only such a pulled beat (negative in its own bar) can be the attack — the others only sound through and start nothing here.
-    const pulled = onset.beats.filter((beat) => beat.playbackStart < 0);
-    return attacking.length > 0 ? attacking : pulled.length > 0 ? pulled : here.length > 0 ? here : onset.beats;
-};
-/** Whether the onset is a grace note: an ornament squeezed in beside the beat, not a position of the beat's grid. */
-const isGrace = (onset) => attacksOf(onset).some((beat) => beat.graceType !== model.GraceType.None);
-/**
- * The onset's written position in played ticks: its own bar slice's start (the
- * played tick minus the attack's offset in its bar) plus where the beat is
- * displayed in the bar. A plain beat's display start is its written grid
- * position; an on-beat grace's squeeze makes the played tick of the note it
- * ornaments run late by the squeeze.
- */
-const writtenTick = (onset) => {
-    const beat = attacksOf(onset)[0];
-    return onset.tick - beat.playbackStart + beat.displayStart;
-};
-/** The master bar index the onset's attack is written in, in the frame the labels read. */
-export const barIndexOf = (onset) => barOf(onset).index;
+/** Whether the onset is a grace note: an ornament squeezed in beside the beat. */
+const isGrace = (onset) => onset.startingBeats.some((beat) => beat.graceType !== model.GraceType.None);
+/** The master bar index in the frame the labels read. */
+export const barIndexOf = (onset) => onset.position.bar.index;
 /** A written beat that only continues a tie: no note of it starts here. */
 const isTiedBeat = (beat) => beat !== null && !beat.isRest && beat.notes.length > 0 && beat.notes.every((note) => note.isTieDestination);
-/**
- * The master bar the onset's attack is written in, the frame its meter, unit,
- * pick-up shift and horizon read: a cross-bar grace's beats can name two bars
- * (a beat another voice only sounds through names the earlier one), and the
- * attack's bar is the one the onset's frame measures in.
- */
-const barOf = (onset) => attacksOf(onset)[0].voice.bar.masterBar;

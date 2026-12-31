@@ -23,7 +23,7 @@ Apps install the kit as a git dependency on a tag (`"gigbag.js": "git+…#vX.Y.Z
 
 `alphaTabAssetUrls()` and `StaticScoreFrame` follow the app's Vite `base`: a path such as `/app/`, or a relative one such as `./`.
 
-alphaTab comes from the kit's fork of CoderLine/alphaTab: apps point their `@coderline/alphatab` dependency at a fork release tarball (`https://github.com/DanielFGray/alphaTab/releases/download/v<version>-dfg.<n>/coderline-alphatab-<version>-dfg.<n>.tgz`), which carries the kit's customizations in its own build. `gigbag.js/charts/score-chart` needs `1.9.0-dfg.11` or later: an older release does not say which repeat pass a bar is on, so stacked verses would all read as the first.
+alphaTab comes from the kit's fork of CoderLine/alphaTab: apps point their `@coderline/alphatab` dependency at a fork release tarball (`https://github.com/DanielFGray/alphaTab/releases/download/v<version>-dfg.<n>/coderline-alphatab-<version>-dfg.<n>.tgz`), which carries the kit's customizations in its own build. `gigbag.js/charts/score-chart` needs `1.9.0-dfg.11` or later: an older release does not say which repeat pass a bar is on, so stacked verses would all read as the first. The score onset reader needs 1.9.0-dfg.12 or later for MIDI note source attribution.
 
 `gigbag.js/click/engine` loads its audio worklet from `/gigbag/capture-worklet.js` under the app's Vite `base`, a file the `gigbag.js/vite` plugin serves in development and emits in a build. A page that sets a Content-Security-Policy needs nothing beyond `script-src 'self'`: a worklet falls under `script-src`, not `worker-src`, and a same-origin file is covered by `'self'`.
 

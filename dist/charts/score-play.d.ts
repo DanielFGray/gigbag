@@ -9,6 +9,7 @@ export type PlayedNote = {
     readonly start: number;
     readonly length: number;
     readonly key: number;
+    readonly source: midi.MidiNoteSource;
 };
 export type TempoChange = {
     readonly tick: number;

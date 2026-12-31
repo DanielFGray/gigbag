@@ -13,9 +13,9 @@ export function playScore(score, track = -1) {
     const notes = [];
     const tempos = [];
     const generator = new midi.MidiFileGenerator(score, null, {
-        addNote: (noteTrack, start, length, key) => {
+        addNote: (noteTrack, start, length, key, _velocity, _channel, source) => {
             if (noteTrack === track)
-                notes.push({ start, length, key });
+                notes.push({ start, length, key, source });
         },
         addTempo: (tick, bpm) => {
             tempos.push({ tick, bpm });

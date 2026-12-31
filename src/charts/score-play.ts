@@ -6,7 +6,12 @@
  */
 import { midi, type model } from "@coderline/alphatab"
 
-export type PlayedNote = { readonly start: number; readonly length: number; readonly key: number }
+export type PlayedNote = {
+  readonly start: number
+  readonly length: number
+  readonly key: number
+  readonly source: midi.MidiNoteSource
+}
 export type TempoChange = { readonly tick: number; readonly bpm: number }
 
 /**
@@ -17,8 +22,8 @@ export function playScore(score: model.Score, track = -1) {
   const notes: Array<PlayedNote> = []
   const tempos: Array<TempoChange> = []
   const generator = new midi.MidiFileGenerator(score, null, {
-    addNote: (noteTrack, start, length, key) => {
-      if (noteTrack === track) notes.push({ start, length, key })
+    addNote: (noteTrack, start, length, key, _velocity, _channel, source) => {
+      if (noteTrack === track) notes.push({ start, length, key, source })
     },
     addTempo: (tick, bpm) => {
       tempos.push({ tick, bpm })

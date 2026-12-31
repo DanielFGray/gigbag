@@ -31,9 +31,10 @@ export function scoreOnsets(score, options) {
                     }
                 }
             }
-            const beats = beatSlice.highlightedBeats.map((item) => item.beat).filter((beat) => trackOf(beat) === track);
-            const home = beats.some((beat) => beat.voice.bar.index !== slice.masterBar.index) ? i + 1 : i;
-            if (beats.length === 0 || home < from || home > to)
+            const highlighted = beatSlice.highlightedBeats.map((item) => item.beat).filter((beat) => trackOf(beat) === track);
+            // Cursor slices determine run ownership independently of the MIDI source.
+            const home = highlighted.some((beat) => beat.voice.bar.index !== slice.masterBar.index) ? i + 1 : i;
+            if (highlighted.length === 0 || home < from || home > to)
                 continue;
             const start = slice.start + beatSlice.start;
             const end = slice.start + beatSlice.end;
@@ -42,15 +43,23 @@ export function scoreOnsets(score, options) {
             if (notes.length === 0)
                 continue;
             const first = Math.min(...notes.map((note) => note.start));
-            const starting = startingNotes(beatSlice).filter((note) => trackOf(note.beat) === track);
+            const starting = notes.filter(({ source }) => source.beatStart >= start && source.beatStart < end);
+            const startingBeats = [...new Set(starting.map(({ source }) => source.beat))];
+            const beats = [...new Set([...startingBeats, ...notes.map(({ source }) => source.beat)])];
+            const source = starting[0]?.source;
+            const frame = source?.playedBar ?? slice;
+            const writtenTick = source === undefined ? start : source.beatStart - source.beat.playbackStart + source.beat.displayStart;
             const atMs = time(first);
             onsets.push({
                 atMs,
                 pitches: [...new Set(notes.map((note) => note.key))].sort((a, b) => a - b),
                 durationMs: Math.min(Math.max(...notes.map((note) => time(note.start + note.length) - time(note.start))), endMs - atMs),
                 beats,
+                startingBeats,
+                position: { bar: frame.masterBar, start: frame.start, writtenTick },
                 // None starts here when alphaTab re-strikes a held note (a trill, a tremolo): those are attacks.
-                legato: starting.length > 0 && starting.every((note) => isLegato(note, slurred)),
+                legato: starting.length === notes.length &&
+                    starting.every(({ source }) => source.note !== null && isLegato(source.note, slurred)),
                 tick: start,
                 barTick: beatSlice.start,
             });
@@ -186,14 +195,6 @@ function beatSlicesOf(slice) {
         out.push(beat);
     return out;
 }
-/**
- * The written notes that start in a beat slice. Its beats include those still
- * ringing from before, and a tied note only rings on.
- */
-const startingNotes = (slice) => slice.highlightedBeats
-    .filter((item) => item.playbackStart >= slice.start && item.playbackStart < slice.end)
-    .flatMap((item) => item.beat.notes)
-    .filter((note) => !note.isTieDestination);
 const isLegato = (note, slurred) => note.isHammerPullDestination ||
     note.slideOrigin !== null ||
     note.isLeftHandTapped ||

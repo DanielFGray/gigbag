@@ -33,8 +33,20 @@ export type ScoreOnset = {
      * is due in: its beat's first tick at or after the onset's `tick`.
      */
     readonly due: ReadonlyMap<model.Beat, ReadonlyArray<number>>;
-    /** The written beats these notes come from: one per voice and staff that plays here. */
+    /**
+     * The written beats that produce MIDI notes in this slice, with starting beats first.
+     * Delayed strum strings and later strokes through ties or slides name their
+     * source beat; simile bars name the copied beats.
+     */
     readonly beats: ReadonlyArray<model.Beat>;
+    /** The source beats whose played start falls in this slice. */
+    readonly startingBeats: ReadonlyArray<model.Beat>;
+    /** The bar and tick frame for rhythm labels, including a pulled grace's own bar. */
+    readonly position: {
+        readonly bar: model.MasterBar;
+        readonly start: number;
+        readonly writtenTick: number;
+    };
     /**
      * Whether these notes may start without an attack a mic can hear: every one
      * that starts here is a hammer-on or pull-off destination, a slide's
